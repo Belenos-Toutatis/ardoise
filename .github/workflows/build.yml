@@ -1,0 +1,54 @@
+
+name: Build Ardoise Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Rust
+        run: |
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+
+      - name: Install NASM
+        run: choco install nasm -y
+
+      - name: Install npm dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Update license notices
+        run: cargo xtask licenses --write
+
+      - name: Build frontend
+        working-directory: app
+        run: npm run build
+
+      - name: Build Ardoise
+        shell: pwsh
+        run: |
+          $env:PATH += ";C:\Program Files\NASM"
+          $env:NASM = (Get-Command nasm.exe).Source
+          cargo xtask dist
+
+      - name: Upload application
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ardoise-Windows
+          path: target/dist/*.zip
+          if-no-files-found: error
