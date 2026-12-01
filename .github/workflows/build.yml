@@ -35,6 +35,10 @@ jobs:
       - name: Update license notices
         run: cargo xtask licenses --write
 
+      - name: Build frontend
+        working-directory: app
+        run: npm run build
+
       - name: Build Ardoise
         shell: pwsh
         run: |
