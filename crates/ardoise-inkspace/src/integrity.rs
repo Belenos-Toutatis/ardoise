@@ -319,7 +319,9 @@ fn damaged_blocks(table: &[u8]) -> Option<Vec<KeyRange>> {
                 last: last.clone(),
             });
         }
+        // The key right after: that name may be the last key itself, of a block that is healthy.
         first = last;
+        first.push(0);
     }
     Some(damaged)
 }
@@ -542,6 +544,18 @@ mod tests {
         assert_eq!(covered(None), Vec::<&str>::new());
         assert_eq!(covered(Some(0)), ["ba", "bb"]);
         assert_eq!(covered(Some(1)), ["ca", "cb"]);
+    }
+
+    #[test]
+    fn a_block_named_by_its_last_key_keeps_it() {
+        let (mut bytes, offsets) = table(&[(&["ba", "bb"], "bb"), (&["bc", "bd"], "bd")]);
+        bytes[offsets[1] + 4] ^= 0x40;
+        let damage = Damage(damaged_blocks(&bytes).unwrap());
+        let covered = |key: &str| damage.covers(key.as_bytes());
+        assert_eq!(
+            ["ba", "bb", "bc", "bd"].map(covered),
+            [false, false, true, true]
+        );
     }
 
     #[test]

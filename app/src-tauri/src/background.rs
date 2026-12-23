@@ -25,7 +25,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use ardoise_core::format::{BackgroundFile, NoteFile};
-use ardoise_core::fsutil::remove_file_with_retry;
 use ardoise_core::library::{FileStamp, Library};
 use ardoise_core::note::{Background, BackgroundImage, ImageFit, ImageRect, Note, PageSize};
 use ardoise_core::ops::MAX_PAGE_SIDE;
@@ -778,16 +777,27 @@ pub fn notes_from_file_cancellable(
     ))
 }
 
+/// How many times a note held by another program is tried, and how long apart.
+const REMOVAL_ATTEMPTS: u32 = 6;
+const REMOVAL_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// Removes the file of `note`, made a moment ago, unless it was changed since. Whether it is no
 /// longer there.
 fn remove_unchanged(note: &NoteSummary) -> bool {
     let path = Path::new(&note.path);
-    let removed = match FileStamp::of(path) {
-        Ok(stamp) if stamp == note.stamp => remove_file_with_retry(path),
-        Ok(_) => return false,
-        Err(error) => Err(error),
-    };
-    removed.is_ok() || !path.exists()
+    // Compared again each time: what holds the file may be Nextcloud, bringing a newer version.
+    for attempt in 0..REMOVAL_ATTEMPTS {
+        if attempt > 0 {
+            std::thread::sleep(REMOVAL_DELAY);
+        }
+        match FileStamp::of(path) {
+            Ok(stamp) if stamp != note.stamp => return false,
+            Ok(_) if std::fs::remove_file(path).is_ok() => return true,
+            _ if !path.exists() => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The background image's name of each note at `paths` (`None` for a note without one).
