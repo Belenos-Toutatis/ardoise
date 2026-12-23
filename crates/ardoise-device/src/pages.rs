@@ -174,6 +174,12 @@ pub fn original_kind(file: &NoteFile) -> TabletKind {
 /// December 2021 (research note §1).
 pub const EARLIEST_BOARD_PAGE: i64 = 1_577_836_800;
 
+/// A page of the Slate dated before this (2016-01-01 00:00:00 UTC, Unix seconds) has a clock that
+/// was never set, whose two-digit year counts from 2000 (`ardoise_proto::time`): its note is dated
+/// by the import. **Supposed**: what the tablet's clock says before it is set is not known; its
+/// firmware is of August 2016 at the earliest (`B160805A`, protocol.md §4.2).
+pub const EARLIEST_SLATE_PAGE: i64 = 1_451_606_400;
+
 /// Nominal diameter of the tablet's pen, in device units (0.6 mm, the editor's default pen).
 pub const TABLET_PEN_WIDTH: f32 = 60.0;
 /// Interval between two samples of the tablet (protocol.md §6).
@@ -500,7 +506,7 @@ pub fn page_kind(bytes: &[u8]) -> TabletKind {
 }
 
 /// The note of one downloaded page: black ballpoint strokes on a page of the tablet's size
-/// (`size`, swapped in portrait), turned to the way the tablet is held ([`orient`]), `created` at the page's timestamp (or `now_ms`),
+/// (`size`, swapped in portrait), turned to the way the tablet is held ([`orient`]), `created` at the page's timestamp (or `now_ms`, without one or before [`EARLIEST_SLATE_PAGE`]),
 /// `original.bin` = the bytes received (untouched).
 ///
 /// A page of the blackboard (`page.kind`) ignores `size` and `orientation` and is turned for
@@ -590,8 +596,10 @@ pub fn partial_note_from_page(
                 .collect(),
         })
         .collect();
+    // As for the blackboard: a clock never set does not date the note, and the id does not change.
     let created = page
         .timestamp
+        .filter(|seconds| *seconds >= EARLIEST_SLATE_PAGE)
         .and_then(|seconds| seconds.checked_mul(1000))
         .unwrap_or(now_ms);
     let note = Note {
@@ -1968,6 +1976,34 @@ mod tests {
         )
         .unwrap();
         assert_eq!(file.note.created, EARLIEST_BOARD_PAGE * 1000);
+    }
+
+    #[test]
+    fn a_slate_page_of_a_clock_never_set_is_dated_by_the_import() {
+        // Its two-digit year counts from 2000.
+        const YEAR_2000: i64 = 946_684_800;
+        const END_OF_2015: i64 = 1_451_606_399;
+        let dated = |seconds| {
+            let mut page = page(&[raw_stroke(0, 100, 5)]);
+            page.timestamp = Some(seconds);
+            let id = page_note_id(&page);
+            let read = partial_note_from_page(
+                &page,
+                A4_LANDSCAPE,
+                Orientation::Landscape,
+                BoardPosition::ButtonsBottom,
+                id.clone(),
+                "Calque 1",
+                1_792_834_200_123,
+            );
+            // The id still comes from the time and the bytes: the page is recognised again.
+            assert_eq!(read.file.note.id, id);
+            read.file.note.created
+        };
+        for seconds in [0, YEAR_2000, YEAR_2000 + 86_400, END_OF_2015] {
+            assert_eq!(dated(seconds), 1_792_834_200_123, "{seconds}");
+        }
+        assert_eq!(dated(END_OF_2015 + 1), (END_OF_2015 + 1) * 1000);
     }
 
     #[test]
