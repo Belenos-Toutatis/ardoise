@@ -7,7 +7,7 @@
  *
  * Entries in the order of the help, in groups; a key with `shown: false` is a variant the mappings take too and stays out
  * of the help. Two entries have no key to sweep, only their text: the clicks with Ctrl or Shift, and the keys of Windows
- * that open a card's menu (the web view turns them into a right click). `Home.shortcuts.test.ts` runs a probe per entry in
+ * that open a card's menu (the web view turns them into a right click). `Library.shortcuts.test.ts` runs a probe per entry in
  * the mounted library.
  */
 import type { Chord, LibraryKeyContext, Shortcut, ShortcutGroup, ShortcutKey } from './shortcuts';
