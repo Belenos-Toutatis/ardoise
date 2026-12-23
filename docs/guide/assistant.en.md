@@ -200,8 +200,9 @@ overwrites a file: a name that is taken gets " (2)". A few details:
 |---|---|---|
 | search and the text exports to use a right text | "Windows read *ohn* instead of *Ohm*: correct my note's transcription." | `set_note_text` |
 
-The correction stays in the handwriting memory of **this PC**, never in the note, and only holds while the note's ink
-does not change; an empty text removes it. It only concerns handwriting, not typed text.
+The correction stays in the handwriting memory of **this PC**, never in the note, and only holds for the ink read that
+day: when the ink changes it is no longer used, and it is used again when that ink is back (a layer hidden, then shown
+again, for example). An empty text removes it. It only concerns handwriting, not typed text.
 
 **Retouch the ink, on a copy** (next chapter):
 
