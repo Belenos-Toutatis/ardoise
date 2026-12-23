@@ -150,7 +150,7 @@ export function prepareApp(exe, language = 'fr') {
 export function startServer(app, extraArgs = []) {
   const child = spawn(app.appExe, ['--mcp', ...extraArgs], {
     // A LOCALAPPDATA of the run: the handwriting cache is not shared with this PC's Ardoise.
-    env: { ...process.env, LOCALAPPDATA: app.local },
+    env: { ...process.env, APPDATA: join(app.local, 'Roaming'), LOCALAPPDATA: app.local },
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
   });

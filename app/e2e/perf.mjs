@@ -111,6 +111,7 @@ async function startOnce({ appExe, local, args = [] }) {
   const child = spawn(appExe, args, {
     env: {
       ...process.env,
+      APPDATA: join(local, 'Roaming'),
       LOCALAPPDATA: local,
       // The window must not be throttled when other windows hide it: the frame rates are those of the interface.
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding`,

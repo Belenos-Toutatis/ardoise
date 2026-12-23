@@ -30,7 +30,7 @@ const STROKES = '.editor svg g.ink path:not(.live)';
 
 /** The environment the runner gives its copy (its own LOCALAPPDATA), without a debugging port. */
 function envOf(app) {
-  const env = { ...process.env, LOCALAPPDATA: join(app.dir, 'LocalAppData') };
+  const env = { ...process.env, APPDATA: join(app.dir, 'RoamingAppData'), LOCALAPPDATA: join(app.dir, 'LocalAppData') };
   delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
   return env;
 }
@@ -159,7 +159,7 @@ export const hardFixJourneys = [
         copyFileSync(exe, join(dir, 'ardoise.exe'));
         writeFileSync(join(dir, 'ardoise.toml'), `language = "${app.language}"\n`);
         mkdirSync(join(dir, 'LocalAppData'));
-        const env = { ...envOf(app), LOCALAPPDATA: join(dir, 'LocalAppData') };
+        const env = { ...envOf(app), APPDATA: join(dir, 'RoamingAppData'), LOCALAPPDATA: join(dir, 'LocalAppData') };
         const other = spawn(join(dir, 'ardoise.exe'), [], { env, stdio: 'ignore' });
         let exited = null;
         other.once('exit', (code) => (exited = code));

@@ -61,13 +61,14 @@ export async function startApp(exe, language, port, args = [], { settings = '', 
     join(dir, 'ardoise.toml'),
     `language = "${language}"\n\n${extra}${withLibrary ? `[machines."${machine}"]\nlibrary = '${library}'\n` : ''}`,
   );
-  // LOCALAPPDATA in the run's folder: a fresh WebView2 profile and thumbnail cache, nothing
+  // LOCALAPPDATA and APPDATA in the run's folder: a fresh WebView2 profile, thumbnail cache and settings, nothing
   // shared with the Ardoise of this PC or with another run.
   const local = join(dir, 'LocalAppData');
   mkdirSync(local);
   const child = spawn(appExe, args, {
     env: {
       ...process.env,
+      APPDATA: join(dir, 'RoamingAppData'),
       LOCALAPPDATA: local,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}${browserArgs ? ` ${browserArgs}` : ''}`,
       ...env,
