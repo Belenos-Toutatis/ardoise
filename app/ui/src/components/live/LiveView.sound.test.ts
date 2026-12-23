@@ -169,6 +169,20 @@ describe('the sound of a lesson on its way to its notes', () => {
     expect(view.onclose).not.toHaveBeenCalled();
   });
 
+  it('says that the pages are being saved once their sound is, before the window closes', async () => {
+    const view = await recording();
+    let over!: () => void;
+    const real = api.liveStop;
+    vi.spyOn(api, 'liveStop').mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (over = resolve));
+      return real();
+    });
+    expect(view.win.ask()).toBe(true);
+    await vi.waitFor(() => expect(view.slot('saving-sound')?.textContent).toContain("Les pages de la séance s'enregistrent, puis Ardoise se ferme"));
+    over();
+    await vi.waitFor(() => expect(view.win.destroy).toHaveBeenCalledOnce());
+  });
+
   it('keeps the window open to say that some of the sound is lost', async () => {
     const view = await recording();
     vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, leftOutMs: 900_000 });

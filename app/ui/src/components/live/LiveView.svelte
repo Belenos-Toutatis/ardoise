@@ -1168,9 +1168,9 @@
   {#if closing || afterSound || (stopping && savingSound)}
     <!-- What is waited for, when it lasts: the sound of a whole lesson. -->
     <div class="banner notice live-banner" role="status" data-slot="saving-sound">
-      <p>{t(closing ? 'live.savingSound.closing' : afterSound ? 'live.savingSound.before' : 'live.savingSound.stopping')}</p>
+      <p>{t(closing ? (recorder.busy ? 'live.savingSound.closing' : 'live.savingSound.closingPages') : afterSound ? 'live.savingSound.before' : 'live.savingSound.stopping')}</p>
       {#if closing}
-        <button type="button" class="button small-button" data-action="close-now" title={t('live.savingSound.closeNowHint')} onclick={closeNow}>
+        <button type="button" class="button small-button" data-action="close-now" title={recorder.busy ? t('live.savingSound.closeNowHint') : undefined} onclick={closeNow}>
           {t('live.savingSound.closeNow')}
         </button>
       {/if}

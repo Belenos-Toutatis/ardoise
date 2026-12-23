@@ -2213,6 +2213,7 @@
       "stopping": "Le son de la séance rejoint ses notes. Pour une longue leçon, cela peut prendre une à deux minutes.",
       "before": "Le son de la séance précédente rejoint ses notes, le mode direct démarre juste après.",
       "closing": "Le son de la séance rejoint ses notes, puis Ardoise se ferme.",
+      "closingPages": "Les pages de la séance s'enregistrent, puis Ardoise se ferme.",
       "closeNow": "Fermer maintenant",
       "closeNowHint": "Le son reste dans un fichier de ce PC, signalé dans la bibliothèque au prochain démarrage."
     },

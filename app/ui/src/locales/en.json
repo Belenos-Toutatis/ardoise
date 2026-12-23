@@ -2213,6 +2213,7 @@
       "stopping": "The session's sound is being put into its notes. For a long lesson, this can take a minute or two.",
       "before": "The previous session's sound is being put into its notes; live mode starts right after.",
       "closing": "The session's sound is being put into its notes, then Ardoise closes.",
+      "closingPages": "The session's pages are being saved, then Ardoise closes.",
       "closeNow": "Close now",
       "closeNowHint": "The sound stays in a file on this PC, mentioned in the library the next time Ardoise starts."
     },
