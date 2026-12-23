@@ -139,7 +139,7 @@
 
   function input(e: Event) {
     if (!field || composing || (e as InputEvent).isComposing) return;
-    const edit = applyFieldInput(display, current, field.value, (e as InputEvent).inputType);
+    const edit = applyFieldInput(display, current, field.value, (e as InputEvent).inputType, field.selectionEnd);
     if (!edit) {
       // Only a soft break went at an end of the text: it comes back.
       show(current, ...selection(), true);
