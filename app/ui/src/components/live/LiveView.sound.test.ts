@@ -85,12 +85,12 @@ function fakeWindow() {
   };
 }
 
-function render() {
+function render(resume: string | null = null) {
   const target = document.createElement('div');
   document.body.append(target);
   const onclose = vi.fn();
   const win = fakeWindow();
-  const component = mount(LiveView, { target, props: { app, onclose, windowClose: win.windowClose } });
+  const component = mount(LiveView, { target, props: { app, onclose, resume, windowClose: win.windowClose } });
   cleanup = () => {
     unmount(component);
     target.remove();
@@ -106,13 +106,17 @@ type View = ReturnType<typeof render>;
 async function recording(): Promise<View> {
   const view = render();
   await vi.waitFor(() => expect(view.root().dataset.state).toBe('live'));
-  view.target.querySelector<HTMLButtonElement>('[role="tab"][data-tab="sound"]')!.click();
+  await record(view);
+  return view;
+}
+
+async function record(view: View) {
+  view.target.querySelector<HTMLButtonElement>('[role="tab"][data-tab="sound"]')?.click();
   await vi.waitFor(() => expect(view.action('narration-open')).toBeTruthy());
   view.action('narration-open')!.click();
   await vi.waitFor(() => expect(view.action('narration-start')).toBeTruthy());
   view.action('narration-start')!.click();
   await vi.waitFor(() => expect(view.action('narration-stop')).toBeTruthy());
-  return view;
 }
 
 const SAVED: NarrationSaved = { stamp: null, durationMs: 3_000_000, pages: 2 };
@@ -165,6 +169,29 @@ describe('the sound of a lesson on its way to its notes', () => {
     expect(view.onclose).not.toHaveBeenCalled();
   });
 
+  it('says that the pages are being saved once their sound is, before the window closes', async () => {
+    const view = await recording();
+    let over!: () => void;
+    const real = api.liveStop;
+    vi.spyOn(api, 'liveStop').mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (over = resolve));
+      return real();
+    });
+    expect(view.win.ask()).toBe(true);
+    await vi.waitFor(() => expect(view.slot('saving-sound')?.textContent).toContain("Les pages de la séance s'enregistrent, puis Ardoise se ferme"));
+    over();
+    await vi.waitFor(() => expect(view.win.destroy).toHaveBeenCalledOnce());
+  });
+
+  it('keeps the window open to say that some of the sound is lost', async () => {
+    const view = await recording();
+    vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, leftOutMs: 900_000 });
+    expect(view.win.ask()).toBe(true);
+    await vi.waitFor(() => expect(view.slot('narration-not-added')?.textContent).toContain("n'a pas pu être gardé"));
+    expect(view.win.destroy).not.toHaveBeenCalled();
+    expect(view.win.ask()).toBe(false);
+  });
+
   it('closes the window at once when the user prefers', async () => {
     const view = await recording();
     slowStop();
@@ -213,21 +240,60 @@ describe('the sound of a lesson on its way to its notes', () => {
     const view = await recording();
     vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, pages: 0, kept: 'C:\\demo\\son.wav' });
     view.action('narration-stop')!.click();
-    await vi.waitFor(() => expect(view.slot('narration-saved')?.textContent).toContain('Son fichier est signalé dans la bibliothèque'));
+    await vi.waitFor(() => expect(view.slot('narration-saved')?.textContent).toContain("n'a rejoint aucune note. L'enregistrement entier est gardé dans un fichier"));
   });
 });
 
 describe('a long talk over a page without ink', () => {
+  const FILE = 'C:\\demo\\son.wav';
+
   it.each([
-    ['fr', 'C:\\demo\\son.wav', "Narration enregistrée sur 2 pages. Le son des pages sans tracé (15:00) n'a rejoint aucune note : l'enregistrement entier reste dans un fichier"],
-    ['fr', undefined, "n'a rejoint aucune note et n'a pas pu être gardé."],
-    ['en', 'C:\\demo\\son.wav', 'Narration saved on 2 pages. The sound of the pages without strokes (15:00) reached no note: the whole recording stays in a file'],
-  ] as const)('is said with the page count (%s)', async (locale, kept, text) => {
+    ['fr', { kept: FILE }, "Narration enregistrée sur 2 pages. Le son des pages sans tracé (15:00) n'a rejoint aucune note. L'enregistrement entier est gardé dans un fichier"],
+    ['fr', { kept: FILE, keptMs: 600_000 }, "n'a rejoint aucune note. Le disque n'a pu prendre que le début de l'enregistrement (10:00)"],
+    ['fr', {}, "Le son des pages sans tracé (15:00) n'a rejoint aucune note et n'a pas pu être gardé."],
+    ['en', { kept: FILE }, 'Narration saved on 2 pages. The sound of the pages without strokes (15:00) reached no note. The whole recording is kept in a file'],
+    ['en', { kept: FILE, keptMs: 600_000 }, 'The disk could only take the beginning of the recording (10:00)'],
+  ] as const)('is said with the page count, and what is kept of it (%s, %o)', async (locale, file, text) => {
     setLocale(locale);
     const view = await recording();
-    vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, leftOutMs: 900_000, kept });
+    vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, leftOutMs: 900_000, ...file });
     view.action('narration-stop')!.click();
     await vi.waitFor(() => expect(view.slot('narration-saved')?.textContent).toContain(text));
+  });
+
+  it.each([
+    [{ leftOutMs: 900_000 }, "Le son des pages sans tracé (15:00) n'a rejoint aucune note et n'a pas pu être gardé."],
+    [{ leftOutMs: 900_000, kept: FILE, keptMs: 600_000 }, "Le disque n'a pu prendre que le début de l'enregistrement (10:00)"],
+    [{ pages: 0 }, "Aucune page de la séance ne contient de tracé : la narration n'a pas été conservée."],
+  ])('keeps the view open after « Terminer » when some of it is lost (%o)', async (saved, text) => {
+    const view = await recording();
+    vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, ...saved });
+    const over = vi.spyOn(api, 'liveStop');
+    view.action('stop-live')!.click();
+    await vi.waitFor(() => expect(view.slot('narration-not-added')?.textContent).toContain(text));
+    expect(over).toHaveBeenCalledOnce();
+    expect(view.onclose).not.toHaveBeenCalled();
+    view.action('dismiss-narration-problem')!.click();
+    await vi.waitFor(() => expect(view.onclose).toHaveBeenCalledOnce());
+  });
+
+  it('closes at once after « Terminer » when a file has it all: the library announces it', async () => {
+    const view = await recording();
+    vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, leftOutMs: 900_000, kept: FILE });
+    view.action('stop-live')!.click();
+    await vi.waitFor(() => expect(view.onclose).toHaveBeenCalledOnce());
+    expect(view.slot('narration-not-added')).toBeNull();
+  });
+
+  it('is told to the library when the view goes without « Terminer »', async () => {
+    mockLiveConfig.resumeError = 'noteNotFound';
+    const view = render('C:\\demo\\a.ardoise');
+    await vi.waitFor(() => expect(view.slot('resume-failed')).not.toBeNull());
+    await record(view);
+    vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, leftOutMs: 900_000 });
+    view.action('resume-back')!.click();
+    await vi.waitFor(() => expect(view.onclose).toHaveBeenCalledOnce());
+    expect(view.onclose.mock.calls[0][0]).toContain("n'a pas pu être gardé");
   });
 });
 

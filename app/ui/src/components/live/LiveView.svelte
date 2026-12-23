@@ -265,21 +265,13 @@
   const selectedMonitor = $derived(monitors.find((m) => m.key === monitorKey) ?? null);
   const aspect = $derived(aspectOf(live.presentation ?? selectedMonitor));
   const microphone = $derived(chosenMicrophone === undefined ? app.microphone : chosenMicrophone);
-  const narratedText = $derived(
-    narrated === null
-      ? null
-      : narrated.pages === 0
-        ? t(narrated.kept ? 'live.narration.savedNoneKept' : 'live.narration.savedNone')
-        : narrated.pages === 1
-          ? t('live.narration.savedOne')
-          : t('live.narration.savedMany', { count: narrated.pages }),
-  );
-  /** The sound of pages without ink, which no note has. */
-  const leftOutText = $derived(
-    narrated?.leftOutMs
-      ? t(narrated.kept ? 'live.narration.leftOutKept' : 'live.narration.leftOut', { duration: clock(narrated.leftOutMs) })
-      : null,
-  );
+  const narratedText = $derived.by(() => {
+    if (narrated === null) return null;
+    const missing = missingText(narrated);
+    if (narrated.pages === 0) return missing;
+    const saved = narrated.pages === 1 ? t('live.narration.savedOne') : t('live.narration.savedMany', { count: narrated.pages });
+    return missing === null ? saved : `${saved} ${missing}`;
+  });
   /** The microphone of the recording gives no sound: why, as a sentence. */
   const soundProblem = $derived.by(() => {
     if (recorder.phase !== 'recording') return null;
@@ -548,7 +540,8 @@
     const sound = settleSound();
     if (sound) {
       afterSound = true;
-      previousNarration = soundLost(await sound);
+      const result = await sound;
+      previousNarration = result.ok ? lossText(result.saved) : soundLost(result);
     } else {
       void api.narrationStatus().then(
         (status) => (afterSound = starting && status.saving === true),
@@ -619,6 +612,23 @@
     return soundStop ?? (recorder.phase === 'recording' ? stopSound(true) : null);
   }
 
+  /** The sound of a saved recording that no note has, and how much of it is in a file; null when the notes have it all. */
+  function missingText(saved: NarrationSaved): string | null {
+    let text: string;
+    if (saved.pages === 0) text = t(saved.kept ? 'live.narration.savedNoneKept' : 'live.narration.savedNone');
+    else if (saved.leftOutMs) {
+      text = t(saved.kept ? 'live.narration.leftOutKept' : 'live.narration.leftOut', { duration: clock(saved.leftOutMs) });
+    } else return null;
+    if (!saved.kept) return text;
+    const file = saved.keptMs === undefined ? t('live.narration.keptWhole') : t('live.narration.keptPart', { duration: clock(saved.keptMs) });
+    return `${text} ${file}`;
+  }
+
+  /** The same, only when some of it is lost: no file has it whole. The library announces the others. */
+  function lossText(saved: NarrationSaved | null): string | null {
+    return saved === null || (saved.kept && saved.keptMs === undefined) ? null : missingText(saved);
+  }
+
   /** What a stop did not do, as a sentence; null when it went well or there was no sound to keep. */
   function soundLost(result: StopResult): string | null {
     if (result.ok || NOTHING_TO_KEEP.includes(result.code ?? '')) return null;
@@ -647,6 +657,8 @@
     if (stopping) return;
     stopping = true;
     stopError = null;
+    /** What no note and no file has of the recording: the view stays to say it. */
+    let lostSound: string | null = null;
     // The narration is handed to the session, which writes it with the pages: it stops first.
     const sound = settleSound();
     if (sound) {
@@ -661,6 +673,7 @@
       }
       // A recording with nothing in it (silent or blocked microphone) is nothing to keep: leaving goes on.
       narrated = result.saved;
+      lostSound = lossText(result.saved);
     }
     let answer: LiveStopped | null = null;
     try {
@@ -679,7 +692,7 @@
         return;
       }
     }
-    leaveAfterStop(answer);
+    leaveAfterStop(answer, lostSound);
   }
 
   /** The view goes: the library is shown again, with `message` if there is one to say. */
@@ -731,8 +744,11 @@
    */
   async function releaseRecording(): Promise<string | null> {
     const sound = settleSound();
-    const lost = sound && soundLost(await sound);
-    return lost === null ? null : t('live.recordingLost', { message: lost });
+    if (sound === null) return null;
+    const result = await sound;
+    const lost = soundLost(result);
+    if (lost !== null) return t('live.recordingLost', { message: lost });
+    return result.ok ? lossText(result.saved) : null;
   }
 
   /**
@@ -1152,9 +1168,9 @@
   {#if closing || afterSound || (stopping && savingSound)}
     <!-- What is waited for, when it lasts: the sound of a whole lesson. -->
     <div class="banner notice live-banner" role="status" data-slot="saving-sound">
-      <p>{t(closing ? 'live.savingSound.closing' : afterSound ? 'live.savingSound.before' : 'live.savingSound.stopping')}</p>
+      <p>{t(closing ? (recorder.busy ? 'live.savingSound.closing' : 'live.savingSound.closingPages') : afterSound ? 'live.savingSound.before' : 'live.savingSound.stopping')}</p>
       {#if closing}
-        <button type="button" class="button small-button" data-action="close-now" title={t('live.savingSound.closeNowHint')} onclick={closeNow}>
+        <button type="button" class="button small-button" data-action="close-now" title={recorder.busy ? t('live.savingSound.closeNowHint') : undefined} onclick={closeNow}>
           {t('live.savingSound.closeNow')}
         </button>
       {/if}
@@ -1534,7 +1550,7 @@
             />
             {#if narratedText}
               <p class="pane-help" role="status" data-slot="narration-saved" data-pages={narrated?.pages ?? 0}>
-                {narratedText}{#if leftOutText}{' '}{leftOutText}{/if}
+                {narratedText}
               </p>
             {/if}
           </section>

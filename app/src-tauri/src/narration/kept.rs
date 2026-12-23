@@ -5,7 +5,7 @@
 //! [`KEEP_INTERVAL`] ([`Keeper`]). The samples reach the disk before the header counts them, so the
 //! file can be played after a power cut: it lacks a few seconds at most. A folder that cannot be
 //! written, or a disk almost full ([`FREE_SPACE_FLOOR`]), never stops the recording, which goes on in
-//! memory: each turn tries again, from where the file stopped.
+//! memory: each turn tries again, from where the file stopped, and the end takes the room there is.
 //!
 //! The file goes once its sound is written in its notes, or when the user drops the recording. Any
 //! other end leaves it: the program killed, the battery flat, the window closed or the Windows
@@ -41,8 +41,16 @@ use crate::video::duration_ms;
 pub const KEEP_INTERVAL: Duration = Duration::from_secs(3);
 
 /// The room left to others on the disk: the library is often on it, and a page that cannot be saved
-/// for want of room is worse than a recording in memory only. Below it nothing more is written.
+/// for want of room is worse than a recording in memory only. Below it nothing more is written while
+/// the recording runs.
 pub const FREE_SPACE_FLOOR: u64 = 500_000_000;
+
+/// The same once it is over: the file may soon be the only place with the sound, so it takes the room
+/// there is, but for what the last write of the pages and their encoded sound need.
+pub const LAST_FREE_SPACE_FLOOR: u64 = 50_000_000;
+
+/// Reads the bytes free on the disk of a folder, when they are known.
+pub type FreeSpace = fn(&Path) -> Option<u64>;
 
 /// The samples read and written at once (10 s): the recorder's lock is held only to copy them.
 const CHUNK: usize = 10 * NARRATION_SAMPLE_RATE as usize;
@@ -114,6 +122,8 @@ pub struct KeptSound {
     /// The label, open and locked; none when it could not be written: the file is then there without
     /// being announced.
     label: Option<File>,
+    /// How much of the recording it has, when the disk did not take all of it.
+    cut: Option<Duration>,
 }
 
 impl KeptSound {
@@ -127,11 +137,17 @@ impl KeptSound {
             sound,
             what: label.clone(),
             label: locked.ok(),
+            cut: None,
         }
     }
 
     pub fn path(&self) -> &Path {
         &self.sound
+    }
+
+    /// How much of the recording the file has, from its beginning, when it is not all of it.
+    pub fn cut(&self) -> Option<Duration> {
+        self.cut
     }
 
     /// Writes the label if it could not be before (the disk was full).
@@ -258,8 +274,7 @@ pub struct Recording {
     written: usize,
     /// The last attempt failed (said once in the log).
     failing: bool,
-    /// The bytes free on the disk of a folder, when they are known.
-    free_space: fn(&Path) -> Option<u64>,
+    free_space: FreeSpace,
 }
 
 impl Recording {
@@ -273,6 +288,11 @@ impl Recording {
             failing: false,
             free_space: fsutil::free_space,
         }
+    }
+
+    /// The same, with another way to know the room on the disk.
+    pub fn with_free_space(self, free_space: FreeSpace) -> Self {
+        Self { free_space, ..self }
     }
 
     pub fn label(&self) -> &Label {
@@ -295,12 +315,6 @@ impl Recording {
     /// Adds `samples` after those written: on the disk first, then counted by the header. After a
     /// failure the file still ends where it did, and the same samples can be given again.
     fn append(&mut self, samples: &[i16]) -> io::Result<()> {
-        if (self.free_space)(&self.dir).is_some_and(|free| free < FREE_SPACE_FLOOR) {
-            return Err(io::Error::new(
-                io::ErrorKind::StorageFull,
-                "too little room is left on the disk",
-            ));
-        }
         if self.growing.is_none() {
             self.growing = Some(self.create()?);
             self.written = 0;
@@ -328,15 +342,20 @@ impl Recording {
         Ok(())
     }
 
-    /// Writes what `read` gives from a sample on (at most so many) until there is no more. A failure
-    /// is left for the next time.
+    /// Writes what `read` gives from a sample on (at most so many) until there is no more, as long as
+    /// the recording runs. A failure is left for the next time.
     fn catch_up(&mut self, read: impl Fn(usize, usize) -> Vec<i16>) -> io::Result<()> {
+        self.advance(read, FREE_SPACE_FLOOR)
+    }
+
+    /// The same, leaving `floor` bytes free on the disk.
+    fn advance(&mut self, read: impl Fn(usize, usize) -> Vec<i16>, floor: u64) -> io::Result<()> {
         loop {
             let samples = read(self.written, CHUNK);
             if samples.is_empty() {
                 return Ok(());
             }
-            let appended = self.append(&samples);
+            let appended = self.room_left(floor).and_then(|()| self.append(&samples));
             match &appended {
                 Ok(()) => self.failing = false,
                 Err(error) if !self.failing => {
@@ -352,18 +371,33 @@ impl Recording {
         }
     }
 
+    fn room_left(&self, floor: u64) -> io::Result<()> {
+        if (self.free_space)(&self.dir).is_some_and(|free| free < floor) {
+            return Err(io::Error::new(
+                io::ErrorKind::StorageFull,
+                "too little room is left on the disk",
+            ));
+        }
+        Ok(())
+    }
+
     /// The recording is over and `clip` is all of it: the file gets what it lacks, all of it when
-    /// nothing could be written until now. Returns the file, unless there is none.
+    /// nothing could be written until now. Returns the file, unless there is none; it says when the
+    /// disk did not take all of the recording ([`KeptSound::cut`]).
     pub fn complete(mut self, clip: &AudioClip) -> Option<KeptSound> {
         let gone = |growing: &Growing| !growing.kept.path().exists();
         if self.written > clip.samples.len() || self.growing.as_ref().is_some_and(gone) {
             self.abandon();
         }
-        let _ = self.catch_up(|from, max| {
+        let rest = |from: usize, max: usize| {
             let end = from.saturating_add(max).min(clip.samples.len());
             clip.samples.get(from..end).unwrap_or_default().to_vec()
-        });
-        self.stop()
+        };
+        let whole = self.advance(rest, LAST_FREE_SPACE_FLOOR).is_ok();
+        let written = samples_duration(self.written as u64);
+        let mut kept = self.stop()?;
+        kept.cut = (!whole).then_some(written);
+        Some(kept)
     }
 
     /// The recording is over, `complete` cannot be given all of it: what was written.
@@ -400,21 +434,21 @@ impl Growing {
 pub struct Keeper {
     stop: Arc<(Mutex<bool>, Condvar)>,
     thread: Option<JoinHandle<Recording>>,
-    dir: PathBuf,
-    label: Label,
+    /// Takes the place of the recording when its thread could not start, or failed.
+    spare: Option<Recording>,
 }
 
 impl Keeper {
-    /// Writes what `recorder` records in `dir`, every `interval`. A thread that cannot start leaves
-    /// all the writing for the end.
+    /// Writes what `recorder` records in `recording`, every `interval`. A thread that cannot start
+    /// leaves all the writing for the end.
     pub fn spawn(
         recorder: &Arc<Box<dyn Source>>,
-        dir: PathBuf,
-        label: Label,
+        mut recording: Recording,
         interval: Duration,
     ) -> Self {
         let stop = Arc::new((Mutex::new(false), Condvar::new()));
-        let mut recording = Recording::new(dir.clone(), label.clone());
+        let spare = Recording::new(recording.dir.clone(), recording.label.clone())
+            .with_free_space(recording.free_space);
         let thread = {
             let (stop, recorder) = (Arc::clone(&stop), Arc::clone(recorder));
             std::thread::Builder::new()
@@ -440,8 +474,7 @@ impl Keeper {
         Self {
             stop,
             thread: thread.ok(),
-            dir,
-            label,
+            spare: Some(spare),
         }
     }
 
@@ -453,9 +486,8 @@ impl Keeper {
     }
 
     /// Stops the writing; what the file lacks is written by [`Recording::complete`].
-    pub fn finish(mut self) -> Recording {
-        self.join()
-            .unwrap_or_else(|| Recording::new(self.dir.clone(), self.label.clone()))
+    pub fn finish(mut self) -> Option<Recording> {
+        self.join().or_else(|| self.spare.take())
     }
 }
 
@@ -510,10 +542,12 @@ fn sound_duration(path: &Path) -> Option<Duration> {
         return None;
     }
     let bytes = u64::from(counted).min(there - WAV_HEADER_LEN as u64);
-    let samples = bytes / 2;
-    Some(Duration::from_nanos(
-        samples * 1_000_000_000 / u64::from(NARRATION_SAMPLE_RATE),
-    ))
+    Some(samples_duration(bytes / 2))
+}
+
+/// How long `samples` last.
+fn samples_duration(samples: u64) -> Duration {
+    Duration::from_nanos(samples * 1_000_000_000 / u64::from(NARRATION_SAMPLE_RATE))
 }
 
 /// The sounds of `dir` left behind by processes that no longer have to do with them, the latest
@@ -567,6 +601,7 @@ pub fn left_sound(dir: &Path, file: &str) -> Option<KeptSound> {
         sound,
         what,
         label: Some(label),
+        cut: None,
     })
 }
 

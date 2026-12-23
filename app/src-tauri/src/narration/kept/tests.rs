@@ -315,12 +315,7 @@ fn the_keeper_writes_as_the_sound_comes_and_lets_the_recorder_go() {
         received: Arc::clone(&received),
     });
     let recorder = Arc::new(source);
-    let keeper = Keeper::spawn(
-        &recorder,
-        dir.path().to_owned(),
-        Label::now(Origin::Live, None),
-        Duration::from_millis(5),
-    );
+    let keeper = Keeper::spawn(&recorder, live(dir.path()), Duration::from_millis(5));
     let on_disk = |samples: usize| {
         let begun = std::time::Instant::now();
         loop {
@@ -341,7 +336,7 @@ fn the_keeper_writes_as_the_sound_comes_and_lets_the_recorder_go() {
     on_disk(1_000);
     received.store(3_000, Ordering::SeqCst);
     on_disk(3_000);
-    let recording = keeper.finish();
+    let recording = keeper.finish().unwrap();
     received.store(3_400, Ordering::SeqCst);
     let source = Arc::try_unwrap(recorder).ok().expect("nobody else has it");
     let kept = recording.complete(&source.stop().unwrap()).unwrap();
@@ -349,11 +344,10 @@ fn the_keeper_writes_as_the_sound_comes_and_lets_the_recorder_go() {
 
     // Long before the first turn, all is left for the end.
     let recorder: Arc<Box<dyn Source>> = Arc::new(Box::new(Growing48k { received }));
-    let label = Label::now(Origin::Live, None);
     let hour = Duration::from_secs(3_600);
-    let keeper = Keeper::spawn(&recorder, dir.path().to_owned(), label, hour);
+    let keeper = Keeper::spawn(&recorder, live(dir.path()), hour);
     let begun = std::time::Instant::now();
-    let recording = keeper.finish();
+    let recording = keeper.finish().unwrap();
     assert!(begun.elapsed() < Duration::from_secs(20));
     assert!(recording.growing.is_none());
 }
@@ -462,4 +456,27 @@ fn a_disk_almost_full_is_left_to_the_pages_and_the_file_goes_on_once_there_is_ro
     recording.free_space = |_| None;
     recording.catch_up(read(3_000)).unwrap();
     assert_eq!(wav_samples(&path), sound);
+}
+
+#[test]
+fn the_end_of_a_recording_takes_the_room_there_is_and_says_what_it_could_not_keep() {
+    let dir = tempfile::tempdir().unwrap();
+    let whole = clip(2_000);
+    // Nothing written while it ran, and it fits: all of it.
+    let recording = live(dir.path()).with_free_space(|_| Some(FREE_SPACE_FLOOR - 1));
+    let kept = recording.complete(&whole).unwrap();
+    assert_eq!(wav_samples(kept.path()), whole.samples);
+    assert_eq!(kept.cut(), None);
+
+    // What was written before the disk filled up.
+    let mut recording = live(dir.path());
+    recording.append(&ramp(0, 480)).unwrap();
+    let recording = recording.with_free_space(|_| Some(LAST_FREE_SPACE_FLOOR - 1));
+    let kept = recording.complete(&whole).unwrap();
+    assert_eq!(wav_samples(kept.path()), ramp(0, 480));
+    assert_eq!(kept.cut(), Some(Duration::from_millis(10)));
+
+    // Nothing at all.
+    let recording = live(dir.path()).with_free_space(|_| Some(0));
+    assert!(recording.complete(&whole).is_none());
 }

@@ -60,7 +60,7 @@ use crate::AppContext;
 use crate::commands::{AppState, CommandError, CommandResult, store, update};
 use crate::library::{library_error, library_of, now_ms, path_text};
 use crate::live::model::wall_now_ms;
-use crate::live::{LiveError, LiveHub, LiveRuntime, PagePosition};
+use crate::live::{LiveError, LiveHub, LiveRuntime, NARRATION_NOT_KEPT, PagePosition};
 use crate::video::{INVALID_VIDEO_SETTINGS, duration_ms};
 
 pub mod kept;
@@ -95,6 +95,9 @@ pub const NARRATION_NO_PAGE: &str = "narrationNoPage";
 /// Pages of the live session without ink were shown for long: their sound joined no note, and the
 /// file of the recording (the message) stays.
 pub const NARRATION_PARTLY_KEPT: &str = "narrationPartlyKept";
+/// Some of the sound joined no note, and the disk only took the beginning of the recording: its file
+/// (the message) stays.
+pub const NARRATION_KEPT_IN_PART: &str = "narrationKeptInPart";
 /// The live session of a recording was replaced by another: the sound stays in its file.
 pub const NARRATION_SESSION_GONE: &str = "narrationSessionGone";
 /// A sound left behind could not be shown or removed.
@@ -224,6 +227,10 @@ pub struct NarrationSaved {
     /// ink), or not all of it (`left_out_ms`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,
+    /// With `kept`: how much of the recording the file has, from its beginning, when the disk did not
+    /// take all of it; absent when it is whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_ms: Option<u64>,
     /// Live target, when pages took some of the sound: how much of it was said while pages without
     /// ink were shown, which no note has; absent when it is too short to matter
     /// ([`LEFT_OUT_MAX`]).
@@ -713,7 +720,7 @@ struct StoppedCapture {
     guard: Option<SoundGuard>,
 }
 
-/// A stopped capture whose recording is whole on the disk.
+/// A stopped capture whose recording is on the disk, as much of it as there is room for.
 struct WholeCapture {
     purpose: Stopped,
     clip: Result<AudioClip, MediaError>,
@@ -820,7 +827,7 @@ impl Capture {
             },
         };
         let (recording, guard) = match keeping {
-            Some((keeper, guard)) => (Some(keeper.finish()), Some(guard)),
+            Some((keeper, guard)) => (keeper.finish(), Some(guard)),
             None => (None, None),
         };
         // The watcher and the keeper have ended: this is the last reference.
@@ -991,6 +998,8 @@ pub struct NarrationRuntime {
     backup_dir: PathBuf,
     /// [`KEEP_INTERVAL`] (shorter in the tests).
     keep_interval: Duration,
+    #[cfg(test)]
+    free_space: kept::FreeSpace,
 }
 
 impl Default for NarrationRuntime {
@@ -1028,6 +1037,8 @@ impl NarrationRuntime {
             list,
             backup_dir,
             keep_interval: KEEP_INTERVAL,
+            #[cfg(test)]
+            free_space: ardoise_core::fsutil::free_space,
         }
     }
 
@@ -1035,6 +1046,13 @@ impl NarrationRuntime {
     #[cfg(test)]
     pub fn keeping_every(mut self, interval: Duration) -> Self {
         self.keep_interval = interval;
+        self
+    }
+
+    /// The same runtime, on a disk with the room that `free_space` says.
+    #[cfg(test)]
+    pub fn on_a_disk_with(mut self, free_space: kept::FreeSpace) -> Self {
+        self.free_space = free_space;
         self
     }
 
@@ -1515,12 +1533,10 @@ pub fn start_in(
         Purpose::Writing { target, .. } => Label::now(Origin::Writing, Some(&target.path)),
         Purpose::Live { .. } | Purpose::Monitor => Label::now(Origin::Live, None),
     };
-    let keeper = Keeper::spawn(
-        &recorder,
-        runtime.backup_dir.clone(),
-        label,
-        runtime.keep_interval,
-    );
+    let recording = Recording::new(runtime.backup_dir.clone(), label);
+    #[cfg(test)]
+    let recording = recording.with_free_space(runtime.free_space);
+    let keeper = Keeper::spawn(&recorder, recording, runtime.keep_interval);
     *slot = Some(Capture {
         recorder,
         purpose,
@@ -1808,6 +1824,7 @@ fn save_replay(
                 pages: 1,
                 staged: None,
                 kept: None,
+                kept_ms: None,
                 left_out_ms: None,
             })
         }
@@ -1844,6 +1861,7 @@ fn stage_writing(
         pages: 1,
         staged: Some(key),
         kept: None,
+        kept_ms: None,
         left_out_ms: None,
     })
 }
@@ -1890,12 +1908,14 @@ fn save_stopped(
             // The pages hold the sound in memory (a note of its own has what could not join one):
             // its file goes when they are written. Not all of it: it stays.
             let mut kept = None;
+            let mut kept_ms = None;
             if let Some(file) = on_disk.file {
                 if given.is_whole() {
                     runtime.lock_handed().push(file);
                     settle_handed(runtime, hub);
                 } else {
                     kept = Some(path_text(file.path()));
+                    kept_ms = file.cut().map(duration_ms);
                 }
             }
             let Given {
@@ -1904,7 +1924,20 @@ fn save_stopped(
                 problem,
             } = given;
             if let Some(problem) = problem {
-                return Err(problem.command_error());
+                let apart = matches!(problem, LiveError::NarrationKeptApart { .. });
+                return Err(match kept {
+                    // The notes have all of it, one of them being a note of its own.
+                    _ if apart && left_out <= LEFT_OUT_MAX => problem.command_error(),
+                    // Sound that no note has, and no file has whole, is told before anything else.
+                    None if apart => CommandError::new(NARRATION_NOT_KEPT, "pages without ink"),
+                    None if !matches!(problem, LiveError::NarrationLost { .. }) => {
+                        CommandError::new(NARRATION_NOT_KEPT, problem)
+                    }
+                    Some(file) if kept_ms.is_some() => {
+                        CommandError::new(NARRATION_KEPT_IN_PART, file)
+                    }
+                    _ => problem.command_error(),
+                });
             }
             Ok(Some(NarrationSaved {
                 stamp: None,
@@ -1912,6 +1945,7 @@ fn save_stopped(
                 pages,
                 staged: None,
                 kept,
+                kept_ms,
                 left_out_ms: (pages > 0 && left_out > LEFT_OUT_MAX).then(|| duration_ms(left_out)),
             }))
         }
@@ -2006,11 +2040,17 @@ pub fn leave_in_file(runtime: &NarrationRuntime) {
         return;
     };
     let stopped = capture.stop().whole();
-    if let Some(file) = &stopped.on_disk.file {
-        eprintln!(
-            "narration: the recording under way stays in {}",
+    match &stopped.on_disk.file {
+        Some(file) => eprintln!(
+            "narration: {} of the recording under way stays in {}",
+            if file.cut().is_none() {
+                "all"
+            } else {
+                "the beginning"
+            },
             file.path().display()
-        );
+        ),
+        None => eprintln!("narration: the recording under way leaves no file"),
     }
 }
 
@@ -2044,6 +2084,7 @@ pub fn retry_in(
                 pages: 1,
                 staged: None,
                 kept: None,
+                kept_ms: None,
                 left_out_ms: None,
             })
         }

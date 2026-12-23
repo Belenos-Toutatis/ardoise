@@ -1850,7 +1850,8 @@ away by itself as soon as the sound is in its note, or when you cancel the recor
 says so: "Microphone recordings that did not fully reach their notes: N", with the date, the length and the file, a sound in
 WAV or Opus format. For each one: **Show in File Explorer**, **Stop mentioning it** (the file stays where it is) or
 **Delete** (Ardoise asks first). With less than 500 MB left on the disk, the recording goes on, but without this
-copy: the room is left to your notes.
+copy: the room is left to your notes. When the recording ends, the file is completed with the room that is left; if it
+does not all fit and part of the sound reached no note, Ardoise says how much of it the file has.
 
 A recording lasts 4 hours at most (a recording left running at the end of a lesson, for instance): it then stops by
 itself and is saved as with **Stop and save**, and Ardoise says so ("The recording stopped by itself: it reached its

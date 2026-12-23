@@ -882,7 +882,7 @@ fn a_library_folder_that_went_away_is_not_made_again_by_a_save() {
     hub.command(LiveCommandKind::NewPage).unwrap();
     stroke(&mut sink, 5000, 5);
     let backup = dir.path().join("live-backup");
-    let unsaved = super::close_session(&hub, &backup);
+    let unsaved = super::close_session(&hub, &backup, &|| {});
     assert!(!root.exists(), "no folder in its place");
     assert_eq!(unsaved.len(), 1);
     let copy = unsaved[0].1.as_ref().unwrap();
@@ -2717,57 +2717,70 @@ fn a_recording_whose_session_is_gone_or_has_no_ink_stays_in_its_file() {
     assert!(Path::new(&saved.kept.unwrap()).is_file());
 }
 
-/// Writes on a page, then opens another and only talks: the notes have a part of the recording, so
-/// its file stays for the rest. A page opened for a moment is not worth a file.
+/// A session with ink on its first page, and a recording of it: one second there, then `seconds` over
+/// a new page left blank. The disk has the room that `free_space` says.
+fn long_talk(
+    hub: &LiveHub,
+    library: &Library,
+    seconds: u64,
+    copies: &Path,
+    free_space: crate::narration::kept::FreeSpace,
+) -> NarrationRuntime {
+    let mut sink = start(hub, options(library, fixed(LiveButton::NewPage)));
+    stroke(&mut sink, 3000, 5);
+    wait_until("the note", || !notes_in(library).is_empty());
+    let runtime = NarrationRuntime::new(
+        Box::new(move |_, _| {
+            let clip = simulated_narration(Duration::from_secs(1 + seconds), 1);
+            Ok(Box::new(FirstSecond(FakeMicrophone(clip))) as Box<dyn Source>)
+        }),
+        copies.to_path_buf(),
+    )
+    .on_a_disk_with(free_space);
+    let session = hub.page_position().unwrap().session;
+    let (page, looks) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let position = {
+        let (page, looks) = (page.clone(), looks.clone());
+        Arc::new(move || {
+            looks.fetch_add(1, Ordering::SeqCst);
+            Some(crate::live::PagePosition {
+                session,
+                page: page.load(Ordering::SeqCst),
+                running: true,
+            })
+        })
+    };
+    start_in(
+        &runtime,
+        None,
+        NarrationTarget::Live,
+        || Err(CommandError::new("noLibrary", "unused")),
+        hub,
+        position,
+    )
+    .unwrap();
+    hub.command(LiveCommandKind::NextPage).unwrap();
+    page.store(1, Ordering::SeqCst);
+    let before = looks.load(Ordering::SeqCst);
+    wait_until("the new page seen", || {
+        looks.load(Ordering::SeqCst) > before + 1
+    });
+    runtime
+}
+
+/// The notes have a part of the recording, so its file stays for the rest. A page opened for a moment
+/// is not worth a file.
 #[test]
 fn a_recording_with_a_long_talk_over_a_page_without_ink_stays_in_its_file() {
     for (seconds, stays) in [(8, true), (3, false)] {
         let (dir, library) = library();
         let copies = dir.path().join("copies");
         let hub = patient_hub();
-        let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
-        stroke(&mut sink, 3000, 5);
-        wait_until("the note", || notes_in(&library).len() == 1);
-        // The new page comes after one second of sound.
-        let runtime = NarrationRuntime::new(
-            Box::new(move |_, _| {
-                let clip = simulated_narration(Duration::from_secs(1 + seconds), 1);
-                Ok(Box::new(FirstSecond(FakeMicrophone(clip))) as Box<dyn Source>)
-            }),
-            copies.clone(),
-        );
-        let session = hub.page_position().unwrap().session;
-        let (page, looks) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-        let position = {
-            let (page, looks) = (page.clone(), looks.clone());
-            Arc::new(move || {
-                looks.fetch_add(1, Ordering::SeqCst);
-                Some(crate::live::PagePosition {
-                    session,
-                    page: page.load(Ordering::SeqCst),
-                    running: true,
-                })
-            })
-        };
-        start_in(
-            &runtime,
-            None,
-            NarrationTarget::Live,
-            || Err(CommandError::new("noLibrary", "unused")),
-            &hub,
-            position,
-        )
-        .unwrap();
-        hub.command(LiveCommandKind::NextPage).unwrap();
-        page.store(1, Ordering::SeqCst);
-        let before = looks.load(Ordering::SeqCst);
-        wait_until("the new page seen", || {
-            looks.load(Ordering::SeqCst) > before + 1
-        });
-
+        let runtime = long_talk(&hub, &library, seconds, &copies, |_| None);
         let saved = save_recording(&runtime, &hub).unwrap().unwrap();
         assert_eq!(saved.pages, 1);
         assert_eq!(saved.left_out_ms, stays.then_some(seconds * 1000));
+        assert_eq!(saved.kept_ms, None);
         let left = crate::narration::kept_recordings_in(&runtime);
         if stays {
             assert_eq!(saved.kept.as_ref(), Some(&left[0].path));
@@ -2787,6 +2800,61 @@ fn a_recording_with_a_long_talk_over_a_page_without_ink_stays_in_its_file() {
         assert!((900..=1100).contains(&ms), "{ms}");
         assert_eq!(files_in(&copies, "wav").len(), usize::from(stays));
     }
+}
+
+/// Too little room while the recording runs; at its end, for its first ten seconds only.
+fn room_for_ten_seconds(copies: &Path) -> Option<u64> {
+    let started = files_in(copies, "wav")
+        .iter()
+        .any(|wav| std::fs::metadata(wav).is_ok_and(|wav| wav.len() > 44));
+    Some(if started {
+        0
+    } else {
+        crate::narration::kept::FREE_SPACE_FLOOR - 1
+    })
+}
+
+#[test]
+fn a_recording_the_disk_did_not_take_whole_is_never_said_to_be_kept_whole() {
+    let gone = |hub: &LiveHub, library: &Library| {
+        hub.stop().unwrap();
+        start(hub, options(library, fixed(LiveButton::NewPage)))
+    };
+    // Its beginning only.
+    let (dir, library) = library();
+    let copies = dir.path().join("copies");
+    let hub = patient_hub();
+    let runtime = long_talk(&hub, &library, 24, &copies, room_for_ten_seconds);
+    let saved = save_recording(&runtime, &hub).unwrap().unwrap();
+    assert_eq!((saved.pages, saved.left_out_ms), (1, Some(24_000)));
+    assert_eq!(saved.kept_ms, Some(10_000));
+    let left = crate::narration::kept_recordings_in(&runtime);
+    assert_eq!(saved.kept.as_ref(), Some(&left[0].path));
+    assert_eq!(left[0].duration_ms, Some(10_000));
+    let error = super::narration_failure(Ok(saved)).unwrap();
+    assert_eq!(error.code(), "narrationKeptInPart");
+    std::fs::remove_dir_all(&copies).unwrap();
+    hub.stop().unwrap();
+
+    let runtime = long_talk(&hub, &library, 24, &copies, room_for_ten_seconds);
+    let _sink = gone(&hub, &library);
+    let error = save_recording(&runtime, &hub).unwrap_err();
+    assert_eq!(error.code(), "narrationKeptInPart");
+    hub.stop().unwrap();
+
+    // Nothing of it.
+    let runtime = long_talk(&hub, &library, 24, &copies, |_| Some(0));
+    let saved = save_recording(&runtime, &hub).unwrap().unwrap();
+    assert_eq!((saved.kept.as_ref(), saved.kept_ms), (None, None));
+    assert_eq!(saved.left_out_ms, Some(24_000));
+    let error = super::narration_failure(Ok(saved)).unwrap();
+    assert_eq!(error.code(), "narrationNotKept");
+    hub.stop().unwrap();
+
+    let runtime = long_talk(&hub, &library, 24, &copies, |_| Some(0));
+    let _sink = gone(&hub, &library);
+    let error = save_recording(&runtime, &hub).unwrap_err();
+    assert_eq!(error.code(), "narrationNotKept");
 }
 
 #[test]
