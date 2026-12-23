@@ -396,9 +396,10 @@
 
   onMount(() => {
     let alive = true;
-    // The share on the network shows the live sheet while this view is open (the library says
-    // « waiting » again when it is back, `Home.svelte`).
-    share.showLive();
+    // The share on the network shows the live sheet once its session is there (`start`): until then Rust still has the
+    // last lesson, stopped, which the screens must not see. The library says « waiting » again when it is back
+    // (`Home.svelte`).
+    share.showWaiting();
     exposeLatency(latency);
     // The position set for the tablet is compared with how the resumed sheet is held.
     tablet.start();
@@ -482,6 +483,7 @@
       }
       if (resume !== null) sheetTitle = snapshot.page.title.trim();
       live.adoptStart(snapshot);
+      share.showLive();
     } catch (error) {
       if (!destroyed && !pagesFirst.refuse(error)) startError = errorMessage(error);
     } finally {
