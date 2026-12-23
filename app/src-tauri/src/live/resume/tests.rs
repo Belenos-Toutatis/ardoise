@@ -2125,7 +2125,7 @@ fn a_page_that_cannot_take_its_sound_does_not_cost_the_next_pages_theirs() {
     };
     let clip = simulated_narration(Duration::from_secs(1), 1);
     let error = give_to_hub(&hub, session, &log, now_ms() as f64, clip).unwrap_err();
-    assert_eq!(error.code(), "narrationUnreadable");
+    assert_eq!(error.command_error().code(), "narrationUnreadable");
     let saved = hub.stop().unwrap();
     // The second page has its piece; the first keeps what it had, its piece in a third note.
     let second = audio_of(&library, Path::new(&saved[1])).unwrap();
