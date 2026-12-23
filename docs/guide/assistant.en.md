@@ -191,8 +191,7 @@ overwrites a file: a name that is taken gets " (2)". A few details:
   a PDF** in Ardoise.
 - The **images** do not have the bookmarks (they serve the editor).
 - The `.txt`, Markdown and Word files hold **the text of the recognised handwriting** (with its drawings for Markdown
-  and Word), like the app's; typed text and equations are not in them: an assistant writing a complete document reads
-  them separately and adds them itself.
+  and Word), then the **typed texts** and the code of the **equations** of the shown layers, like the app's.
 
 **Correct the transcription**:
 

@@ -102,7 +102,7 @@ The screenshots show the program with demonstration notes and a simulated tablet
 10. **Place a bookmark.** The **Bookmark** tool (`B` key) places a word or a short phrase ("Chapter 3") on the page: it
     will be used by the binder's summary and by search (see "Putting bookmarks", chapter [8](#8-editing-a-note)).
 
-11. **Save.** Nothing is saved until you click **Save** (`Ctrl + S`): the state **Unsaved changes** becomes **Saved**.
+11. **Save.** The ink and the content of the page are saved only when you click **Save** (`Ctrl + S`): the state **Unsaved changes** becomes **Saved**.
     If you like, give the note a title in the **Title of the note** field (chapter [8](#8-editing-a-note)).
 
 12. **Export as PDF.** Click **Export…** in the toolbar, choose **PDF**, set the page if needed (**The page's actual
@@ -232,9 +232,10 @@ with two `ardoise.toml` files) can, on the other hand, run side by side. The com
 
 These folders belong to each computer and are never in your library or in Nextcloud, under `%LOCALAPPDATA%\Ardoise`:
 WebView2's folder (`webview`), the thumbnails (`thumbnails`), the recognised text used by search (`handwriting`), the
-OpenH264 encoder if you downloaded it (`codecs`), and three folders of *backup copies* (`drafts` for the changes of a
+OpenH264 encoder if you downloaded it (`codecs`), and four folders of *backup copies* (`drafts` for the changes of a
 note not saved yet, see chapter 8, `live-backup` for live pages that could not be written, `narration-backup` for a
-narration that could not be added to its note). WebView2's folder, the thumbnails and the recognised text rebuild
+narration that could not be added to its note, `blackboard-rescue` for Xiaomi pages when the library's `_ardoise`
+folder cannot be written). WebView2's folder, the thumbnails and the recognised text rebuild
 themselves; delete the backup copies only after making sure you no longer need them.
 
 ## 3. First start
@@ -1064,7 +1065,7 @@ Every action on notes is there: there is no bar of buttons above the cards. Rena
 The menu opens **under the pointer** (the `Menu` key, or `Shift + F10`, on a card or a binder opens it under its **⋯** button).
 There is one on: a card and a binder (above); **All notes**, **Favourites** and **Not in a binder** (**Show**, **Select all**); a tag (**Show**, or **Remove from the filter** when it is in it already,
 **Colour…**, which opens the colour palette); the **Trash** (**Open the trash**, **Empty the trash…**, with the same
-confirmation question as the button); a note in the trash (**Restore**, **Delete permanently…**, which asks to confirm); a
+confirmation question as the button); a note in the trash (**Restore**, **Delete for good…**, which asks to confirm); a
 layer and the editor's page (chapter 8). The arrows, `Home`, `End` and `Enter` drive the menu; `Esc`, a click elsewhere,
 scrolling or a change of window close it. In a text field the right click keeps Windows' menu (cut, copy, paste). Anywhere
 else, nothing happens.
@@ -1217,7 +1218,7 @@ selection as it is. The keys stay the same: `Delete` moves the notes to the tras
 
 ![All notes selected: cards outlined in blue, and their menu open with "3 notes selected" then Move to…, Tags…, Add to favourites, Export…, Print…, Assemble…, Duplicate, Turn left, Turn right, Deselect, Move to trash](images/en/selection.webp)
 
-**Turn left** and **Turn right** rotate *all* the selected notes a quarter turn at once. The sheet, the writing and the background image turn together, exactly like **Turn the sheet with the writing**
+**Turn left** and **Turn right** rotate *all* the selected notes a quarter turn at once. The sheet, the writing and the background image turn together, exactly like **Left** and **Right** under **Turn and crop**
 in the editor (chapter 8). A bar shows progress ("Turning the notes: 2 of 5"), **Stop** interrupts the operation between
 two notes, and the notes that could not be turned are listed with the reason. The **Undo** message puts the notes back
 the way they were (see "The trash").
@@ -1245,7 +1246,7 @@ Give the **Title of the new note** and click **Assemble**. Only the first note's
 
 ### Searching for a note
 
-Type in **Search notes**: Ardoise searches the *titles*, the *tags*, the *bookmarks*, the *typed texts* (**Text** tool, and the code
+Type in **Search notes**: Ardoise searches the *titles*, the *tags*, the *binder names*, the *bookmarks*, the *typed texts* (**Text** tool, and the code
 of the equations, on the layers shown) and the *handwriting*, ignoring accents and capital letters. Notes found through the handwriting are grouped under **Found in the handwriting**. `Ctrl + F` puts
 the cursor in the field, `Esc` clears it.
 
@@ -1290,7 +1291,7 @@ stop are ignored, then cleaned up.
 
 Click a card to open the note. At the top: **Library** (back), the **Title of the note**, the state (**Saved** or
 **Unsaved changes**), **Undo (Ctrl+Z)**, **Redo (Ctrl+Y)** and **Save** (`Ctrl + S`). *Nothing is saved until you click
-Save*; when you leave with changes, Ardoise asks: **Save and go back**, **Go back without saving** or **Stay**. Undo
+Save*, except the **title**: it is written (and the file renamed) as soon as you leave its field, and **Go back without saving** does not restore it. When you leave with changes, Ardoise asks: **Save and go back**, **Go back without saving** or **Stay**. Undo
 and redo have no limit while the note is open.
 
 ![The editor: the top bar, the toolbar, a note with handwriting, typed text, equations, shapes and a bookmark on squared paper, and the side panel with its icon rail](images/en/editeur.webp)
@@ -1434,8 +1435,8 @@ pen or mouse, no keyboard needed:
 - **From the centre**: the first point is the centre of the shape (a line grows both ways). The `Alt` key, held during a
   stroke, inverts this button for that stroke.
 - **Snap to the grid**: the points you put down (the start and the end; for a rectangle or an ellipse, the corners of its
-  box) snap to the page's paper: the intersections of **Squared 5 mm**, **Millimetre** and **Dotted** paper; the rules of
-  **Ruled** paper (the horizontal only, the other way stays free); the rules and large squares of **Seyès** (not the thin
+  box) snap to the page's paper: the intersections of **5 mm squares**, **Graph paper (mm)** and **Dotted** paper; the rules of
+  **Lined** paper (the horizontal only, the other way stays free); the rules and large squares of **Seyès** (not the thin
   rules). The button is greyed out, with the reason, on paper without lines (plain, music). If the shape must stay regular and
   the two ways do not have the same pitch (ruled paper), the regular shape wins.
 
@@ -1632,8 +1633,8 @@ The **Page** tab of the side panel sets up the sheet:
 - **Sheet format**: **A4**, **A5**, **Letter**, **Tablet** (216 × 297 mm, the Bamboo Slate's page) or **Custom** (width
   and height in millimetres, then **Apply**). **Scale the writing with the sheet** shrinks or enlarges the writing and
   the background image with the sheet, without distortion.
-- **Turn the sheet with the writing** (**Left** or **Right**): a quarter turn of everything together, like turning a
-  sheet of paper.
+- **Turn and crop**, **Left** or **Right**: a quarter turn of everything together (the sheet with the writing), like
+  turning a sheet of paper.
 - **Crop around the content** (automatic) and **Crop by hand** (draw the rectangle to keep).
 
 ### Background image or PDF
@@ -1657,7 +1658,7 @@ The **Layers** zone, in the **Layers** tab of the side panel (open at the start)
 transparent sheet laid over the others: a tablet's writing, your annotations, a correction.
 
 - **Choosing a layer**: click its row, which gets a frame. **The pen, the eraser and the selection act only on the
-  chosen layer**: the rectangle, the lasso, the click, `Ctrl + A` (**Select everything**) and the eraser take only its strokes, and what
+  chosen layer**: the rectangle, the lasso, the click, `Ctrl + A` (**Select all**) and the eraser take only its strokes, and what
   you draw, paste or duplicate goes onto it. To touch the ink of another layer, choose it first. Choosing another layer
   clears the selection. When a note opens, the chosen layer is the highest of the shown layers.
 - **Showing or hiding**: the *eye* at the start of the row; it is *crossed* when the layer is hidden, and its name turns
@@ -2125,7 +2126,8 @@ file `guide\assistant.en.html`, and `guide\assistant.fr.html` in French).
 ## 15. Privacy
 
 - Your notes stay in *your* folder, on your computers. Ardoise has no account and sends nothing anywhere.
-- The only outgoing connection: the download of OpenH264 from Cisco, *only if you ask for it*. Ardoise does not listen
+- The only outgoing connection: the download of OpenH264 from Cisco, *only if you ask for it* (without the `guide`
+  folder, `F1` also opens the guide on GitHub, in your browser). Ardoise does not listen
   on any network port, except during a network share that *you* started (chapter 6), which shows only the shared sheet
   and stops with Ardoise.
 - Handwriting recognition is Windows', offline, and the recognised text stays in a cache local to each PC.
@@ -2193,7 +2195,7 @@ possible to understand what happened.
 
 ## 17. Keyboard shortcuts
 
-`F1` opens this guide, anywhere in the main window. These shortcuts do nothing while you are typing in a text field, except `F1` and those of **Closing and quitting**. Each window also shows its list in the **Help** tab of its side panel: it is the same list, which the application's tests compare with the keys the window really handles.
+`F1` opens this guide, anywhere in the main window. These shortcuts do nothing while you are typing in a text field, except `F1` and those of **Closing and quitting**. The editor and live mode also show their list in the **Help** tab of their side panel: it is the same list, which the application's tests compare with the keys the window really handles.
 
 ### Browser keys
 
@@ -2290,5 +2292,5 @@ window has no other key.
 
 | Keys | Action |
 |---|---|
-| `Esc` | Close the open window (export, print, assemble, Inkspace import…), wherever the focus is; not during an operation in progress, which you must stop or let finish first |
+| `Esc` | Close the open window (export, print, assemble, Inkspace import…), wherever the focus is. During an export (images, PDF, text or video), stop it; during another operation, nothing: stop it or let it finish first |
 | `Esc` | Close the **Settings**, **Tablet** or **Diagnostic** panel; not during a tablet test, which stops by its button |
