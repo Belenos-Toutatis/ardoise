@@ -252,6 +252,21 @@ describe('the bookmark tool', () => {
     expect(v.undoButton().disabled).toBe(true);
   });
 
+  it('never writes a bookmark without a label: a save while it is typed takes it away first', async () => {
+    const v = await render();
+    v.tool('Signet').click();
+    await tick();
+    const before = v.labels().length;
+    await v.tap(6000, 9000);
+    expect(v.field()).not.toBeNull();
+    const objects = await v.saved();
+    expect(objects.filter((o) => o.label === '')).toEqual([]);
+    expect(v.field()).toBeNull();
+    expect(v.labels()).toHaveLength(before);
+    expect(v.dirty()).toBe('no');
+    expect(v.undoButton().disabled).toBe(true);
+  });
+
   it('keeps every key typed in the field away from the editor shortcuts', async () => {
     const v = await render();
     v.tool('Signet').click();

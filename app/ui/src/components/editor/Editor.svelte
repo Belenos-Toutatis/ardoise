@@ -986,6 +986,7 @@
 
   function save(): Promise<boolean> {
     if (!doc) return Promise.resolve(false);
+    dropBlankTyping();
     // A title typed but not committed yet (Ctrl+S in the field) is renamed first, unless a
     // recording is under way: the note keeps its name until it is stopped.
     if (!recorder.busy && titleDraft.trim() !== targetTitle) void retitle();
@@ -1093,6 +1094,7 @@
 
   /** Saves the edits as a new note in the same binder, which the editor then edits. */
   function saveCopy(): Promise<boolean> {
+    dropBlankTyping();
     return enqueue(async () => {
       const present = history?.present;
       if (!present) return false;
@@ -1837,6 +1839,16 @@
     }
     const selected = kept && object ? selectItems(present, [], [edit.index]) : present;
     history = commit(replacePresent(history, edit.base), selected);
+  }
+
+  /** Before a save: a text frame or a bookmark being typed that holds nothing goes, as at the end of its typing. */
+  function dropBlankTyping() {
+    if (!history) return;
+    const objects = objectsOf(history.present.note);
+    const frame = textEdit ? objects[textEdit.index] : undefined;
+    if (frame && isTextObject(frame) && frame.text.trim() === '') endText();
+    const bookmark = bookmarkEdit ? objects[bookmarkEdit.index] : undefined;
+    if (bookmark && isBookmarkObject(bookmark) && cleanBookmarkLabel(bookmark.label) === '') endBookmark();
   }
 
   /** The tool's family, size or bold: the frame typed in or the selected frames take it too. */
