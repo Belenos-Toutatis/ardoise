@@ -1090,7 +1090,11 @@ l'adresse *et* le code.
 - Les deux ordinateurs sont-ils sur le *même réseau* (même Wi-Fi ou même prise réseau, pas un réseau « invités »
   isolé) ?
 - L'adresse est-elle tapée avec `http://` et le port (`:8765`) ? Prenez celle que le panneau affiche, pas celle d'un
-  autre jour : le port peut avoir changé si un autre programme tenait le 8765.
+  autre jour : le port peut avoir changé si un autre programme tenait le 8765, et l'adresse change quand le PC change de
+  réseau. Le partage continue alors avec le même code, et le panneau ouvert affiche la nouvelle adresse au bout de
+  quelques secondes.
+- La page dit que l'écran partagé ne s'affiche pas encore : le réseau est lent (toute une classe qui se connecte en même
+  temps, par exemple). Patientez un peu, puis rechargez la page. Si le message revient, le navigateur est trop ancien.
 - Le pare-feu a-t-il été autorisé pour ce type de réseau (voir plus haut) ? C'est la cause la plus fréquente.
 - La page dit que le code est incorrect : relisez le code du panneau (il n'y a ni `0`, ni `O`, ni `1`, ni `I`, ni `L`).
 - La page demande d'attendre alors que cet ordinateur n'a tapé aucun code faux : à l'école, les ordinateurs passent
