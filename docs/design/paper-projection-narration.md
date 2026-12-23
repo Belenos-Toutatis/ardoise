@@ -596,6 +596,9 @@ export class EditorProjection {
 - **After the recording**, the editor's rule puts a stroke 500 ms after the last sample, which may fall inside the
   sound (the teacher spoke after the last stroke): `nextStrokeBase(note, narration)` puts it after the end of a
   note-time narration too (O14).
+- **The largest time** (`MAX_NOTE_TIME`, a `u32`: about 49.7 days) is never passed. In a note whose ink is already there
+  (an Inkspace page written over weeks), what is drawn, pasted or recorded goes after the last ink that leaves it room
+  (`lastTimeWithRoom`: an hour for a stroke, a day for a recording, its own length for a paste) and keeps its rhythm.
 
 ### 3.3 Rust (package F)
 

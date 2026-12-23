@@ -1,4 +1,5 @@
 /** Small helpers shared by the replay bar, the microphone picker and the recording panels. */
+import type { NarrationStatus } from '../../lib/video';
 
 /** `m:ss` (`h:mm:ss` from one hour) of a length in milliseconds, rounded down to the second. */
 export function clock(ms: number): string {
@@ -7,6 +8,28 @@ export function clock(ms: number): string {
   const minutes = Math.floor(total / 60);
   if (minutes < 60) return `${minutes}:${seconds}`;
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${seconds}`;
+}
+
+/** What is wrong with a microphone: a text (`narration.status.*`) and its parameters. */
+export interface CaptureTrouble {
+  key: string;
+  params?: Record<string, string>;
+}
+
+/** Why the capture gives no sound (the microphone failed, sends nothing or only silence); null when it does or may still. */
+export function captureTrouble(status: Pick<NarrationStatus, 'capture' | 'failure'> | null): CaptureTrouble | null {
+  switch (status?.capture) {
+    case 'noData':
+      return { key: 'narration.status.noData' };
+    case 'silent':
+      return { key: 'narration.status.silent' };
+    case 'failed':
+      return status.failure
+        ? { key: 'narration.status.failed', params: { detail: status.failure } }
+        : { key: 'narration.status.failedUnknown' };
+    default:
+      return null;
+  }
 }
 
 /** Lowest level the meters show, dBFS: quieter reads as empty. */

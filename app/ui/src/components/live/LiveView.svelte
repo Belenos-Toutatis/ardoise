@@ -293,7 +293,7 @@
       ...(live.layers.length > 0 ? { count: live.layers.length } : {}),
       ...(layerWarnings(live.layers, live.computerLayer, live.layer).length > 0 ? { dot: 'warn' as const } : {}),
     },
-    sound: recorder.phase === 'recording' ? { dot: soundProblem === null ? 'rec' : 'warn' } : {},
+    sound: recorder.phase === 'recording' ? { dot: soundProblem === null ? 'rec' : 'fault' } : {},
     projection: live.presentation !== null || share.status.active ? { dot: 'live' } : {},
   });
   /** The sheet is resumed and cannot be turned: the quick position buttons wait for the next page. */

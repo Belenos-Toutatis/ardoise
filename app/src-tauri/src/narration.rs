@@ -182,6 +182,9 @@ pub struct NarrationStatus {
     pub pending: bool,
     /// A stopped recording is on its way to its notes (encoding a long one takes a while).
     pub saving: bool,
+    /// The name (file stem) of the note that narration was made for; absent without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_from: Option<String>,
 }
 
 impl NarrationStatus {
@@ -196,6 +199,7 @@ impl NarrationStatus {
             failure: None,
             pending: false,
             saving: false,
+            pending_from: None,
         }
     }
 }
@@ -926,6 +930,8 @@ impl Drop for SoundGuard {
 /// A replay recording that could not be saved: kept until `narration_retry` saves it,
 /// `narration_discard` drops it, or a newer one replaces it.
 struct Pending {
+    /// The name (file stem) of the note it was made for.
+    note: String,
     /// Its `audio.opus` (also what the backup copy holds).
     audio: Vec<u8>,
     duration_ms: u64,
@@ -1176,6 +1182,7 @@ impl NarrationRuntime {
     }
 
     /// Whether a replay narration waits to be saved again.
+    #[cfg(test)]
     pub fn has_pending(&self) -> bool {
         self.lock_pending().is_some()
     }
@@ -1200,6 +1207,10 @@ impl NarrationRuntime {
             None => eprintln!("narration: kept unsaved, in memory only"),
         }
         *self.lock_pending() = Some(Pending {
+            note: note
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default(),
             audio,
             duration_ms,
             backup,
@@ -1221,13 +1232,15 @@ impl NarrationRuntime {
 
     /// What the capture under way is doing.
     pub fn status(&self) -> NarrationStatus {
-        let pending = self.has_pending();
+        let pending_from = self.lock_pending().as_ref().map(|p| p.note.clone());
+        let pending = pending_from.is_some();
         let saving = self.sound.settling();
         let slot = self.lock();
         let Some(capture) = slot.as_ref() else {
             return NarrationStatus {
                 pending,
                 saving,
+                pending_from,
                 ..NarrationStatus::idle()
             };
         };
@@ -1246,6 +1259,7 @@ impl NarrationRuntime {
             failure,
             pending,
             saving,
+            pending_from,
         }
     }
 }

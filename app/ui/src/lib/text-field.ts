@@ -113,8 +113,12 @@ export interface FieldEdit {
  * The frame's text after the field's value went from `display.value` to `next` (`inputType`: the browser's
  * `InputEvent.inputType`, to tell Backspace from Delete when only a soft break went); null when the text does not change
  * (only a soft break went, at an end of the text).
+ *
+ * `caret`: where the browser left the field's caret, in `next`; the edit's caret is that place in the text. Without it, the
+ * edit's caret is the end of the change as the values show it, one place off among equal letters (an « l » typed before an
+ * « l » looks typed after it).
  */
-export function applyFieldInput(display: FieldDisplay, text: string, next: string, inputType?: string): FieldEdit | null {
+export function applyFieldInput(display: FieldDisplay, text: string, next: string, inputType?: string, caret?: number): FieldEdit | null {
   const old = display.value;
   let p = 0;
   const most = Math.min(old.length, next.length);
@@ -141,7 +145,12 @@ export function applyFieldInput(display: FieldDisplay, text: string, next: strin
     return { text: text.slice(0, start - k) + text.slice(start), caret: start - k, kind: 'delete', inserted: '' };
   }
   const kind = inserted === '' ? 'delete' : start === end ? 'insert' : 'replace';
-  return { text: text.slice(0, start) + inserted + text.slice(end), caret: start + inserted.length, kind, inserted };
+  const grown = inserted.length - (end - start);
+  let at = start + inserted.length;
+  // Before the change, or after it, the caret is at the place in the text of the same place of the old value.
+  if (caret !== undefined && caret <= p) at = display.toText[caret];
+  else if (caret !== undefined && caret >= next.length - s) at = display.toText[old.length - (next.length - caret)] + grown;
+  return { text: text.slice(0, start) + inserted + text.slice(end), caret: at, kind, inserted };
 }
 
 /** `text` with `inserted` in place of the offsets `start`…`end` (a letter of the Greek palette at the caret). */

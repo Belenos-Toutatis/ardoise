@@ -256,6 +256,7 @@ fn shapes_are_those_of_video_ts() {
         failure: None,
         pending: true,
         saving: true,
+        pending_from: Some("Essai".into()),
     };
     let value = serde_json::to_value(recording).unwrap();
     assert_eq!(value["state"], "recording");
@@ -263,6 +264,7 @@ fn shapes_are_those_of_video_ts() {
     assert_eq!(value["level"], json!({ "peak": 0.5, "rms": 0.25 }));
     assert_eq!(value["elapsedMs"], 1500);
     assert_eq!(value["pending"], true);
+    assert_eq!(value["pendingFrom"], "Essai");
     assert_eq!(
         serde_json::to_value(NarrationState::Monitoring).unwrap(),
         "monitoring"
@@ -944,6 +946,7 @@ fn a_replay_narration_that_cannot_be_saved_is_kept() {
         copies[0].starts_with(&format!("{stem} 2")) && copies[0].ends_with(".opus"),
         "{copies:?}"
     );
+    assert_eq!(status.pending_from.as_deref(), Some(stem.as_str()));
     let copy = fs::read(backup.path().join(&copies[0])).unwrap();
     let narration = decode_narration(&copy).unwrap();
     assert_eq!((narration.start_ms, narration.options.speed), (250, 2.0));

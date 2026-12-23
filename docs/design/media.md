@@ -357,7 +357,9 @@ After the review of the package (contract changes; the interface codes against t
   (`-2`, `-3`… when taken; stem cut to 150 characters) into `%LOCALAPPDATA%\Ardoise\narration-backup\` (temp folder +
   `Ardoise/narration-backup` when `LOCALAPPDATA` is unset; never in the library). The error returned is unchanged.
   That copy takes the place of the WAV written during the recording (below): smaller, and it holds its time base.
-  `NarrationStatus.pending: boolean` says that one exists.
+  `NarrationStatus.pending: boolean` says that one exists, `pendingFrom` the name (file stem) of its note, which the
+  panel shows: the retry goes into the note open now, whichever it is, after the « Remplacer ? » question when that note
+  has a narration (or a sound kept for its next save).
   - `narration_retry(path, stamp)` → `NarrationSaved`: saves the pending narration into the note at `path` of the
     current library (checked save, like `narration_stop`; `stamp: null` checks against the version read), then forgets
     it and deletes its copy. On failure it stays pending (unless a newer one replaced it meanwhile).

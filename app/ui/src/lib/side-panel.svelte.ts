@@ -13,7 +13,7 @@ export type SideTabId = 'layers' | 'page' | 'background' | 'sound' | 'projection
  * insert in a text frame) is the editor's only: live mode has no text tool.
  */
 export const SIDE_TABS: readonly SideTabId[] = ['layers', 'page', 'background', 'sound', 'projection', 'characters', 'help'];
-export type SideDot = 'warn' | 'rec' | 'live';
+export type SideDot = 'warn' | 'rec' | 'fault' | 'live';
 export interface SideBadge {
   count?: number;
   dot?: SideDot;

@@ -275,7 +275,8 @@
     border-radius: 50%;
   }
 
-  .side-tab-dot[data-kind='warn'] {
+  .side-tab-dot[data-kind='warn'],
+  .side-tab-dot[data-kind='fault'] {
     background: var(--warn);
   }
 

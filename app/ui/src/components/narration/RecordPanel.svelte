@@ -8,7 +8,8 @@
    * knows the note's current path and stamp; no retry for the live view) or to abandon it.
    *
    * M17 (O11): with `replaces`, « Démarrer » first asks whether the narration the note has (`replacedMs` long) is to be
-   * replaced; only « Remplacer » starts. The live view passes no `replaces`.
+   * replaced; only « Remplacer » starts. « Réessayer » asks the same: the recording that waits may come from another note
+   * (named). The live view passes no `replaces`.
    *
    * A recording that reaches the longest narration a note reads back (4 hours: its capture says `full`) stopped by
    * itself: the panel stops it with `onstop`, as « Arrêter et enregistrer » does, and says why until the next start.
@@ -71,7 +72,10 @@
   let confirmDiscard = $state(false);
   /** « Démarrer » asked whether to replace the stored narration: the answer waits. */
   let askingReplace = $state(false);
+  /** « Réessayer » asked the same: the answer waits. */
+  let askingRetry = $state(false);
   let replaceNo = $state<HTMLButtonElement>();
+  let retryButton = $state<HTMLButtonElement>();
   let startButton = $state<HTMLButtonElement>();
 
   // A recording kept by an earlier failure (this screen, or one left before) is offered again.
@@ -82,6 +86,7 @@
   // The question goes with what it was about: the panel folded, a recording started elsewhere, no narration to replace.
   $effect(() => {
     if (!open || !idle || !replaces) askingReplace = false;
+    if (!pending || !replaces) askingRetry = false;
   });
 
   /** `onstop` was called for the recording that reached its limit (once per recording). */
@@ -118,12 +123,48 @@
     askingReplace = false;
     onstart();
   }
+
+  /** « Réessayer »: at once, or after the question when a narration would be replaced. */
+  async function retry() {
+    if (!replaces) return onretry?.();
+    askingRetry = true;
+    await tick();
+    replaceNo?.focus();
+  }
+
+  async function keepAtRetry() {
+    askingRetry = false;
+    await tick();
+    retryButton?.focus();
+  }
+
+  function replaceAtRetry() {
+    askingRetry = false;
+    onretry?.();
+  }
 </script>
+
+{#snippet replaceQuestion(text: string, yes: () => void, no: () => void)}
+  <div class="question" role="alert" data-slot="replace-question">
+    <p class="small">{text}</p>
+    <div class="buttons">
+      <button type="button" class="button small-button danger" data-action="narration-replace-yes" onclick={yes}>
+        {t('narration.record.replaceYes')}
+      </button>
+      <button bind:this={replaceNo} type="button" class="button small-button" data-action="narration-replace-no" onclick={no}>
+        {t('narration.record.replaceNo')}
+      </button>
+    </div>
+  </div>
+{/snippet}
 
 <div class="record" data-phase={recorder.phase}>
   {#if pending}
     <div class="pending" role="group" aria-label={t('narration.pending.title')} data-slot="narration-pending">
       <p><strong>{t('narration.pending.title')}</strong></p>
+      {#if recorder.pendingFrom}
+        <p class="small" data-slot="pending-from">{t('narration.pending.from', { name: recorder.pendingFrom })}</p>
+      {/if}
       <p class="small">{t(onretry ? 'narration.pending.message' : 'narration.pending.messageElsewhere')}</p>
       {#if confirmDiscard}
         <p class="small" role="alert">{t('narration.pending.discardConfirm')}</p>
@@ -135,15 +176,22 @@
             {t('narration.pending.discardNo')}
           </button>
         </div>
+      {:else if askingRetry}
+        {@render replaceQuestion(
+          t('narration.pending.replaceQuestion', { duration: clock(replacedMs ?? 0) }),
+          replaceAtRetry,
+          () => void keepAtRetry(),
+        )}
       {:else}
         <div class="buttons">
           {#if onretry}
             <button
+              bind:this={retryButton}
               type="button"
               class="button small-button primary"
               data-action="narration-retry"
               disabled={recorder.retrying}
-              onclick={onretry}
+              onclick={() => void retry()}
             >
               {recorder.retrying ? t('narration.pending.retrying') : t('narration.pending.retry')}
             </button>
@@ -181,28 +229,7 @@
         <p class="small warning" role="status" data-slot="unsaved-warning">{warning}</p>
       {/if}
       {#if askingReplace}
-        <div class="question" role="alert" data-slot="replace-question">
-          <p class="small">{t('narration.record.replaceQuestion', { duration: clock(replacedMs ?? 0) })}</p>
-          <div class="buttons">
-            <button
-              type="button"
-              class="button small-button danger"
-              data-action="narration-replace-yes"
-              onclick={replace}
-            >
-              {t('narration.record.replaceYes')}
-            </button>
-            <button
-              bind:this={replaceNo}
-              type="button"
-              class="button small-button"
-              data-action="narration-replace-no"
-              onclick={() => void keep()}
-            >
-              {t('narration.record.replaceNo')}
-            </button>
-          </div>
-        </div>
+        {@render replaceQuestion(t('narration.record.replaceQuestion', { duration: clock(replacedMs ?? 0) }), replace, () => void keep())}
       {:else}
         <div class="buttons">
           <button

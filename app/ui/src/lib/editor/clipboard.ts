@@ -13,6 +13,7 @@ import { equationBox, readEquationPath } from '../equation-path';
 import { TOOLS, type InkPoint } from '../ink';
 import {
   FONT_FAMILIES,
+  MAX_NOTE_TIME,
   isBookmarkObject,
   isEquationObject,
   type BookmarkObject,
@@ -40,7 +41,7 @@ const MAX_POINTS = 5_000_000;
  * the page limit, the width is a diameter in device units (10 µm; 1 m at most). Pressure is the
  * one value that is clamped to 0..1 instead of refused: a hair outside is harmless.
  */
-const MAX_T = 0xffff_ffff;
+const MAX_T = MAX_NOTE_TIME;
 const MAX_T_SPAN = 24 * 3_600_000;
 const MAX_WIDTH = 100_000;
 /** At most this many text frames, of at most this many characters each, and sizes and scales within these. */

@@ -28,6 +28,7 @@
   import { api, errorMessage } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
   import type { Microphone, NarrationStatus } from '../../lib/video';
+  import { captureTrouble } from './format';
   import LevelMeter from './LevelMeter.svelte';
 
   let {
@@ -66,13 +67,9 @@
         case 'receiving':
           return { key: 'narration.status.receiving', capture: 'receiving' };
         case 'noData':
-          return { key: 'narration.status.noData', capture: 'noData' };
         case 'silent':
-          return { key: 'narration.status.silent', capture: 'silent' };
         case 'failed':
-          return status!.failure
-            ? { key: 'narration.status.failed', capture: 'failed', params: { detail: status!.failure } }
-            : { key: 'narration.status.failedUnknown', capture: 'failed' };
+          return { ...captureTrouble(status)!, capture: status!.capture };
         case 'full':
           return { key: 'narration.status.full', capture: 'full' };
         default:

@@ -87,7 +87,8 @@ refuse an equation they could not read back. The clipboard checks a pasted equat
   ready: an Enter typed meanwhile waits for it); Shift + Enter is a new line. Being a field, its keys never reach the editor's
   shortcuts (`isTyping`); Ctrl + S still saves. The toolbar's swatches and buttons do not take its focus (`keepFocus`: the
   press's default is prevented); the custom colour's picker does, and gives it back to the field when a colour is chosen
-  (`EquationPanel.focusField`, the caret where it was).
+  (`EquationPanel.focusField`, the caret where it was). The panel stands under the equation's place, or over it, and never
+  passes the bottom of the canvas area (`panelPlace` in `Canvas.svelte`): in a low window it scrolls, its buttons in sight.
 - **Steps**: nothing changes on the page while the panel is open; « Poser » is one undoable step (the equation added, then
   selected); « Mettre à jour » is one step (source and drawing replaced, id, time, scale, turns and colour kept, the top-left
   corner of the box where it was), none when the source and the drawing are the ones it had. Escape

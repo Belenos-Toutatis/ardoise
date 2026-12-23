@@ -140,7 +140,8 @@ Rule: nothing that rewrites a note may drop an object; wherever strokes move wit
   The field's lines are thus the layout's lines, glyph for glyph, and its caret falls between the drawn glyphs (the e2e
   journey compares the browser's advances of each line with the frame's box). What the browser makes of the value (a key, a
   paste, an input method at its end) is turned back into the text by comparing the values before and after
-  (`applyFieldInput`): removing only a soft break removes the character before it (Backspace, the space at the end of the line
+  (`applyFieldInput`; the caret is the browser's, since the values alone cannot tell which of two equal letters was typed):
+  removing only a soft break removes the character before it (Backspace, the space at the end of the line
   above) or after it (Delete), as a word processor does; Enter is a line break of the text. The value is set again only when
   the wrapping changes (the selection kept through the map). Setting it loses the browser's undo, so the field has its own
   (`FieldHistory`: Ctrl + Z, Ctrl + Y and the context menu's; letters typed in a row one step); a copy or a cut carries the

@@ -159,6 +159,41 @@ describe('what the browser makes of the field', () => {
     expect(insertText('abc', 2, 1, 'β')).toMatchObject({ text: 'aβc', caret: 2, kind: 'replace' });
   });
 
+  it('puts the caret after what was typed, and where a letter was removed, among equal letters', () => {
+    const text = 'une balle livre';
+    const display = fieldDisplay(text, ink.text.layout(text, LM));
+    // « l » typed before « livre », the caret after it: the letter typed is the first of the two.
+    const typed = applyFieldInput(display, text, 'une balle llivre', 'insertText', 11)!;
+    expect(typed).toEqual({ text: 'une balle llivre', caret: 11, kind: 'insert', inserted: 'l' });
+    // Backspace, then Delete, between the two « l » of « balle ».
+    expect(applyFieldInput(display, text, 'une bale livre', 'deleteContentBackward', 6)!.caret).toBe(6);
+    expect(applyFieldInput(display, text, 'une bale livre', 'deleteContentForward', 7)!.caret).toBe(7);
+    // « balle » selected and « e », its last letter, typed in its place.
+    expect(applyFieldInput(display, text, 'une e livre', 'insertText', 5)).toMatchObject({ text: 'une e livre', caret: 5 });
+    // A caret in the middle of what changed cannot be told: the end of the change.
+    expect(applyFieldInput(display, text, 'une balle rouge livre', 'insertText', 12)).toMatchObject({ text: 'une balle rouge livre', caret: 16 });
+  });
+
+  it('keeps the letters in the order they are typed, whatever the width the frame wraps at', () => {
+    const start = 'Je donne livre et cahier aux élèves';
+    const full = ink.text.layout(start, LM).width;
+    for (let part = 0.2; part < 1.2; part += 0.04) {
+      const wrapped: TextStyle = { ...LM, wrap: full * part };
+      // As `TextField.svelte` does: the value is set again (and the caret placed) when the frame wraps otherwise.
+      let text = start;
+      let display = fieldDisplay(text, ink.text.layout(text, wrapped));
+      let caret = displayOffset(display, start.indexOf('livre'));
+      for (const letter of 'le ') {
+        const next = display.value.slice(0, caret) + letter + display.value.slice(caret);
+        const edit = applyFieldInput(display, text, next, 'insertText', caret + 1)!;
+        text = edit.text;
+        display = fieldDisplay(text, ink.text.layout(text, wrapped));
+        caret = next === display.value ? caret + 1 : displayOffset(display, edit.caret);
+      }
+      expect(text, `wrapped at ${part.toFixed(2)} of its width`).toBe('Je donne le livre et cahier aux élèves');
+    }
+  });
+
   it('changes nothing when the value did not change, or a soft break went at an end of the text', () => {
     const display = shown(TEXT);
     expect(applyFieldInput(display, TEXT, display.value)).toBeNull();

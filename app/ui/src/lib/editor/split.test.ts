@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Note } from '../note';
+import type { Note, PageObject } from '../note';
 import { applySplit, canSplit, formatTimecode, previewAtTime, previewSplit, previewZone, timeRange } from './split';
 import { hline, line, note } from './test-fixtures';
 
@@ -73,6 +73,26 @@ describe('split preview', () => {
     const parts = applySplit(base, { kind: 'time', at: 500 })!;
     expect(parts.kept.strokes).toHaveLength(2);
     expect(parts.extracted.strokes).toHaveLength(1);
+  });
+
+  it('does not count a bookmark: a side that holds nothing else is no note (the desktop app would refuse)', () => {
+    const bookmark: PageObject = { kind: 'bookmark', id: 'm', layer: 0, t: 1500, x: 15000, y: 15000, scale: 1, quarterTurns: 0, width: 1000, height: 600, label: 'Ici' };
+    const base = { ...twoStrokes(), objects: [bookmark] };
+    const around = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    // The bookmark alone in the zone, then alone out of it.
+    const alone = previewSplit(base, { kind: 'zone', polygon: around(14000, 14000, 18000, 17000) });
+    expect([alone.keptCount, alone.movedCount]).toEqual([2, 0]);
+    expect(canSplit(alone)).toBe(false);
+    const left = previewSplit(base, { kind: 'zone', polygon: around(0, 0, 9000, 9000) });
+    expect([left.keptCount, left.movedCount]).toEqual([0, 2]);
+    expect(canSplit(left)).toBe(false);
+    // It still goes with its side.
+    const some = previewSplit(base, { kind: 'zone', polygon: around(0, 6000, 18000, 17000) });
+    expect([some.keptCount, some.movedCount, [...some.movedObjects]]).toEqual([1, 1, [0]]);
+    // At an instant after the last stroke, only the bookmark would leave.
+    expect(canSplit(previewAtTime(base, 1200))).toBe(false);
+    expect([...previewAtTime(base, 500).movedObjects]).toEqual([0]);
+    expect(previewAtTime(base, 500).movedCount).toBe(1);
   });
 
   it('moves the strokes mostly inside the zone, only on visible layers', () => {

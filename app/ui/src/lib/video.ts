@@ -126,6 +126,8 @@ export interface NarrationStatus {
   pending: boolean;
   /** A stopped recording is on its way to its notes (encoding a long one takes a minute or two). */
   saving?: boolean;
+  /** The name (file name without its extension) of the note the pending recording was made for; absent without one. */
+  pendingFrom?: string;
 }
 
 export interface NarrationSaved {

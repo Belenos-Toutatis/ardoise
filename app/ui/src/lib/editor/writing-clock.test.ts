@@ -2,6 +2,7 @@
 // §3.2, §3.8): where it starts in note time, the clock of the strokes, the wall clock Rust places the sound with, and
 // where a stroke goes after such a narration.
 import { describe, expect, it } from 'vitest';
+import { MAX_NOTE_TIME } from '../note';
 import type { NarrationInfo } from '../video';
 import { STROKE_GAP_MS, WRITING_GAP_MS, WritingClock, lastSampleTime, nextStrokeBase, noteSoundEnd, writingOrigin } from './writing-clock';
 import { line, note } from './test-fixtures';
@@ -40,6 +41,30 @@ describe('writingOrigin', () => {
   it('is 0 for a note without ink', () => {
     expect(lastSampleTime(note([]))).toBe(-1);
     expect(writingOrigin(note([]))).toBe(0);
+  });
+});
+
+describe('a note whose ink reaches the largest time a note can hold', () => {
+  const HOUR = 3_600_000;
+  const full = note([timed([0, 400, 5000]), timed([MAX_NOTE_TIME, MAX_NOTE_TIME, MAX_NOTE_TIME])]);
+
+  it('takes a new stroke after the last ink that leaves it room, then the next one after it', () => {
+    expect(nextStrokeBase(full, null)).toBe(5500);
+    const next = { ...full, strokes: [...full.strokes, timed([5500, 5900])] };
+    expect(nextStrokeBase(next, null)).toBe(6400);
+    // An hour is room enough: nothing changes for a long note that is not at its end.
+    expect(nextStrokeBase(note([timed([MAX_NOTE_TIME - HOUR])]), null)).toBe(MAX_NOTE_TIME - HOUR + STROKE_GAP_MS);
+  });
+
+  it('starts a recording where a whole day of it fits', () => {
+    expect(writingOrigin(full)).toBe(6000);
+    expect(writingOrigin(note([timed([0, 5000]), timed([MAX_NOTE_TIME - 2 * HOUR])]))).toBe(6000);
+    expect(writingOrigin(note([timed([MAX_NOTE_TIME])]))).toBe(0);
+  });
+
+  it('never tells a later time: the end of a sound, a clock left running', () => {
+    expect(nextStrokeBase(full, noteTime(MAX_NOTE_TIME - 1000, 5000))).toBe(MAX_NOTE_TIME);
+    expect(new WritingClock(MAX_NOTE_TIME - 1000, 0, 0).noteTime(5000)).toBe(MAX_NOTE_TIME);
   });
 });
 

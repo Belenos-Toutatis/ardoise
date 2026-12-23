@@ -736,8 +736,8 @@ Ardoise retient l'onglet ouvert et l'état replié de cette fenêtre, sur ce PC,
 
 **Les pastilles** se voient aussi panneau replié : le *nombre de calques* sur **Calques** ; un *point orange* quand le
 calque de la tablette, ou le calque choisi, est masqué (l'avertissement de la zone **Calques** dit lequel) ; un *point
-rouge* sur **Son** pendant un enregistrement ; un *point bleu* sur **Projection** tant qu'une projection ou un partage
-est en cours.
+rouge* sur **Son** pendant un enregistrement (orange quand aucun son ne vient du micro) ; un *point bleu* sur
+**Projection** tant qu'une projection ou un partage est en cours.
 
 **Au-dessus de l'onglet ouvert**, quel qu'il soit, s'affichent la barre de la sélection (« Traits sélectionnés : 3 »,
 **Supprimer**, **Désélectionner**) et, tant qu'un outil **Sélection** ou **Stylo** est actif, son aide en une phrase.
@@ -1475,8 +1475,8 @@ Ardoise retient l'onglet ouvert et l'état replié de l'éditeur, sur ce PC, et 
 note ou rouvrez l'éditeur. Les modifications de l'onglet **Page** s'annulent avec `Ctrl + Z`, comme avant.
 
 **Les pastilles** se voient aussi panneau replié : le *nombre de calques* sur **Calques** ; un *point orange* quand le
-calque choisi est masqué ; un *point rouge* sur **Son** pendant un enregistrement ; un *point bleu* sur **Projection**
-pendant une projection ou un partage.
+calque choisi est masqué ; un *point rouge* sur **Son** pendant un enregistrement (orange quand aucun son ne vient du micro) ;
+un *point bleu* sur **Projection** pendant une projection ou un partage.
 
 **Au-dessus de l'onglet ouvert**, quel qu'il soit, s'affichent la découpe (quand elle est ouverte) et la sélection :
 « Traits sélectionnés : 3 », **Copier**, **Couper**, **Coller**, **Dupliquer**, **Redresser les formes**,
@@ -1847,11 +1847,12 @@ ce que vous écrivez au stylet, à la souris ou au doigt apparaît pendant que v
 **Découper** détache une partie de la note dans une nouvelle note, au choix :
 
 - **À un instant** : faites glisser l'**Instant de la découpe** sur la ligne du temps ; tout ce qui a été écrit à partir
-  de là passe dans la nouvelle note (titre proposé : « … (suite) »). Les traits concernés sont en couleur.
+  de là passe dans la nouvelle note (titre proposé : « … (suite) »). Ce qui part est en couleur.
 - **Selon une zone** : tracez sur la page, comme avec le lasso, la zone à détacher (titre proposé : « … (extrait) »).
 
-Ardoise indique combien de traits restent et combien partent, et vous laisse changer le **Titre de la nouvelle note**.
-Chaque note doit garder au moins un trait. Si la note a une narration, elle y reste en entier : la nouvelle note n'en a pas.
+Ardoise indique combien d'éléments (traits, textes, équations) restent et combien partent, et vous laisse changer le
+**Titre de la nouvelle note**. Chaque note doit garder au moins un trait, un texte ou une équation ; un signet va avec son
+côté mais ne suffit pas. Si la note a une narration, elle y reste en entier : la nouvelle note n'en a pas.
 
 ### Revenir à l'original
 
@@ -1926,10 +1927,11 @@ que la note contient déjà.
    remplacer par ce nouvel enregistrement ? » avec **Remplacer** ou **Garder l'ancienne** (rien n'est alors enregistré).
    La même question est posée dans le mode **Pendant une relecture** (qui remplaçait jusqu'ici en le disant seulement).
 3. Parlez et écrivez : « Écrivez : vos traits suivent le son. » Un point rouge marque l'onglet **Son**.
+   Il devient *orange* quand aucun son ne vient du micro (débranché, bloqué par Windows), et un message dit pourquoi.
 4. **Arrêter et enregistrer** : la note est *enregistrée aussitôt*, avec le son et ce que vous avez écrit (« Son enregistré
    (…) avec vos traits. »). **Annuler** jette le son et *garde les traits*. Si l'enregistrement de la note échoue (elle a
-   changé sur un autre PC), le son reste en mémoire (« Le son est gardé en mémoire… »), le bandeau habituel propose de
-   recharger ou d'**Enregistrer comme copie**, et la copie reçoit le son aussi. Recharger la note, ou choisir de ne pas
+   changé sur un autre PC), le son reste en mémoire (« Le son est gardé en mémoire… »), le bandeau habituel propose
+   d'**Enregistrer comme copie**, et la copie reçoit le son aussi. Recharger la note, ou choisir de ne pas
    l'enregistrer, abandonne ce son.
 
 Ce qui se passe pendant l'enregistrement :
@@ -1953,6 +1955,11 @@ relecture et dans la vidéo. Sans la narration, la relecture est inchangée.
 vous laisse raconter pendant que le tracé défile. La narration suit la vitesse et les temps morts de la relecture au moment
 où vous la démarrez. **Lancer la relecture** (dans l'onglet **Son**, hors relecture) la démarre. *Enregistrez la note
 (`Ctrl + S`) avant* : le son est ajouté à la note telle qu'elle est sur le disque.
+
+Si ce son ne peut pas être ajouté à la note (elle a changé sur un autre PC, par exemple), il n'est pas perdu :
+**Enregistrement en attente** dit dans quelle note il a été fait et propose **Réessayer** ou **Abandonner
+l'enregistrement**. **Réessayer** l'ajoute à la note *ouverte à ce moment-là* ; si elle a déjà une narration, Ardoise
+demande d'abord s'il faut la remplacer.
 
 Dans les deux modes, **Lire avec la narration** rejoue tracé et son ensemble, et **Supprimer la narration** l'enlève.
 
