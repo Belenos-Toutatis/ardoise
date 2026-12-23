@@ -12,7 +12,8 @@
 //!   `--import-inkspace --compare` looks for Inkspace's previews there).
 //! - **Saving** ([`save_into_library`]): each note is written atomically (`Library::create`)
 //!   into the binder (`Inkspace` by default, [`DEFAULT_BINDER`]) with its thumbnail and its
-//!   original dates. Notes already imported are skipped: an imported note's id is derived from
+//!   original dates, its layers (which have no names in Inkspace) numbered in the language of
+//!   the interface. Notes already imported are skipped: an imported note's id is derived from
 //!   Inkspace's note id (UUID v5, `ardoise_inkspace::convert::note_id`), so a note of the
 //!   library or of its trash with that id is that Inkspace note, imported before (edits,
 //!   renames, moves and the kept part of a split keep the id). The trash counts: a note the
@@ -34,8 +35,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ardoise_core::format::NoteFile;
 use ardoise_core::library::Library;
+use ardoise_inkspace::convert::note_id;
 use ardoise_inkspace::{
-    ImportError, ImportReport, Previews, TrackedReader, import_local_state_with,
+    ImportError, ImportReport, NoteFailure, Previews, TrackedReader, import_local_state_with,
     is_inkspace_package,
 };
 use serde::Serialize;
@@ -46,7 +48,9 @@ pub use cli::{ImportArgs, run_cli};
 
 use crate::AppContext;
 use crate::commands::{CommandError, CommandResult};
+use crate::diagnostic::report_language;
 use crate::library::{binder_path, library_error, library_of, path_text, slash_path};
+use crate::live::session::layer_name;
 
 /// Binder receiving imported notes unless the user chooses another one.
 pub const DEFAULT_BINDER: &str = "Inkspace";
@@ -152,6 +156,18 @@ fn known_ids(library: &Library) -> CommandResult<HashSet<String>> {
     Ok(known)
 }
 
+/// The notes of `report` that Inkspace's data no longer gives whole, without those of `known`:
+/// imported when they still were.
+fn lost<'a>(
+    report: &'a ImportReport,
+    known: &'a HashSet<String>,
+) -> impl Iterator<Item = &'a NoteFailure> {
+    report
+        .failures
+        .iter()
+        .filter(|failure| !known.contains(&note_id(&failure.inkspace_id, 0)))
+}
+
 /// What `local_state` holds, and how much of it `library` already has.
 pub fn survey(
     local_state: &Path,
@@ -164,15 +180,17 @@ pub fn survey(
     let known = library
         .and_then(|library| known_ids(library).ok())
         .unwrap_or_default();
+    let unreadable = lost(&report, &known).count();
+    let whole = report
+        .notes
+        .iter()
+        .filter(|imported| known.contains(&imported.note.id))
+        .count();
     Ok(InkspaceSource {
         path: path_text(local_state),
         notes: report.total(),
-        already_imported: report
-            .notes
-            .iter()
-            .filter(|imported| known.contains(&imported.note.id))
-            .count(),
-        unreadable: report.failures.len(),
+        already_imported: whole + report.failures.len() - unreadable,
+        unreadable,
     })
 }
 
@@ -212,9 +230,9 @@ fn check_target(local_state: &Path, target: &Path) -> CommandResult<()> {
 }
 
 /// Writes every note of `report` into `binder` of `library`, skipping the notes already
-/// imported, and telling `progress` before the first note to write and after each one. Checks
-/// `cancel` before each note. A note that cannot be written is reported and does not stop the
-/// others.
+/// imported (even when Inkspace's data has been damaged since), and telling `progress` before
+/// the first note to write and after each one. Checks `cancel` before each note. A note that
+/// cannot be written is reported and does not stop the others.
 pub fn save_into_library(
     library: &Library,
     binder: &Path,
@@ -229,21 +247,20 @@ pub fn save_into_library(
         .notes
         .iter()
         .partition(|imported| known.contains(&imported.note.id));
+    let failed: Vec<_> = lost(report, &known)
+        .map(|failure| ImportFailure {
+            inkspace_id: failure.inkspace_id.clone(),
+            created: None,
+            code: NOTE_DAMAGED,
+            message: failure.error.to_string(),
+        })
+        .collect();
     let mut result = LibraryImport {
         binder: slash_path(binder),
         total: report.total(),
         imported: 0,
-        skipped: already.len(),
-        failed: report
-            .failures
-            .iter()
-            .map(|failure| ImportFailure {
-                inkspace_id: failure.inkspace_id.clone(),
-                created: None,
-                code: NOTE_DAMAGED,
-                message: failure.error.to_string(),
-            })
-            .collect(),
+        skipped: already.len() + report.failures.len() - failed.len(),
+        failed,
         cancelled: false,
     };
     let total = to_write.len();
@@ -278,11 +295,12 @@ pub fn save_into_library(
 }
 
 /// Reads Inkspace's `local_state` and saves its notes into `binder` of `library`
-/// ([`read_notes`], then [`save_into_library`]).
+/// ([`read_notes`], then [`save_into_library`]), their layers named in `language`.
 pub fn import_into_library(
     local_state: &Path,
     library: &Library,
     binder: &Path,
+    language: &str,
     reader: &TrackedReader,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(ImportProgress),
@@ -290,7 +308,12 @@ pub fn import_into_library(
     // A binder that cannot be used is refused before Inkspace's data is read.
     let target = library.binder_dir(binder).map_err(library_error)?;
     check_target(local_state, &target)?;
-    let report = read_notes(local_state, reader, Previews::Skip)?;
+    let mut report = read_notes(local_state, reader, Previews::Skip)?;
+    for imported in &mut report.notes {
+        for (i, layer) in imported.note.layers.iter_mut().enumerate() {
+            layer.name = layer_name(language == "fr", i + 1);
+        }
+    }
     save_into_library(library, binder, &report, cancel, progress)
 }
 
@@ -376,6 +399,7 @@ pub async fn inkspace_import(
     on_progress: Channel<ImportProgress>,
 ) -> CommandResult<LibraryImport> {
     let library = library_of(&context)?;
+    let language = report_language(&context);
     let (running, cancel) = runtime.begin()?;
     blocking(move || {
         let _running = running;
@@ -385,6 +409,7 @@ pub async fn inkspace_import(
             &local_state,
             &library,
             &binder_path(binder.trim()),
+            &language,
             &reader,
             &cancel,
             &mut |progress| {

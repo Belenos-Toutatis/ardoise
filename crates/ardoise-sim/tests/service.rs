@@ -1244,6 +1244,61 @@ fn cancel_stops_the_sync_between_pages() {
     run.service.shutdown();
 }
 
+/// « Delete after import » turned off during a sync that deletes: the pages not read yet stay on
+/// the tablet, and the sync, which could only go on by deleting, ends between two pages.
+#[test]
+fn turning_deletion_off_during_a_sync_keeps_the_pages_left_on_the_tablet() {
+    let _report = common::report("service: deletion turned off during a sync");
+    let library = new_library();
+    let tablet = SimTablet::slate_large();
+    with_pages(&tablet, 3);
+    registered_beforehand(&tablet, library.path());
+    // The first page waits for the test, which changes the option meanwhile.
+    let (reached, page_reached) = mpsc::channel();
+    let (go, wait_go) = mpsc::channel::<()>();
+    let wait_go = Mutex::new(wait_go);
+    let reached = Mutex::new(reached);
+    let before = move |n: u16| {
+        if n == 1 {
+            reached.lock().unwrap().send(()).unwrap();
+            wait_go.lock().unwrap().recv_timeout(WAIT).unwrap();
+        }
+    };
+    let mut run = Running::virtual_time(
+        &tablet,
+        library.path(),
+        TabletOptions::default(),
+        library_store(None, Some(Box::new(before))),
+    );
+    page_reached.recv_timeout(WAIT).unwrap();
+    let keep = TabletOptions {
+        delete_after_import: false,
+        ..TabletOptions::default()
+    };
+    run.service.set_options(keep);
+    go.send(()).unwrap();
+    let status = run.wait(|s| s.last_sync.is_some());
+    let last = status.last_sync.unwrap();
+    assert_eq!((last.saved.len(), last.deleted, last.error), (1, 1, None));
+    assert_eq!(status.options, keep);
+    assert_eq!(status.connection, Connection::Connected);
+    assert_eq!(tablet.stored_page_count(), 2);
+    // The pages are counted again after the sync: nothing starts it again.
+    tablet.clock().advance(Duration::from_secs(31));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(run.service.status().connection, Connection::Connected);
+    assert_eq!(tablet.stored_page_count(), 2);
+    assert_eq!(notes(library.path()).len(), 1);
+
+    // Asked again: the oldest page left is read, and stays.
+    run.service.sync_now(false).unwrap();
+    let status = run.wait(|s| s.last_sync.as_ref().is_some_and(|l| l.deleted == 0));
+    assert_eq!(status.last_sync.unwrap().saved.len(), 1);
+    assert_eq!(tablet.stored_page_count(), 2);
+    say!("deletion off during page 1 of 3: 1 deleted, 2 left on the tablet");
+    run.service.shutdown();
+}
+
 #[test]
 fn stopping_live_mode_that_waits_for_a_sync_leaves_the_sync_shown() {
     // The automatic sync of the connection runs; live mode asked meanwhile waits for it. Leaving
@@ -1477,6 +1532,39 @@ fn the_sync_that_waits_for_the_slate_outlasts_the_blackboard_and_its_live_mode()
     run.service.shutdown();
 }
 
+/// `device.json` that cannot be read for a moment (another program holds it, the shared folder is
+/// being synced) says nothing of the registration: the tablet stays known, the sync that waits for
+/// it too, and the error shown goes as soon as the file is read again, no tablet connected.
+#[test]
+fn a_registration_that_cannot_be_read_for_a_moment_stays_and_its_error_goes() {
+    let _report = common::report("service: device.json cannot be read for a moment");
+    let library = new_library();
+    let (tablet, _board, mut run) = both_away(library.path(), 0);
+    run.wait(|s| s.connection == Connection::Searching);
+    run.service.sync_now(false).unwrap();
+    run.wait(|s| s.pending == Some(Pending::SlateSync));
+    let file = identity::device_file(library.path());
+    let good = std::fs::read(&file).unwrap();
+
+    std::fs::write(&file, "{ not json").unwrap();
+    let broken = run.wait(|s| s.error.is_some());
+    assert_eq!(broken.error.as_ref().unwrap().code, "libraryAccess");
+    std::fs::write(&file, good).unwrap();
+    let status = run.wait(|s| s.error.is_none());
+    assert_eq!(status.connection, Connection::Searching);
+    assert_eq!(tablet.stats().connections, 0);
+    for status in [&broken, &status] {
+        assert!(status.registered.is_some(), "{status:#?}");
+        assert_eq!(status.known.len(), 2);
+        assert_eq!(status.pending, Some(Pending::SlateSync));
+    }
+
+    tablet.power_on();
+    let status = run.wait(|s| s.last_sync.is_some());
+    assert_eq!(status.last_sync.unwrap().saved.len(), 1);
+    run.service.shutdown();
+}
+
 /// The sync that waits for the Slate past the blackboard (Q28) is dropped by the user's cancel,
 /// or with the Slate forgotten; cancelling the blackboard's own sync leaves it.
 #[test]
@@ -1580,19 +1668,76 @@ fn with_only_the_blackboard_known_a_sync_asked_while_away_is_dropped_at_its_conn
 }
 
 /// Why the automatic export failed, as Windows says it.
+/// The automatic exports of the first notes fail, then the sync goes on elsewhere: a link lost
+/// during the second page, or a page finished meanwhile and synced at once. The sync that follows
+/// replaces what the first said, so it says those notes again; the one after it does not.
+#[test]
+fn an_export_not_written_is_said_again_by_the_sync_that_follows_at_once() {
+    let _report = common::report("service: exports not written, said again");
+    for lost in [true, false] {
+        let library = new_library();
+        let tablet = SimTablet::slate_large();
+        with_pages(&tablet, if lost { 4 } else { 1 });
+        registered_beforehand(&tablet, library.path());
+        let other = tablet.clone();
+        let before = move |n: u16| match (lost, n) {
+            (true, 2) => other.disconnect_after(Duration::ZERO),
+            (false, 1) => with_later_pages(&other, 2),
+            _ => {}
+        };
+        let failing = if lost { 2 } else { 1 };
+        let mut run = Running::virtual_time(
+            &tablet,
+            library.path(),
+            TabletOptions::default(),
+            store_export_failing_until(failing, library_store(None, Some(Box::new(before)))),
+        );
+        let first = run.wait(|s| s.last_sync.is_some()).last_sync.unwrap();
+        say!("first sync: {first:?}");
+        assert_eq!(first.error.is_some(), lost);
+        let told = first.export_failed.clone().unwrap();
+        assert_eq!(told.notes, failing);
+        let second = run
+            .wait(|s| s.last_sync.as_ref().is_some_and(|l| l.saved != first.saved))
+            .last_sync
+            .unwrap();
+        say!("second sync: {second:?}");
+        assert_eq!(second.error, None);
+        assert_eq!(second.export_failed, Some(told), "lost: {lost}");
+        assert_eq!(tablet.stored_page_count(), 0);
+
+        // Read by now: a later sync does not come back to it.
+        run.service.sync_now(false).unwrap();
+        let last = run
+            .wait(|s| s.last_sync.as_ref().is_some_and(|l| l.saved.is_empty()))
+            .last_sync
+            .unwrap();
+        assert_eq!((last.error, last.export_failed), (None, None));
+        run.service.shutdown();
+    }
+}
+
 const EXPORT_REASON: &str = "Access is denied. (os error 5)";
 
 /// [`library_store`], the automatic export of every note failing as the app's store says it
 /// (`StoredPage::export_failure`, Q28).
 fn store_export_failing(refuse: Option<u16>) -> PageStore {
-    let mut store = library_store(refuse, None);
+    store_export_failing_until(u16::MAX, library_store(refuse, None))
+}
+
+/// `store`, the automatic export of its first `last` notes failing.
+fn store_export_failing_until(last: u16, mut store: PageStore) -> PageStore {
+    let mut count = 0;
     Box::new(
         move |root: &Path, page: DownloadedPage, context: &PageContext| {
             let mut stored = store(root, page, context)?;
-            stored.export_failure = Some(ExportFailure {
-                path: format!("Exports\\{}.pdf", stem(&stored.path)),
-                reason: EXPORT_REASON.into(),
-            });
+            count += 1;
+            if count <= last {
+                stored.export_failure = Some(ExportFailure {
+                    path: format!("Exports\\{}.pdf", stem(&stored.path)),
+                    reason: EXPORT_REASON.into(),
+                });
+            }
             Ok(stored)
         },
     )
@@ -1741,6 +1886,54 @@ fn live_mode_goes_on_after_a_lost_link_and_reports_the_button() {
         records,
         more
     );
+    run.service.shutdown();
+}
+
+/// Live mode is left for idle mode, where the tablet records nothing (supposed, protocol.md §7.1):
+/// the service puts it back in paper mode at once, not at the next page count, so that a page
+/// finished right after live mode is stored, then synced. Virtual time stands still while the link
+/// is idle: nothing here waits for the 30 s between two counts.
+#[test]
+fn a_page_finished_right_after_live_mode_is_stored_and_synced() {
+    let _report = common::report("service: a page finished right after live mode");
+    let library = new_library();
+    let tablet = SimTablet::slate_large();
+    registered_beforehand(&tablet, library.path());
+    let mut run = Running::virtual_time(
+        &tablet,
+        library.path(),
+        TabletOptions::default(),
+        library_store(None, None),
+    );
+    run.connected();
+    let (sender, inputs) = mpsc::channel();
+    run.service.start_live(Box::new(ChannelSink(sender)));
+    until(&inputs, |i| matches!(i, LiveInput::Records { .. }));
+    run.wait(|s| s.connection == Connection::Live);
+    let before = tablet.clock().monotonic();
+    run.service.stop_live();
+    until(&inputs, |i| *i == LiveInput::State(LiveState::Stopped));
+    run.wait(|s| s.connection == Connection::Connected);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while tablet.mode() != ardoise_proto::Mode::Paper {
+        assert!(
+            Instant::now() < deadline,
+            "the tablet is left in {:?} mode",
+            tablet.mode()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let waited = tablet.clock().monotonic() - before;
+    assert!(waited < Duration::from_secs(5), "{waited:?}");
+
+    with_pages(&tablet, 1);
+    assert_eq!(tablet.stored_page_count(), 1, "the page is stored");
+    tablet.clock().advance(Duration::from_secs(31));
+    let status = run.wait(|s| s.last_sync.is_some());
+    let last = status.last_sync.unwrap();
+    assert_eq!((last.saved.len(), last.deleted, last.error), (1, 1, None));
+    assert_eq!(notes(library.path()).len(), 1);
+    assert_eq!(tablet.stats().connections, 1, "the same connection");
     run.service.shutdown();
 }
 

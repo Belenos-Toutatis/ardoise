@@ -18,6 +18,8 @@ import { INACTIVE_SHARE, type ShareContent, type ShareStatus } from './share';
 export const NOTE_DEBOUNCE_MS = 100;
 /** …but never less than this long after the previous note, and never later than this after the first unsent change. */
 export const NOTE_INTERVAL_MS = 300;
+/** How often the open panel asks whether the PC has another address. */
+export const ADDRESS_CHECK_MS = 5000;
 
 export class ShareState {
   /** Last status received. */
@@ -177,6 +179,20 @@ export class ShareState {
       return false;
     } finally {
       this.starting = false;
+    }
+  }
+
+  /**
+   * Asks for the status of the share that runs: Rust then looks at the addresses of this PC again, which change with the
+   * network (another Wi-Fi, a wake in another room). A question that fails leaves the last status.
+   */
+  async refresh(): Promise<void> {
+    if (!this.running) return;
+    const before = this.events;
+    try {
+      this.answered(before, await api.shareStatus());
+    } catch {
+      // Asked again a moment later.
     }
   }
 

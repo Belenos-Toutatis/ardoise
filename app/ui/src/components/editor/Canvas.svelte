@@ -52,9 +52,7 @@
     boundsOfPoints,
     intersection,
     rectFromCorners,
-    scalingAround,
     svgMatrix,
-    translation,
     type Affine,
     type Rect,
     type Vec,
@@ -91,7 +89,19 @@
     pointerKind,
     type TouchAction,
   } from '../../lib/gestures';
-  import { GRAB_TOLERANCE, corners, grabAt as grabOnFrame } from '../../lib/selection-grab';
+  import {
+    CLICK_PX,
+    GRAB_TOLERANCE,
+    MAX_SCALE as MAX_RESIZE,
+    corners,
+    grabAt as grabOnFrame,
+    isNoTransform,
+    moveTransform,
+    resizeFactor,
+    scaleTransform,
+    toAffine,
+    type PageTransform,
+  } from '../../lib/selection-grab';
   import { touchPrefs } from '../../lib/touch-prefs.svelte';
   import { selectPrefs } from '../../lib/select-prefs.svelte';
   import { placedImage } from '../../lib/editor/image';
@@ -138,6 +148,7 @@
   import type { Ink, InkPoint } from '../../lib/ink';
   import { isDarkPaper, toolOpacity } from '../../lib/live-render';
   import {
+    MAX_NOTE_TIME,
     cssColor,
     equationPathData,
     isBookmarkObject,
@@ -240,8 +251,8 @@
     onequation?: (request: { kind: 'new'; at: Vec } | { kind: 'edit'; index: number; at: Vec }) => void;
     /** The page point the equation panel stands by (where the new equation goes, or under the one rewritten); null: closed. */
     equationAnchor?: Vec | null;
-    /** The equation panel, given where to stand in the canvas area (pixels) and how wide. */
-    equationPanel?: Snippet<[{ left: number; top: number; width: number }]>;
+    /** The equation panel, given where to stand in the canvas area (pixels), how wide, and how tall it may be there. */
+    equationPanel?: Snippet<[{ left: number; top: number; width: number; maxHeight: number }]>;
     /** The bookmark being typed: its index in the note's objects, and a number that changes with each editing; null: none. */
     bookmarkEditing?: { index: number; session: number } | null;
     /** A tap with the bookmark tool (or a double click on a bookmark): a new bookmark at `at`, or the one at `index` to edit. */
@@ -274,7 +285,8 @@
   type Combine = 'replace' | 'add' | 'remove';
 
   type Drag =
-    | { kind: 'pan'; id: number; start: Vec; view: View }
+    /** `last`: where the pointer was (screen pixels). */
+    | { kind: 'pan'; id: number; last: Vec }
     /** `stroke`: the id the stroke in progress is told by (`oninprogress`). */
     | { kind: 'pen'; id: number; points: InkPoint[]; t0: number; base: number; stroke: number }
     | { kind: 'eraser'; id: number; last: Vec }
@@ -286,10 +298,14 @@
      */
     | { kind: 'lasso'; id: number; points: Vec[]; combine: Combine; barrel?: boolean; box?: boolean }
     | { kind: 'zone'; id: number; points: Vec[] }
-    | { kind: 'move'; id: number; start: Vec }
-    | { kind: 'scale'; id: number; anchor: Vec; start: Vec }
-    /** A side handle of the one text frame selected: its width changes, its text wraps again (`rewrapped`). */
-    | { kind: 'wrap'; id: number; index: number; side: 'left' | 'right'; object: TextObject }
+    /**
+     * The selection taken by its frame or by a corner: `screen` is the press in screen pixels, `transform` what the drag makes
+     * of the selection, null until the pointer has gone `CLICK_PX` (before that it is a tap, which changes nothing).
+     */
+    | { kind: 'move'; id: number; start: Vec; screen: Vec; transform: PageTransform | null }
+    | { kind: 'scale'; id: number; anchor: Vec; start: Vec; screen: Vec; transform: PageTransform | null }
+    /** A side handle of the one text frame selected: its width changes, its text wraps again (`rewrapped`), past `CLICK_PX` too. */
+    | { kind: 'wrap'; id: number; index: number; side: 'left' | 'right'; object: TextObject; screen: Vec }
     | { kind: 'crop'; id: number; start: Vec }
     /** The text tool: a press that is a tap when it ends where it began (screen pixels). */
     | { kind: 'text'; id: number; start: Vec; screen: Vec; bookmark: boolean };
@@ -322,7 +338,9 @@
   const pageKey = $derived(`${doc.note.page.width}x${doc.note.page.height}`);
   // The paper and the background image with the key of its pixels (undo can bring another back).
   const backgroundKey = $derived(JSON.stringify([doc.note.background, placedImage(doc) ?? null]));
-  const pixelRatio = typeof window !== 'undefined' && window.devicePixelRatio ? window.devicePixelRatio : 1;
+  const screenRatio = () => (typeof window !== 'undefined' && window.devicePixelRatio ? window.devicePixelRatio : 1);
+  /** The density of the screen the window is on: it changes when the window goes to another one. */
+  let pixelRatio = $state(screenRatio());
   const bgWidth = $derived(backgroundWidth(doc.note.page, view.scale, pixelRatio));
   const box = $derived(visibleRect(view, viewport));
   const zoomPercent = $derived(Math.round((view.scale / REAL_SIZE) * 100));
@@ -503,7 +521,7 @@
    * editing it.
    */
   function ondblclick(e: MouseEvent) {
-    if (readonly || split || tools.mode !== 'select') return;
+    if (readonly || split || tools.mode !== 'select' || e.timeStamp - fittedAt < FIT_CLICK_MS) return;
     const p = pagePoint(e);
     const bookmark = onbookmark ? bookmarkAt(doc.note, p, 6 / view.scale) : null;
     if (bookmark !== null) {
@@ -524,7 +542,10 @@
     textTap(p);
   }
 
-  /** Where the equation panel stands: under its anchor when there is room, else over it; within the canvas area. */
+  /**
+   * Where the equation panel stands: under its anchor when there is room, else over it; within the canvas area, whose
+   * height it does not pass (it scrolls then).
+   */
   const PANEL_HEIGHT_PX = 400;
   const panelPlace = $derived.by(() => {
     if (!equationAnchor) return null;
@@ -533,7 +554,7 @@
     const left = Math.max(8, Math.min(at.x - 24, viewport.width - width - 8));
     const below = at.y + 16;
     const top = below + PANEL_HEIGHT_PX <= viewport.height - 8 ? below : Math.max(8, at.y - 16 - PANEL_HEIGHT_PX);
-    return { left, top, width };
+    return { left, top, width, maxHeight: viewport.height - top - 8 };
   });
 
   /** A finger that navigates, put down with the text, equation or bookmark tool: a tap if it is lifted soon, where it went down. */
@@ -579,7 +600,7 @@
     for (const side of ['right', 'left'] as const) {
       const h = wrapFrame.handles[side];
       if (Math.abs(p.x - h.x) <= reach && Math.abs(p.y - h.y) <= reach) {
-        return { kind: 'wrap', id: pointerId(e), index: wrapFrame.index, side, object: wrapFrame.object };
+        return { kind: 'wrap', id: pointerId(e), index: wrapFrame.index, side, object: wrapFrame.object, screen: local(e) };
       }
     }
     return null;
@@ -646,6 +667,15 @@
     const observer = new ResizeObserver(() => measure());
     observer.observe(el);
     return () => observer.disconnect();
+  });
+
+  // Follow the density of the screen (the window moved to another one, another scale chosen in Windows).
+  $effect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(`(resolution: ${pixelRatio}dppx)`);
+    const changed = () => (pixelRatio = screenRatio());
+    query.addEventListener('change', changed);
+    return () => query.removeEventListener('change', changed);
   });
 
   // What the canvas shows of the page, at each change of the view or of the stage's size (the projected area follows it).
@@ -719,7 +749,7 @@
   /** The pen's pressure is recorded, so the line follows it; a mouse or a finger has a constant one. */
   function sample(e: PointerEvent, p: Vec, d: { t0: number; base: number }): InkPoint {
     const pressure = inkPressure(pointerKind(e), e.pressure);
-    return { x: p.x, y: p.y, pressure, t: Math.max(0, Math.round(d.base + (e.timeStamp - d.t0))) };
+    return { x: p.x, y: p.y, pressure, t: Math.min(MAX_NOTE_TIME, Math.max(0, Math.round(d.base + (e.timeStamp - d.t0)))) };
   }
 
   /** The stroke of the shape being dragged as it would be added now, or null while it is too small. */
@@ -763,11 +793,12 @@
     dragKind = next.kind;
   }
 
-  /** Drops the gesture under way without reporting it (a second finger took over). */
+  /** Drops the gesture under way without reporting it (Escape, or a second finger or the pen took over). */
   function dropDrag() {
     grabbingFinger = false;
     if (!drag) return;
     if (drag.kind === 'pen') oninprogress?.({ kind: 'end', id: drag.stroke, committed: false });
+    if (drag.kind === 'lasso' && drag.barrel) barrelSpent = true;
     drag = null;
     dragKind = null;
     if (frame && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(frame);
@@ -778,6 +809,13 @@
     marquee = null;
     cropRect = null;
     dragAffine = null;
+  }
+
+  /** The pen is there, touching or hovering: what a finger (or the palm) began is dropped, and it is no tap. */
+  function dropFingers() {
+    if (drag && fingers.has(drag.id)) dropDrag();
+    fingerTap = null;
+    fingers.reset();
   }
 
   /** A finger draws (or selects, crops…) only when asked to; otherwise it navigates. */
@@ -815,8 +853,8 @@
     const p = pagePoint(e);
     const grab = grabOnFrame(selectionBox, p, view.scale, pointerKind(e));
     if (!grab) return null;
-    const id = pointerId(e);
-    return grab.kind === 'scale' ? { kind: 'scale', id, anchor: grab.anchor, start: p } : { kind: 'move', id, start: p };
+    const taken = { id: pointerId(e), start: p, screen: local(e), transform: null };
+    return grab.kind === 'scale' ? { kind: 'scale', anchor: grab.anchor, ...taken } : { kind: 'move', ...taken };
   }
 
   /** The same, for a press that may take hold of the selection at all: with the tool for it, and no Shift, Ctrl or Meta. */
@@ -829,6 +867,12 @@
     if (action.kind === 'pan') view = panBy(view, action.dx, action.dy);
     else if (action.kind === 'pinch') view = pinchView(view, action.from, action.to, action.factor);
     else fit();
+  }
+
+  /** The pointer is still where it was pressed (`screen`), give or take the trembling of a tap. */
+  function still(e: PointerEvent, screen: Vec): boolean {
+    const at = local(e);
+    return Math.hypot(at.x - screen.x, at.y - screen.y) < CLICK_PX;
   }
 
   function capture(id: number) {
@@ -849,6 +893,12 @@
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) active.blur();
   }
 
+  /**
+   * This press of the barrel button had its lasso (dropped by Escape, or ended by lifting the pen before the button): the
+   * moves that follow with the button still held start no other.
+   */
+  let barrelSpent = false;
+
   /** The pen's barrel button is down: a lasso that ends with the button (or with the contact). */
   function startBarrelLasso(e: PointerEvent, id: number, p: Vec) {
     const combine: Combine = e.ctrlKey || e.metaKey ? 'remove' : e.shiftKey ? 'add' : 'replace';
@@ -863,7 +913,7 @@
     if (kind === 'pen' || kind === 'eraser') {
       presence.seen(id, e.timeStamp, 'down');
       penAt = e.timeStamp;
-      fingers.reset();
+      dropFingers();
     } else if (kind === 'touch') {
       // Palm rejection, then the finger gestures; a finger belongs to the tools only when asked.
       if (presence.blocksTouch(e.timeStamp)) return;
@@ -871,6 +921,7 @@
       if (fingers.down(id, local(e), e.timeStamp)) {
         e.preventDefault();
         dropDrag();
+        fingerTap = null;
         return;
       }
       if (fingers.count > 1 || !fingers.has(id)) return;
@@ -920,7 +971,7 @@
     // A pending title or layer name edit is committed by leaving its field.
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
     capture(id);
-    if (panRequested) return begin({ kind: 'pan', id, start: local(e), view });
+    if (panRequested) return begin({ kind: 'pan', id, last: local(e) });
     const p = pagePoint(e);
     if (split) {
       begin({ kind: 'zone', id, points: [p] });
@@ -998,6 +1049,8 @@
     if (kind === 'pen' || kind === 'eraser') {
       presence.seen(pointerId(e), e.timeStamp, ((e.buttons ?? 0) & 33) !== 0 ? 'down' : 'hover');
       penAt = e.timeStamp;
+      dropFingers();
+      if (!barrelHeld(e)) barrelSpent = false;
       eraserEnd = kind === 'eraser' && !readonly && !split;
     } else if (kind === 'touch' && fingers.has(pointerId(e))) {
       const action = fingers.move(pointerId(e), local(e), touchOptions());
@@ -1009,7 +1062,7 @@
     // Pressing the barrel button of a pen that is not drawing arrives as a move whose buttons
     // changed (no `pointerdown`, e.g. through the DevTools protocol): it starts the lasso too, and
     // releasing the button ends it.
-    if (!drag && kind === 'pen' && barrelHeld(e) && !readonly && !split) {
+    if (!drag && kind === 'pen' && barrelHeld(e) && !barrelSpent && !readonly && !split) {
       e.preventDefault();
       endTyping();
       capture(pointerId(e));
@@ -1023,8 +1076,10 @@
     if (!drag || pointerId(e) !== drag.id) return;
     switch (drag.kind) {
       case 'pan': {
+        // From the last place, not from the press: the wheel may have zoomed meanwhile.
         const s = local(e);
-        view = { ...drag.view, x: drag.view.x + s.x - drag.start.x, y: drag.view.y + s.y - drag.start.y };
+        view = panBy(view, s.x - drag.last.x, s.y - drag.last.y);
+        drag.last = s;
         break;
       }
       case 'pen': {
@@ -1062,24 +1117,22 @@
           lasso = [...drag.points];
         }
         break;
-      case 'move': {
-        const p = pagePoint(e);
-        dragAffine = translation(p.x - drag.start.x, p.y - drag.start.y);
-        break;
-      }
+      case 'move':
       case 'scale': {
+        if (!drag.transform && still(e, drag.screen)) break;
         const p = pagePoint(e);
-        const ax = drag.start.x - drag.anchor.x;
-        const ay = drag.start.y - drag.anchor.y;
-        const length = ax * ax + ay * ay;
-        const f = length > 0 ? ((p.x - drag.anchor.x) * ax + (p.y - drag.anchor.y) * ay) / length : 1;
-        dragAffine = scalingAround(drag.anchor, Math.max(0.05, f));
+        drag.transform =
+          drag.kind === 'move'
+            ? moveTransform(p.x - drag.start.x, p.y - drag.start.y)
+            : scaleTransform(drag.anchor, resizeFactor(drag.anchor, drag.start, p, MAX_RESIZE));
+        dragAffine = toAffine(drag.transform);
         break;
       }
       case 'crop':
         cropRect = rectFromCorners(drag.start, pagePoint(e));
         break;
       case 'wrap': {
+        if (!transient && still(e, drag.screen)) break;
         const next = rewrapped(drag.object, drag.side, pagePoint(e), ink.text);
         transient = { ...doc, note: replaceObject(doc.note, drag.index, next) };
         break;
@@ -1096,6 +1149,7 @@
       if (cancelled) fingers.cancel(pointerId(e));
       else action = fingers.up(pointerId(e), e.timeStamp, touchOptions());
       if (action) applyTouch(action);
+      if (action?.kind === 'doubleTap') fittedAt = e.timeStamp;
       const tap = fingerTap;
       if (tap && tap.id === pointerId(e)) {
         fingerTap = null;
@@ -1105,6 +1159,11 @@
     }
     finish(e, cancelled);
   }
+
+  /** The browser makes a double click of a finger's double tap: this soon after the page was fitted by one, it is not for the page. */
+  const FIT_CLICK_MS = 600;
+  /** When a finger's double tap last fitted the page (event time stamp). */
+  let fittedAt = -Infinity;
 
   /** A right click this soon after a pen was last seen over the page, milliseconds, is taken for the pen's. */
   const PEN_MENU_MS = 600;
@@ -1143,7 +1202,10 @@
   function leave(e: PointerEvent) {
     hover = null;
     eraserEnd = false;
-    if (e.pointerType === 'pen') presence.gone(pointerId(e));
+    if (e.pointerType === 'pen') {
+      presence.gone(pointerId(e));
+      barrelSpent = false;
+    }
   }
 
   /** Shift or Alt pressed or let go while a shape is dragged: the preview follows without waiting for the pointer to move. */
@@ -1189,6 +1251,7 @@
       case 'lasso': {
         lasso = null;
         marquee = null;
+        if (d.barrel) barrelSpent = barrelHeld(e);
         if (cancelled) break;
         const bounds = boundsOfPoints(d.points);
         // The selection takes strokes and objects of the chosen layer only.
@@ -1225,7 +1288,8 @@
       }
       case 'move':
       case 'scale':
-        if (!cancelled && dragAffine) onchange(transformSelection(doc, dragAffine));
+        // Brought back to where it was, the selection is not changed.
+        if (!cancelled && d.transform && !isNoTransform(d.transform, view.scale)) onchange(transformSelection(doc, toAffine(d.transform)));
         dragAffine = null;
         break;
       case 'wrap':

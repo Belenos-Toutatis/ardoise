@@ -2,7 +2,7 @@
 //! the JSON shapes of `app/ui/src/lib/live.ts`, and the latency of the Rust side.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -718,13 +718,183 @@ fn a_stopped_session_no_longer_changes_its_notes() {
     assert_eq!(hub.snapshot().page_count, 2);
 }
 
+/// The page of a new session is that of the tablet it waits for, held as that tablet is: the one
+/// connected, else the blackboard when it is the only one known, else the Slate (the choice of the
+/// live window, `onBoard` in `LiveView.svelte`).
+#[test]
+fn a_session_starts_with_the_page_of_the_tablet_it_waits_for() {
+    use ardoise_core::note::A4_LANDSCAPE;
+    use ardoise_core::settings::BoardPosition;
+    use ardoise_device::pages::{BLACKBOARD_PAGE, board_page, oriented_size};
+    use ardoise_device::service::{
+        DeviceDetails, KnownTablet, RegisteredTablet, TabletOptions, TabletStatus,
+    };
+
+    let known = |kind: TabletKind, size: PageSize| KnownTablet {
+        kind,
+        name: String::new(),
+        address: String::new(),
+        added: String::new(),
+        width: size.width,
+        height: size.height,
+        model: String::new(),
+    };
+    let device = |kind: TabletKind, size: PageSize| DeviceDetails {
+        kind,
+        name: String::new(),
+        firmware: String::new(),
+        battery_percent: 80,
+        charging: false,
+        width: size.width,
+        height: size.height,
+        stored_pages: 0,
+        model: String::new(),
+        read_at: 0,
+        memory: None,
+    };
+    let slate = known(TabletKind::Slate, A5);
+    let board = known(TabletKind::Blackboard, BLACKBOARD_PAGE);
+    let way = Orientation::PortraitRight;
+    for position in BoardPosition::ALL {
+        let status = |known: &[&KnownTablet], last: Option<DeviceDetails>, active| TabletStatus {
+            known: known.iter().map(|&tablet| tablet.clone()).collect(),
+            device: last,
+            active,
+            ..TabletStatus::initial(
+                false,
+                TabletOptions {
+                    board_position: position,
+                    ..TabletOptions::default()
+                },
+            )
+        };
+        let page = |status: &TabletStatus| {
+            let (size, orientation) = super::first_page(status, way);
+            (oriented_size(size, orientation), orientation)
+        };
+        let on_board = (
+            board_page(position),
+            Orientation::from_quarter_turns(position.quarter_turns()),
+        );
+        let on_slate = (oriented_size(A5, way), way);
+        let board_details = || Some(device(TabletKind::Blackboard, BLACKBOARD_PAGE));
+        let slate_details = || Some(device(TabletKind::Slate, A5));
+
+        // The blackboard alone: switched off so far, seen earlier, connected.
+        assert_eq!(page(&status(&[&board], None, None)), on_board);
+        assert_eq!(page(&status(&[&board], board_details(), None)), on_board);
+        let connected = status(&[&board], board_details(), Some(TabletKind::Blackboard));
+        assert_eq!(page(&connected), on_board);
+        // The Slate alone.
+        assert_eq!(page(&status(&[&slate], None, None)), on_slate);
+        assert_eq!(page(&status(&[&slate], slate_details(), None)), on_slate);
+        // Both: the one connected, else the Slate, whichever was there last.
+        let both = [&slate, &board];
+        let connected = status(&both, board_details(), Some(TabletKind::Blackboard));
+        assert_eq!(page(&connected), on_board);
+        let connected = status(&both, slate_details(), Some(TabletKind::Slate));
+        assert_eq!(page(&connected), on_slate);
+        assert_eq!(page(&status(&both, None, None)), on_slate);
+        assert_eq!(page(&status(&both, board_details(), None)), on_slate);
+        // The blackboard being connected, its details not read yet; the Slate's are the last.
+        let connecting = status(&both, slate_details(), Some(TabletKind::Blackboard));
+        assert_eq!(page(&connecting), on_board);
+        // A Slate registered this very moment, not among the tablets known yet.
+        let registered = TabletStatus {
+            registered: Some(RegisteredTablet {
+                name: String::new(),
+                address: String::new(),
+                width: A5.width,
+                height: A5.height,
+                registered: String::new(),
+            }),
+            ..status(&[&board], None, None)
+        };
+        assert_eq!(page(&registered), on_slate);
+        // None known: the page of an A4 Slate.
+        assert_eq!(
+            page(&status(&[], None, None)),
+            (oriented_size(A4_LANDSCAPE, way), way)
+        );
+    }
+}
+
+/// The chalk of a page that was already there when the blackboard was turned on, on another page:
+/// its note is on slate, or the chalk would be white on white everywhere but in live mode.
+#[test]
+fn chalk_on_a_page_from_before_the_blackboard_is_saved_on_slate() {
+    let (_dir, library) = library();
+    let hub = LiveHub::new(config());
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    hub.command(LiveCommandKind::NewPage).unwrap();
+    let view = LiveViewState {
+        board: true,
+        ..hub.snapshot().view
+    };
+    hub.set_view(view).unwrap();
+    hub.command(LiveCommandKind::PreviousPage).unwrap();
+    stroke(&mut sink, 3000, 5);
+    let saved = hub.stop().unwrap();
+    assert_eq!(saved.len(), 1);
+    let note = library.read(Path::new(&saved[0])).unwrap().file.note;
+    assert_eq!(note.strokes[0].tool, LiveStyle::chalk().tool);
+    assert_eq!(note.background.paper, Paper::Slate);
+}
+
+/// The library folder renamed, moved or on a drive that went away while live mode runs: no save
+/// makes an empty folder in its place. The page is not saved, and says so; it goes on in its own
+/// note once the folder is back, or to the backup folder when the app closes before.
+#[test]
+fn a_library_folder_that_went_away_is_not_made_again_by_a_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Notes");
+    let away = dir.path().join("Notes 2026");
+    std::fs::create_dir(&root).unwrap();
+    ardoise_core::library::init(&root).unwrap();
+    let library = Library::open(&root).unwrap();
+    let hub = LiveHub::new(config());
+    let window = Arc::new(Window::default());
+    hub.subscribe("main", window.clone());
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    stroke(&mut sink, 3000, 5);
+    wait_until("the note", || notes_in(&library).len() == 1);
+    let note = notes_in(&library)[0].clone();
+    let rename = |from: &Path, to: &Path| {
+        let _held = hub.hold_saves();
+        std::fs::rename(from, to).unwrap();
+    };
+
+    rename(&root, &away);
+    stroke(&mut sink, 4000, 5);
+    wait_until("the failure", || !save_failures(&window).is_empty());
+    std::thread::sleep(config().save_interval * 4);
+    assert!(!root.exists(), "no folder in its place");
+    assert_eq!(save_failures(&window), [0]);
+
+    rename(&away, &root);
+    wait_until("the page in its own note", || {
+        stroke_count(&library, &note) == Some(2)
+    });
+    assert_eq!(notes_in(&library), [note]);
+
+    // A page without a note yet, and the app closed while the folder is away.
+    rename(&root, &away);
+    hub.command(LiveCommandKind::NewPage).unwrap();
+    stroke(&mut sink, 5000, 5);
+    let backup = dir.path().join("live-backup");
+    let unsaved = super::close_session(&hub, &backup, &|| {});
+    assert!(!root.exists(), "no folder in its place");
+    assert_eq!(unsaved.len(), 1);
+    let copy = unsaved[0].1.as_ref().unwrap();
+    let copy = ardoise_core::format::read_note(copy).unwrap().note;
+    assert_eq!(copy.strokes.len(), 1);
+}
+
 /// Makes the folder of the library at `root` unusable (a file takes its place), or usable again.
 ///
-/// The saver of `hub` is held meanwhile. Each way takes two steps, and the folder is absent
-/// between them: a pass of the saver at that moment takes the page's note for deleted and writes
-/// the page as a new note, in a folder it creates again. The page then never goes to its own note
-/// (`a_page_that_cannot_be_written_has_a_complete_backup_copy` failed that way about once in a
-/// hundred runs, more often on a busy PC), or the folder cannot be put back.
+/// The saver of `hub` is held meanwhile: Windows does not rename a folder in which a file is open,
+/// and a pass between the two steps of either way would fail for another reason than the one a
+/// test sets up.
 pub(super) fn break_folder(hub: &LiveHub, root: &Path, broken: bool) {
     let _held = hub.hold_saves();
     let away = root.with_extension("away");
@@ -737,7 +907,7 @@ pub(super) fn break_folder(hub: &LiveHub, root: &Path, broken: bool) {
     }
 }
 
-fn save_failures(window: &Window) -> Vec<usize> {
+pub(super) fn save_failures(window: &Window) -> Vec<usize> {
     window
         .events()
         .iter()
@@ -798,7 +968,7 @@ fn a_page_that_cannot_be_written_is_shown_and_backed_up_when_the_app_closes() {
 
     // The app closes: the page goes to the backup folder, complete, and the path is logged.
     let backup = dir.path().join("live-backup");
-    let unsaved = super::close_session(&hub, &backup);
+    let unsaved = super::close_session(&hub, &backup, &|| {});
     assert_eq!(unsaved.len(), 1);
     let (page, copy) = &unsaved[0];
     let path = copy.as_ref().unwrap();
@@ -819,7 +989,7 @@ fn a_page_that_cannot_be_written_is_shown_and_backed_up_when_the_app_closes() {
     // Nothing left to save: nothing backed up.
     break_folder(&hub, &root, false);
     assert_eq!(hub.stop().unwrap().len(), 1);
-    assert!(super::close_session(&hub, &backup).is_empty());
+    assert!(super::close_session(&hub, &backup, &|| {}).is_empty());
     assert!(super::backup_dir().ends_with(Path::new("Ardoise").join("live-backup")));
 }
 
@@ -873,7 +1043,7 @@ fn the_activity_follows_every_start_and_end_of_live_mode() {
     // The app closes while live mode runs.
     start(&hub, options(&library, fixed(LiveButton::NewPage)));
     let backup = tempfile::tempdir().unwrap();
-    super::close_session(&hub, backup.path());
+    super::close_session(&hub, backup.path(), &|| {});
     assert!(!activity.live());
 
     // The presentation window has its own part; the session's view of it does not count.
@@ -1872,8 +2042,9 @@ fn live_narration_goes_to_its_pages_through_the_hub() {
         anchor_ms: None,
     };
     let wall_start = (first - 1000) as f64;
-    let pages = give_to_hub(&hub, session, &log, wall_start, clip).unwrap();
-    assert_eq!(pages, 2);
+    let given = give_to_hub(&hub, session, &log, wall_start, clip);
+    assert!(given.problem.is_none());
+    assert_eq!(given.pages, 2);
     let saved = hub.stop().unwrap();
     assert_eq!(saved.len(), 2);
     let narrations: Vec<Narration> = saved
@@ -1898,11 +2069,11 @@ fn live_narration_goes_to_its_pages_through_the_hub() {
     assert_eq!(merged.start_ms, -1000);
     let ms = merged.duration().as_millis();
     assert!((6990..=7010).contains(&ms), "{ms}");
-    // Another session, or a page without any stroke: nothing attached.
-    assert!(
-        !hub.attach_narration(session + 1, 0, note_narration(1.0, 0))
-            .unwrap()
-    );
+    // Another session took its place, or a page without any stroke: nothing attached.
+    assert!(matches!(
+        hub.attach_narration(session + 1, 0, note_narration(1.0, 0)),
+        Err(LiveError::NarrationSessionGone)
+    ));
     assert!(
         !hub.attach_narration(session, 2, note_narration(1.0, 0))
             .unwrap()
@@ -1948,7 +2119,8 @@ fn a_narration_given_to_a_page_without_ink_is_written_with_it() {
         &[change(Duration::ZERO, 0)],
         origin.unwrap() as f64,
         &[origin],
-    );
+    )
+    .pieces;
     assert_eq!(pieces.len(), 1, "the page has its part of the recording");
     let (page, narration) = pieces.into_iter().next().unwrap();
     assert!(hub.attach_narration(session, page, narration).unwrap());
@@ -2061,8 +2233,42 @@ impl Source for FakeMicrophone {
         CaptureStatus::Receiving
     }
 
+    fn recorded(&self, from: usize, max: usize) -> Vec<i16> {
+        let samples = self.0.samples.iter().skip(from).take(max);
+        samples.copied().collect()
+    }
+
     fn stop(self: Box<Self>) -> Result<AudioClip, MediaError> {
         Ok(self.0)
+    }
+}
+
+/// The same, whose clock stays at one second until it stops.
+struct FirstSecond(FakeMicrophone);
+
+impl Source for FirstSecond {
+    fn device_name(&self) -> &str {
+        self.0.device_name()
+    }
+
+    fn level(&self) -> Level {
+        self.0.level()
+    }
+
+    fn elapsed(&self) -> Duration {
+        Duration::from_secs(1)
+    }
+
+    fn status(&self) -> CaptureStatus {
+        self.0.status()
+    }
+
+    fn recorded(&self, from: usize, max: usize) -> Vec<i16> {
+        self.0.recorded(from, max)
+    }
+
+    fn stop(self: Box<Self>) -> Result<AudioClip, MediaError> {
+        Box::new(self.0).stop()
     }
 }
 
@@ -2103,8 +2309,8 @@ fn the_end_of_the_windows_session_writes_the_last_ink_and_the_recording_under_wa
     let backup = dir.path().join("backup");
     let copies = dir.path().join("copies");
     let runtime = recording(&hub, 1, &copies);
-    let told = std::sync::atomic::AtomicUsize::new(0);
-    super::close_at_session_end(&hub, Some(&runtime), &backup, || {
+    let told = AtomicUsize::new(0);
+    super::close_at_session_end(&hub, Some(&runtime), &backup, &|| {}, || {
         told.fetch_add(1, Ordering::SeqCst);
     });
 
@@ -2132,7 +2338,7 @@ fn the_end_of_the_windows_session_writes_the_last_ink_and_the_recording_under_wa
     assert_eq!(wavs(&copies), 0);
     assert_eq!(hub.back_up_unsaved(&backup).len(), 0);
     // Again, for nothing: no harm (Windows may tell two windows).
-    super::close_at_session_end(&hub, Some(&runtime), &backup, || {});
+    super::close_at_session_end(&hub, Some(&runtime), &backup, &|| {}, || {});
     assert_eq!(library.read(&path).unwrap().file.note.strokes.len(), 3);
 
     // Without a recording, or without the narration's state: the ink all the same.
@@ -2141,13 +2347,13 @@ fn the_end_of_the_windows_session_writes_the_last_ink_and_the_recording_under_wa
     stroke(&mut sink, 3000, 5);
     wait_until("the note", || notes_in(&library).len() == 2);
     stroke(&mut sink, 4000, 5);
-    super::close_at_session_end(&hub, None, &backup, || {});
+    super::close_at_session_end(&hub, None, &backup, &|| {}, || {});
     let saved = hub.overview().unwrap().notes[0].2.clone();
     assert_eq!(stroke_count(&library, &saved), Some(2));
 }
 
 #[test]
-fn at_the_end_of_the_session_a_recording_that_did_not_reach_its_page_stays_as_a_copy() {
+fn at_the_end_of_the_session_a_sound_that_cannot_join_its_page_has_a_note_of_its_own() {
     let (dir, library) = library();
     let hub = patient_hub();
     let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
@@ -2156,21 +2362,81 @@ fn at_the_end_of_the_session_a_recording_that_did_not_reach_its_page_stays_as_a_
     assert!(hub.set_page_audio(0, b"OggS damaged".to_vec()));
     let (backup, copies) = (dir.path().join("backup"), dir.path().join("copies"));
     let runtime = recording(&hub, 1, &copies);
-    super::close_at_session_end(&hub, Some(&runtime), &backup, || {});
+    super::close_at_session_end(&hub, Some(&runtime), &backup, &|| {}, || {});
 
-    let copy = std::fs::read_dir(&copies)
-        .unwrap()
-        .flatten()
-        .map(|entry| entry.path())
-        .find(|path| path.extension().is_some_and(|x| x == "wav"))
-        .expect("a copy of the sound");
-    let bytes = std::fs::read(&copy).unwrap();
-    assert_eq!(&bytes[..4], b"RIFF");
-    assert!(bytes.len() >= 44 + 48_000 * 2);
-    // The log next to the page copies names it, a windowed app having no console.
+    // The sound is in the library: its file is not needed.
+    let sounds = notes_in(&library)
+        .iter()
+        .filter_map(|path| audio_of(&library, path))
+        .filter(|audio| decode_narration(audio).is_ok())
+        .count();
+    assert_eq!(sounds, 1);
+    assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 0);
+    // The log next to the page copies says it, a windowed app having no console.
     let log = std::fs::read_to_string(backup.join("live-backup.log")).unwrap();
-    assert!(log.contains(&copy.display().to_string()), "{log}");
     assert!(log.contains("narrationUnreadable"), "{log}");
+    assert!(!log.contains("the recording stays in"), "{log}");
+}
+
+/// A network or USB drive that stalls: the last ink is on this PC's own disk while it is waited for.
+#[test]
+fn a_library_that_stalls_never_holds_the_last_ink() {
+    let (dir, library) = library();
+    let backup = dir.path().join("backup");
+    let hub = patient_hub();
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    stroke(&mut sink, 3000, 5);
+    wait_until("the note", || notes_in(&library).len() == 1);
+    let path = notes_in(&library).remove(0);
+    stroke(&mut sink, 4000, 5);
+    let (tell, safe) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let stalled = hub.hold_saves();
+        let closing = scope.spawn(|| {
+            let ink_safe = || tell.send(()).unwrap();
+            super::close_at_session_end(&hub, None, &backup, &ink_safe, || {});
+        });
+        safe.recv_timeout(Duration::from_secs(60)).unwrap();
+        let copies = files_in(&backup, "ardoise");
+        assert_eq!(copies.len(), 1);
+        let copy = ardoise_core::format::read_note(&copies[0]).unwrap();
+        assert_eq!(copy.note.strokes.len(), 2);
+        assert_eq!(stroke_count(&library, &path), Some(1), "the drive stalls");
+        drop(stalled);
+        closing.join().unwrap();
+    });
+    // The drive took the page in the end: its copy is one too many.
+    assert_eq!(stroke_count(&library, &path), Some(2));
+    assert_eq!(files_in(&backup, "ardoise"), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn closing_waits_for_the_ink_past_its_budget_and_not_for_the_sound() {
+    let (moment, long) = (Duration::from_millis(20), Duration::from_secs(60));
+    let begun = Instant::now();
+    let (sound, waiting) = std::sync::mpsc::channel::<()>();
+    let safe = Arc::new(AtomicBool::new(false));
+    let ended = {
+        let safe = safe.clone();
+        super::close_within(moment, long, move |ink_safe| {
+            std::thread::sleep(10 * moment);
+            safe.store(true, Ordering::SeqCst);
+            ink_safe();
+            let _ = waiting.recv();
+        })
+    };
+    assert!(!ended);
+    assert!(safe.load(Ordering::SeqCst));
+    drop(sound);
+    // Not for ever, and not at all once the work is over or has failed.
+    let (ink, waiting) = std::sync::mpsc::channel::<()>();
+    assert!(!super::close_within(moment, moment, move |_| {
+        let _ = waiting.recv();
+    }));
+    drop(ink);
+    assert!(super::close_within(long, long, |ink_safe| ink_safe()));
+    assert!(!super::close_within(long, long, |_| panic!("in a test")));
+    assert!(begun.elapsed() < long);
 }
 
 /// The files of `dir` with the extension `extension`.
@@ -2200,7 +2466,7 @@ fn at_the_end_of_the_session_a_page_the_library_refuses_keeps_its_sound_in_one_p
     break_folder(&hub, &root, true);
     let (backup, copies) = (dir.path().join("backup"), dir.path().join("copies"));
     let runtime = recording(&hub, 1, &copies);
-    super::close_at_session_end(&hub, Some(&runtime), &backup, || {});
+    super::close_at_session_end(&hub, Some(&runtime), &backup, &|| {}, || {});
     let kept = files_in(&backup, "ardoise");
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert!(
@@ -2221,9 +2487,399 @@ fn at_the_end_of_the_session_a_page_the_library_refuses_keeps_its_sound_in_one_p
     std::fs::write(&blocked, b"not a folder").unwrap();
     let copies = dir.path().join("copies-2");
     let runtime = recording(&hub, 1, &copies);
-    super::close_at_session_end(&hub, Some(&runtime), &blocked, || {});
+    super::close_at_session_end(&hub, Some(&runtime), &blocked, &|| {}, || {});
     assert_eq!(files_in(&copies, "wav").len(), 1, "the sound is kept");
     break_folder(&hub, &root, false);
+}
+
+// --- A recording until it is in its notes -------------------------------------------------------
+
+/// A microphone whose stop waits for a word: its recording stays on its way to its pages meanwhile,
+/// as one that takes minutes to encode.
+struct SlowMicrophone {
+    clip: AudioClip,
+    go_on: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl Source for SlowMicrophone {
+    fn device_name(&self) -> &str {
+        "Slow microphone"
+    }
+
+    fn level(&self) -> Level {
+        Level::default()
+    }
+
+    fn elapsed(&self) -> Duration {
+        self.clip.duration()
+    }
+
+    fn status(&self) -> CaptureStatus {
+        CaptureStatus::Receiving
+    }
+
+    fn recorded(&self, _: usize, _: usize) -> Vec<i16> {
+        Vec::new()
+    }
+
+    fn stop(self: Box<Self>) -> Result<AudioClip, MediaError> {
+        let _ = self.go_on.lock().unwrap().recv();
+        Ok(self.clip)
+    }
+}
+
+/// A runtime recording `seconds` for the session of `hub`, whose stop ends once told (or once the
+/// sender is dropped).
+fn slow_recording(
+    hub: &LiveHub,
+    seconds: u64,
+    backup: &Path,
+) -> (NarrationRuntime, std::sync::mpsc::Sender<()>) {
+    let (tell, go_on) = std::sync::mpsc::channel();
+    let go_on = std::sync::Mutex::new(Some(go_on));
+    let runtime = NarrationRuntime::new(
+        Box::new(move |_, _| {
+            Ok(Box::new(SlowMicrophone {
+                clip: simulated_narration(Duration::from_secs(seconds), 1),
+                go_on: std::sync::Mutex::new(go_on.lock().unwrap().take().unwrap()),
+            }) as Box<dyn Source>)
+        }),
+        backup.to_path_buf(),
+    );
+    start_live_recording(&runtime, hub);
+    (runtime, tell)
+}
+
+fn start_live_recording(runtime: &NarrationRuntime, hub: &LiveHub) {
+    start_in(
+        runtime,
+        None,
+        NarrationTarget::Live,
+        || Err(CommandError::new("noLibrary", "unused")),
+        hub,
+        Arc::new(|| None),
+    )
+    .unwrap();
+}
+
+fn save_recording(
+    runtime: &NarrationRuntime,
+    hub: &LiveHub,
+) -> crate::commands::CommandResult<Option<crate::narration::NarrationSaved>> {
+    let request = crate::narration::StopRequest {
+        save: true,
+        ..Default::default()
+    };
+    crate::narration::stop_in(runtime, &request, hub)
+}
+
+#[test]
+fn a_recording_stays_on_the_disk_until_the_pages_that_hold_it_are_written() {
+    let (dir, library) = library();
+    let hub = patient_hub();
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    stroke(&mut sink, 3000, 5);
+    wait_until("the note", || notes_in(&library).len() == 1);
+    let copies = dir.path().join("copies");
+    let runtime = recording(&hub, 1, &copies);
+    std::thread::scope(|scope| {
+        let held = hub.hold_saves();
+        let stopping = scope.spawn(|| save_recording(&runtime, &hub));
+        // Encoded, joined to its page in memory: the file is there, whole, and nobody announces it.
+        wait_until("the sound on its page", || runtime.waits_for_pages());
+        assert!(runtime.status().saving);
+        assert!(runtime.activity().busy());
+        let wav = files_in(&copies, "wav").remove(0);
+        assert_eq!(std::fs::metadata(&wav).unwrap().len(), 44 + 2 * 48_000);
+        assert_eq!(crate::narration::kept_recordings_in(&runtime), []);
+        drop(held);
+        assert_eq!(stopping.join().unwrap().unwrap().unwrap().pages, 1);
+    });
+    assert!(!runtime.status().saving);
+    assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 0);
+    let path = notes_in(&library).remove(0);
+    assert!(audio_of(&library, &path).is_some(), "written at once");
+}
+
+#[test]
+fn a_page_that_cannot_be_written_keeps_the_file_of_its_sound() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Notes");
+    std::fs::create_dir(&root).unwrap();
+    ardoise_core::library::init(&root).unwrap();
+    let library = Library::open(&root).unwrap();
+    let hub = patient_hub();
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    stroke(&mut sink, 3000, 5);
+    break_folder(&hub, &root, true);
+    let copies = dir.path().join("copies");
+    let runtime = recording(&hub, 1, &copies);
+    assert_eq!(save_recording(&runtime, &hub).unwrap().unwrap().pages, 1);
+    assert!(runtime.waits_for_pages());
+    assert_eq!(files_in(&copies, "wav").len(), 1);
+    // The library is back: what `live_stop` does.
+    break_folder(&hub, &root, false);
+    super::stopped(&hub, None).unwrap();
+    runtime.pages_written();
+    assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 0);
+}
+
+#[test]
+fn a_sound_kept_in_a_note_of_its_own_needs_its_file_no_more() {
+    let (dir, library) = library();
+    let hub = patient_hub();
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    stroke(&mut sink, 3000, 5);
+    wait_until("the note", || notes_in(&library).len() == 1);
+    assert!(hub.set_page_audio(0, b"OggS damaged".to_vec()));
+    let copies = dir.path().join("copies");
+    let runtime = recording(&hub, 1, &copies);
+    let error = save_recording(&runtime, &hub).unwrap_err();
+    assert_eq!(error.code(), "narrationUnreadable");
+    assert_eq!(notes_in(&library).len(), 2);
+    super::stopped(&hub, None).unwrap();
+    runtime.pages_written();
+    assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 0);
+}
+
+#[test]
+fn closing_waits_for_a_recording_stopped_a_moment_ago() {
+    let (dir, library) = library();
+    let (backup, copies) = (dir.path().join("backup"), dir.path().join("copies"));
+    // As the window closes or Windows ends the session, and as live mode stops or starts again.
+    for closing in [true, false] {
+        let hub = patient_hub();
+        let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+        stroke(&mut sink, 3000, 5);
+        wait_until("the note", || {
+            hub.overview()
+                .is_some_and(|overview| overview.notes.len() == 1)
+        });
+        let path = hub.overview().unwrap().notes[0].2.clone();
+        stroke(&mut sink, 4000, 5);
+        let (runtime, tell) = slow_recording(&hub, 1, &copies);
+        std::thread::scope(|scope| {
+            let stopping = scope.spawn(|| save_recording(&runtime, &hub));
+            wait_until("the stop", || runtime.status().saving);
+            let waiting = scope.spawn(|| {
+                if closing {
+                    super::close_at_session_end(&hub, Some(&runtime), &backup, &|| {}, || {});
+                } else {
+                    assert!(super::finish_live_narration(&runtime, &hub, &backup).is_none());
+                }
+            });
+            if closing {
+                // The ink does not wait for the sound.
+                wait_until("the last ink", || stroke_count(&library, &path) == Some(2));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!waiting.is_finished());
+            tell.send(()).unwrap();
+            waiting.join().unwrap();
+            assert_eq!(stopping.join().unwrap().unwrap().unwrap().pages, 1);
+        });
+        assert!(audio_of(&library, &path).is_some());
+        assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn a_recording_whose_session_is_gone_or_has_no_ink_stays_in_its_file() {
+    let (dir, library) = library();
+    let (backup, copies) = (dir.path().join("backup"), dir.path().join("copies"));
+    let hub = patient_hub();
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    stroke(&mut sink, 3000, 5);
+    let runtime = recording(&hub, 1, &copies);
+    hub.stop().unwrap();
+    let _sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    let error = save_recording(&runtime, &hub).unwrap_err();
+    assert_eq!(error.code(), "narrationSessionGone");
+    let left = crate::narration::kept_recordings_in(&runtime);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].duration_ms, Some(1_000));
+
+    // Nothing was written during the recording: no note can take it, and it is said.
+    start_live_recording(&runtime, &hub);
+    let error = super::finish_live_narration(&runtime, &hub, &backup).unwrap();
+    assert_eq!(error.code(), "narrationNoPage");
+    let left = crate::narration::kept_recordings_in(&runtime);
+    assert_eq!(left.len(), 2);
+    let message = serde_json::to_value(&error).unwrap()["message"].clone();
+    let kept = left.iter().find(|left| message == *left.path);
+    let kept = kept.expect("the message says where");
+    let log = std::fs::read_to_string(backup.join("live-backup.log")).unwrap();
+    assert!(log.contains(&kept.path), "{log}");
+    // Asked for from the Sound panel, which has the page count: the same, without an error.
+    start_live_recording(&runtime, &hub);
+    let saved = save_recording(&runtime, &hub).unwrap().unwrap();
+    assert_eq!(saved.pages, 0);
+    assert!(Path::new(&saved.kept.unwrap()).is_file());
+}
+
+/// A session with ink on its first page, and a recording of it: one second there, then `seconds` over
+/// a new page left blank. The disk has the room that `free_space` says.
+fn long_talk(
+    hub: &LiveHub,
+    library: &Library,
+    seconds: u64,
+    copies: &Path,
+    free_space: crate::narration::kept::FreeSpace,
+) -> NarrationRuntime {
+    let mut sink = start(hub, options(library, fixed(LiveButton::NewPage)));
+    stroke(&mut sink, 3000, 5);
+    wait_until("the note", || !notes_in(library).is_empty());
+    let runtime = NarrationRuntime::new(
+        Box::new(move |_, _| {
+            let clip = simulated_narration(Duration::from_secs(1 + seconds), 1);
+            Ok(Box::new(FirstSecond(FakeMicrophone(clip))) as Box<dyn Source>)
+        }),
+        copies.to_path_buf(),
+    )
+    .on_a_disk_with(free_space);
+    let session = hub.page_position().unwrap().session;
+    let (page, looks) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let position = {
+        let (page, looks) = (page.clone(), looks.clone());
+        Arc::new(move || {
+            looks.fetch_add(1, Ordering::SeqCst);
+            Some(crate::live::PagePosition {
+                session,
+                page: page.load(Ordering::SeqCst),
+                running: true,
+            })
+        })
+    };
+    start_in(
+        &runtime,
+        None,
+        NarrationTarget::Live,
+        || Err(CommandError::new("noLibrary", "unused")),
+        hub,
+        position,
+    )
+    .unwrap();
+    hub.command(LiveCommandKind::NextPage).unwrap();
+    page.store(1, Ordering::SeqCst);
+    let before = looks.load(Ordering::SeqCst);
+    wait_until("the new page seen", || {
+        looks.load(Ordering::SeqCst) > before + 1
+    });
+    runtime
+}
+
+/// The notes have a part of the recording, so its file stays for the rest. A page opened for a moment
+/// is not worth a file.
+#[test]
+fn a_recording_with_a_long_talk_over_a_page_without_ink_stays_in_its_file() {
+    for (seconds, stays) in [(8, true), (3, false)] {
+        let (dir, library) = library();
+        let copies = dir.path().join("copies");
+        let hub = patient_hub();
+        let runtime = long_talk(&hub, &library, seconds, &copies, |_| None);
+        let saved = save_recording(&runtime, &hub).unwrap().unwrap();
+        assert_eq!(saved.pages, 1);
+        assert_eq!(saved.left_out_ms, stays.then_some(seconds * 1000));
+        assert_eq!(saved.kept_ms, None);
+        let left = crate::narration::kept_recordings_in(&runtime);
+        if stays {
+            assert_eq!(saved.kept.as_ref(), Some(&left[0].path));
+            assert_eq!(left[0].duration_ms, Some((1 + seconds) * 1000), "all of it");
+            // Told as well when live mode stops the recording itself.
+            let error = super::narration_failure(Ok(saved)).unwrap();
+            assert_eq!(error.code(), "narrationPartlyKept");
+        } else {
+            assert_eq!(saved.kept, None);
+            assert_eq!(left, []);
+        }
+        super::stopped(&hub, None).unwrap();
+        runtime.pages_written();
+        // The page with ink has its sound either way.
+        let written = audio_of(&library, &notes_in(&library)[0]).unwrap();
+        let ms = decode_narration(&written).unwrap().duration().as_millis();
+        assert!((900..=1100).contains(&ms), "{ms}");
+        assert_eq!(files_in(&copies, "wav").len(), usize::from(stays));
+    }
+}
+
+/// Too little room while the recording runs; at its end, for its first ten seconds only.
+fn room_for_ten_seconds(copies: &Path) -> Option<u64> {
+    let started = files_in(copies, "wav")
+        .iter()
+        .any(|wav| std::fs::metadata(wav).is_ok_and(|wav| wav.len() > 44));
+    Some(if started {
+        0
+    } else {
+        crate::narration::kept::FREE_SPACE_FLOOR - 1
+    })
+}
+
+#[test]
+fn a_recording_the_disk_did_not_take_whole_is_never_said_to_be_kept_whole() {
+    let gone = |hub: &LiveHub, library: &Library| {
+        hub.stop().unwrap();
+        start(hub, options(library, fixed(LiveButton::NewPage)))
+    };
+    // Its beginning only.
+    let (dir, library) = library();
+    let copies = dir.path().join("copies");
+    let hub = patient_hub();
+    let runtime = long_talk(&hub, &library, 24, &copies, room_for_ten_seconds);
+    let saved = save_recording(&runtime, &hub).unwrap().unwrap();
+    assert_eq!((saved.pages, saved.left_out_ms), (1, Some(24_000)));
+    assert_eq!(saved.kept_ms, Some(10_000));
+    let left = crate::narration::kept_recordings_in(&runtime);
+    assert_eq!(saved.kept.as_ref(), Some(&left[0].path));
+    assert_eq!(left[0].duration_ms, Some(10_000));
+    let error = super::narration_failure(Ok(saved)).unwrap();
+    assert_eq!(error.code(), "narrationKeptInPart");
+    std::fs::remove_dir_all(&copies).unwrap();
+    hub.stop().unwrap();
+
+    let runtime = long_talk(&hub, &library, 24, &copies, room_for_ten_seconds);
+    let _sink = gone(&hub, &library);
+    let error = save_recording(&runtime, &hub).unwrap_err();
+    assert_eq!(error.code(), "narrationKeptInPart");
+    hub.stop().unwrap();
+
+    // Nothing of it.
+    let runtime = long_talk(&hub, &library, 24, &copies, |_| Some(0));
+    let saved = save_recording(&runtime, &hub).unwrap().unwrap();
+    assert_eq!((saved.kept.as_ref(), saved.kept_ms), (None, None));
+    assert_eq!(saved.left_out_ms, Some(24_000));
+    let error = super::narration_failure(Ok(saved)).unwrap();
+    assert_eq!(error.code(), "narrationNotKept");
+    hub.stop().unwrap();
+
+    let runtime = long_talk(&hub, &library, 24, &copies, |_| Some(0));
+    let _sink = gone(&hub, &library);
+    let error = save_recording(&runtime, &hub).unwrap_err();
+    assert_eq!(error.code(), "narrationNotKept");
+}
+
+#[test]
+fn a_new_session_says_what_became_of_the_sound_of_the_one_before() {
+    let (_dir, library) = library();
+    let hub = patient_hub();
+    let Start::New { snapshot, .. } = hub
+        .start(options(&library, fixed(LiveButton::NewPage)))
+        .unwrap()
+    else {
+        panic!("already running");
+    };
+    let state = serde_json::to_value(&snapshot).unwrap();
+    let started = super::LiveStarted {
+        snapshot,
+        previous_narration: Some(CommandError::new("narrationNoPage", "a.wav")),
+    };
+    let mut json = serde_json::to_value(&started).unwrap();
+    let previous = json.as_object_mut().unwrap().remove("previousNarration");
+    assert_eq!(
+        previous.unwrap(),
+        serde_json::json!({ "code": "narrationNoPage", "message": "a.wav" })
+    );
+    // The snapshot itself, as before.
+    assert_eq!(json, state);
 }
 
 // --- How often a page is written -----------------------------------------------------------------

@@ -20,8 +20,9 @@ use ardoise_proto::live::LiveRecord;
 use ardoise_proto::stroke::Point as PenPoint;
 
 use super::edits::{
-    CheckedEdit, ColourChange, EditAction, History, LiveEditError, Prepared, RedoStep, UndoStep,
-    grouped, hidden_before, insert_at, layer_hidden, remove_at, viewer_place,
+    CheckedEdit, ColourChange, EditAction, History, LiveEditError, ON_PAGE, Prepared, RedoStep,
+    StrokeTransform, UndoStep, grouped, hidden_before, insert_at, layer_hidden, remove_at,
+    viewer_place,
 };
 use super::layers::{
     CheckedLayerOp, MAX_LAYERS, existing, follow_merge, follow_move, merge_layer, move_layer,
@@ -127,6 +128,12 @@ pub struct Page {
     /// ([`LiveSession::reorient`]). On a resumed sheet, how it is to be held: the tablet follows
     /// the page ([`hold_for`]).
     orientation: Orientation,
+    /// Its ink was written with the computer's pen before any tablet streamed, upright as it shows:
+    /// it never turns with the tablet, only the page takes the tablet's shape ([`Page::fit`]). Holds
+    /// what its ink went through since it was written: fitted to another page it starts from there
+    /// again, and the page it was written on gives it back as it was. `None` from the first stroke
+    /// of the tablet on the page: all its ink turns with it, as any other page's.
+    before_tablet: Option<StrokeTransform>,
     /// No stroke started yet: the note's time origin is still free.
     fresh: bool,
     /// Time of the page's last pen sample, ms since `note.created`.
@@ -190,6 +197,7 @@ impl Page {
             save_error: None,
             audio: None,
             orientation,
+            before_tablet: None,
             fresh: true,
             last_t: None,
             paper_before_board: None,
@@ -474,6 +482,81 @@ impl Page {
         self.orientation = orientation;
     }
 
+    /// The quarter turns [`turn`](Self::turn) makes for a tablet held as `orientation`: none on a
+    /// page [`held_fixed`](Self::held_fixed), nor for ink from before the tablet (`before_tablet`).
+    fn turns_to(&self, orientation: Orientation) -> u8 {
+        if self.held_fixed() || self.before_tablet.is_some() {
+            0
+        } else {
+            orientation.turns_from(self.orientation)
+        }
+    }
+
+    /// The page becomes `size`, the tablet's, so that whatever the tablet writes lands on it, when
+    /// its ink was written on a page of another size: before any tablet streamed, with another
+    /// tablet, or over an image since removed. The ink stays upright, where it is if it has room;
+    /// else all of it, with what can come back (the history) and the page objects, is moved and
+    /// reduced by what it takes to lie on the page ([`StrokeTransform::onto`]): returned, and a new
+    /// revision, as for a turn. A page [`held_fixed`](Self::held_fixed) keeps its size (the pen's
+    /// points are fitted in it).
+    fn fit(&mut self, size: PageSize) -> StrokeTransform {
+        let mut moved = StrokeTransform::IDENTITY;
+        if self.held_fixed() || self.note.page == size {
+            return moved;
+        }
+        let written = self
+            .before_tablet
+            .unwrap_or(StrokeTransform::IDENTITY)
+            .inverse();
+        if let Some((bounds, margin)) = self.ink_bounds(written) {
+            let placed = StrokeTransform::onto(bounds, margin, size);
+            moved = written.then(placed);
+            if let Some(before) = &mut self.before_tablet {
+                *before = placed;
+            }
+        }
+        if !moved.is_identity() {
+            for stroke in &mut self.note.strokes {
+                moved.apply_to(stroke);
+            }
+            self.history.transform(moved);
+            transform_all(&mut self.note.objects, &moved.affine());
+            self.revision += 1;
+        }
+        self.resize(size);
+        self.touch();
+        moved
+    }
+
+    /// The box `[left, top, right, bottom]` of what is on the page or can come back on it, seen
+    /// through `by`, and half the width of its widest stroke. Points off the page do not count.
+    fn ink_bounds(&self, by: StrokeTransform) -> Option<([f64; 4], f64)> {
+        let on_width = -ON_PAGE..=f64::from(self.note.page.width) + ON_PAGE;
+        let on_height = -ON_PAGE..=f64::from(self.note.page.height) + ON_PAGE;
+        let mut bounds: Option<[f64; 4]> = None;
+        let mut cover = |x: f32, y: f32| {
+            let (x, y) = (f64::from(x), f64::from(y));
+            if on_width.contains(&x) && on_height.contains(&y) {
+                let (x, y) = by.point(x, y);
+                let [left, top, right, bottom] = bounds.unwrap_or([x, y, x, y]);
+                bounds = Some([left.min(x), top.min(y), right.max(x), bottom.max(y)]);
+            }
+        };
+        let mut widest = 0.0_f32;
+        for stroke in self.note.strokes.iter().chain(self.history.kept()) {
+            widest = widest.max(stroke.width);
+            for point in &stroke.points {
+                cover(point.x, point.y);
+            }
+        }
+        for object in &self.note.objects {
+            let [left, top, right, bottom] = object.page_bounds();
+            cover(left, top);
+            cover(right, bottom);
+        }
+        bounds.map(|bounds| (bounds, f64::from(widest) / 2.0 * by.scale()))
+    }
+
     /// Changed since it was written, and worth a file: a note is created only once a stroke
     /// ended on the page, or once it has an image (M17: a worksheet shown in class is kept, ink or
     /// not; paper alone is not worth a note), a page object or a narration (given only to a page
@@ -641,8 +724,9 @@ impl Page {
     }
 
     /// A stroke in progress ends on this page, whichever pen drew it: it joins the tail of the
-    /// list (no place moves, the revision stays). Returns its place.
-    fn finish(&mut self, drawing: &Drawing) -> u32 {
+    /// list (no place moves, the revision stays). `board`: the blackboard is still on. Returns its
+    /// place.
+    fn finish(&mut self, drawing: &Drawing, board: bool) -> u32 {
         let place = u32::try_from(self.note.strokes.len()).unwrap_or(u32::MAX);
         self.note.strokes.push(drawing.stroke());
         self.touch();
@@ -650,13 +734,16 @@ impl Page {
         if self.file.is_none() {
             self.urgent = true;
         }
-        // White chalk needs the slate it was written on, also on a sheet that was not on the
-        // blackboard when it was turned on (windows draw slate either way).
-        if drawing.on_board
-            && let Some(resumed) = &mut self.resumed
-        {
-            resumed.ink_on_board = true;
-            self.note.background.paper = Paper::Slate;
+        // White chalk needs the slate it was written on, also on a page that was not the one on
+        // screen when the blackboard was turned on (windows draw slate either way). Its own paper
+        // comes back when the blackboard is turned off on it: a stroke lifted after that leaves it.
+        if drawing.on_board {
+            if board {
+                self.note.background.paper = Paper::Slate;
+            }
+            if let Some(resumed) = &mut self.resumed {
+                resumed.ink_on_board = true;
+            }
         }
         place
     }
@@ -788,6 +875,8 @@ struct ComputerDrawing {
     id: u32,
     /// Wall clock (Unix ms) of the last sample: the next is never before it.
     last_wall: Option<f64>,
+    /// Begun before any tablet streamed: so is the ink of its page ([`Page::before_tablet`]).
+    before_tablet: bool,
 }
 
 /// Whether the stroke of `drawing` is on a hidden layer of its page.
@@ -853,6 +942,9 @@ pub struct LiveSession {
     kind: TabletKind,
     /// The tablet that said it streams, once one did ([`LiveSnapshot::tablet`]).
     tablet: Option<TabletKind>,
+    /// A tablet has streamed in this session: what the computer's pen wrote until then stays
+    /// upright ([`Page::before_tablet`]).
+    streamed: bool,
     style: LiveStyle,
     /// Style before the blackboard was turned on, given back when it is turned off.
     style_before_board: Option<LiveStyle>,
@@ -894,6 +986,7 @@ impl LiveSession {
             orientation: Orientation::Landscape,
             kind: TabletKind::Slate,
             tablet: None,
+            streamed: false,
             style: style.sanitized(),
             style_before_board: None,
             board_imposed: false,
@@ -1345,6 +1438,7 @@ impl LiveSession {
         out: &mut Vec<LiveEvent>,
     ) {
         let changed = self.hold(width, height, orientation, out);
+        self.streamed = true;
         if self.state == LiveSessionState::Live {
             if changed {
                 self.push_snapshot(out);
@@ -1379,7 +1473,10 @@ impl LiveSession {
     /// - blank pages never written to disk just take the new size (a page whose strokes all went
     ///   is not blank while they can come back); so does a page of the session with an image and
     ///   no ink, written or not, its image placed again with the fit it has (M17);
-    /// - the other pages keep their ink and orientation, until they are shown again
+    /// - the current page takes the tablet's size if it still has another, its ink moved or
+    ///   reduced only as far as it must ([`Page::fit`]); ink written before any tablet streamed
+    ///   does not turn, it already shows upright;
+    /// - the other pages keep their ink, size and orientation, until they are shown again
     ///   ([`follow`](Self::follow)): the pen's points are always in the current orientation;
     /// - a page [`held_fixed`](Page::held_fixed) (a resumed sheet, a worksheet written on) stays
     ///   as it is, whichever of these it is: only the way it is to be held follows
@@ -1406,11 +1503,8 @@ impl LiveSession {
         self.orientation = orientation;
         let shown = self.current_page();
         let before = shown.note.page;
-        let turns = if shown.held_fixed() {
-            0
-        } else {
-            orientation.turns_from(shown.orientation)
-        };
+        let turns = shown.turns_to(orientation);
+        let mut moved = StrokeTransform::IDENTITY;
         let kind = self.kind;
         for index in 0..self.pages.len() {
             let page = &mut self.pages[index];
@@ -1422,6 +1516,7 @@ impl LiveSession {
                 page.orientation = orientation;
             } else if index == self.current {
                 page.turn(turns, orientation, kind);
+                moved = page.fit(size);
                 self.leave(index);
             }
         }
@@ -1440,27 +1535,33 @@ impl LiveSession {
                 before.height as f32,
                 turns,
             );
-            LiveViewState {
-                x: f64::from(x),
-                y: f64::from(y),
-                ..self.view
-            }
-            .sanitized(page)
+            let (x, y) = moved.point(f64::from(x), f64::from(y));
+            LiveViewState { x, y, ..self.view }.sanitized(page)
         };
         true
     }
 
-    /// The current page is shown: it is turned to the way the tablet is held now, if it was
-    /// written another way, so that the pen's points land where they should.
+    /// The current page is shown: it is turned to the way the tablet is held now and takes its
+    /// size, if it was written another way, so that the pen's points land where they should.
     fn follow(&mut self) {
-        let orientation = self.orientation;
+        let (orientation, size) = (self.orientation, self.size);
         let index = self.current;
         let kind = self.kind;
-        let page = &mut self.pages[index];
-        if page.orientation != orientation {
-            page.turn(orientation.turns_from(page.orientation), orientation, kind);
+        if self.must_follow() {
+            let page = &mut self.pages[index];
+            page.turn(page.turns_to(orientation), orientation, kind);
+            page.fit(size);
             self.leave(index);
         }
+    }
+
+    /// The current page was written for another way to hold the tablet, or on a page of another size.
+    /// Never once the session is over: no pen is to land on its pages, which stay as they were saved.
+    fn must_follow(&self) -> bool {
+        let page = self.current_page();
+        self.is_running()
+            && (page.orientation != self.orientation
+                || (!page.held_fixed() && page.note.page != self.size))
     }
 
     /// How the pen's points land on the current page: as they come, on a page of the session; on a
@@ -1518,6 +1619,11 @@ impl LiveSession {
     ) {
         if self.drawing.is_none() {
             self.hover_end(out);
+            // The page now holds ink that turns with the tablet.
+            self.pages[self.current].before_tablet = None;
+            if let Some(computer) = &mut self.computer {
+                computer.before_tablet = false;
+            }
             self.drawing = Some(Drawing::new(
                 self.current,
                 self.style,
@@ -1602,7 +1708,7 @@ impl LiveSession {
         let Some(page) = self.pages.get_mut(drawing.page) else {
             return;
         };
-        page.finish(&drawing);
+        page.finish(&drawing, self.view.board);
         out.push(LiveEvent::StrokeEnd {
             page_index: drawing.page,
             pen: LivePen::Tablet,
@@ -1656,6 +1762,7 @@ impl LiveSession {
                     drawing: Drawing::new(self.current, style, layer, self.view.board),
                     id: stroke,
                     last_wall: None,
+                    before_tablet: !self.streamed,
                 });
                 self.computer_samples(&samples, wall_now, out);
                 Ok(true)
@@ -1723,7 +1830,10 @@ impl LiveSession {
     /// the page's history (`strokeEnd`, then `history`).
     fn end_computer(&mut self, out: &mut Vec<LiveEvent>) {
         let Some(ComputerDrawing {
-            mut drawing, id, ..
+            mut drawing,
+            id,
+            before_tablet,
+            ..
         }) = self.computer.take()
         else {
             return;
@@ -1733,7 +1843,10 @@ impl LiveSession {
         };
         let hidden = layer_hidden(&page.note.layers, drawing.layer);
         out.extend(drawing.flush(LivePen::Computer, Some(id), hidden));
-        let place = page.finish(&drawing);
+        let place = page.finish(&drawing, self.view.board);
+        if before_tablet {
+            page.before_tablet.get_or_insert(StrokeTransform::IDENTITY);
+        }
         page.history.record(
             UndoStep::Added {
                 indices: vec![place],
@@ -1979,10 +2092,10 @@ impl LiveSession {
         }
         page.image_changed();
         if removed {
-            // The page is no longer held fixed and turns: as in `hold`, both strokes end first, in
-            // the frame they were written in, so that they turn with its ink.
-            let page = self.current_page();
-            if page.orientation != self.orientation && !page.held_fixed() {
+            // The page is no longer held fixed and turns, or takes the tablet's size: as in `hold`,
+            // both strokes end first, in the frame they were written in, so that they go with its
+            // ink.
+            if self.must_follow() && !self.current_page().held_fixed() {
                 self.end_strokes(out);
                 self.hover_end(out);
             }
@@ -2492,6 +2605,7 @@ mod tests {
     use ardoise_ink::{Rgba, Tool};
 
     use super::*;
+    use crate::live::pen::{ComputerPenInput, ComputerSample};
 
     const T0: f64 = 1_792_843_200_000.0;
 
@@ -3218,5 +3332,411 @@ mod tests {
         session.records(&[pen(1, 1, 0)], T0 + 900.0, &mut out);
         assert_eq!(session.state(), LiveSessionState::Live);
         assert_eq!(snapshots(&out), 1);
+    }
+
+    // --- Ink written with the computer's pen before any tablet streams ---------------------------
+
+    /// The Xiaomi's page, its buttons at the bottom.
+    const BOARD: PageSize = ardoise_device::pages::BLACKBOARD_PAGE;
+    const A5_LANDSCAPE: PageSize = PageSize {
+        width: 21_600,
+        height: 14_800,
+    };
+    const EVERY_WAY: [Orientation; 4] = [
+        Orientation::Landscape,
+        Orientation::PortraitLeft,
+        Orientation::LandscapeFlipped,
+        Orientation::PortraitRight,
+    ];
+
+    /// A session that waits for its first tablet, its page `size` (held in landscape).
+    fn waiting(size: PageSize) -> LiveSession {
+        let mut session = LiveSession::new(
+            1,
+            size,
+            LiveStyle::default(),
+            LiveViewState::whole(size),
+            true,
+            T0 as i64 - 60_000,
+        );
+        session.set_state(LiveSessionState::Waiting, &mut Vec::new());
+        session
+    }
+
+    fn computer_begin(session: &mut LiveSession, stroke: u32, points: &[(f64, f64)]) {
+        let samples = points
+            .iter()
+            .map(|&(x, y)| ComputerSample {
+                x,
+                y,
+                p: 0.5,
+                ms: 0.0,
+            })
+            .collect();
+        let begin = ComputerPenInput::Begin {
+            stroke,
+            page_index: session.current(),
+            style: LiveStyle::default(),
+            samples,
+            now: 0.0,
+        };
+        assert_eq!(session.computer_call(begin, T0, &mut Vec::new()), Ok(true));
+    }
+
+    /// A finished stroke of the computer's pen through `points`, on the page on screen.
+    fn computer_writes(session: &mut LiveSession, stroke: u32, points: &[(f64, f64)]) {
+        computer_begin(session, stroke, points);
+        let end = ComputerPenInput::End {
+            stroke,
+            samples: Vec::new(),
+            now: 0.0,
+        };
+        assert_eq!(session.computer_call(end, T0, &mut Vec::new()), Ok(true));
+    }
+
+    fn started_as(session: &mut LiveSession, size: PageSize, orientation: Orientation) {
+        session.started(size.width, size.height, orientation, &mut Vec::new());
+    }
+
+    fn ink(strokes: &[Stroke]) -> Vec<(f32, f32)> {
+        strokes
+            .iter()
+            .flat_map(|stroke| &stroke.points)
+            .map(|point| (point.x, point.y))
+            .collect()
+    }
+
+    fn page_ink(session: &LiveSession, page: usize) -> Vec<(f32, f32)> {
+        ink(&session.pages()[page].note.strokes)
+    }
+
+    fn assert_near(got: &[(f32, f32)], expected: &[(f32, f32)], what: &str) {
+        assert_eq!(got.len(), expected.len(), "{what}");
+        for (a, b) in got.iter().zip(expected) {
+            assert!(
+                (a.0 - b.0).abs() < 0.05 && (a.1 - b.1).abs() < 0.05,
+                "{what}: {got:?} {expected:?}"
+            );
+        }
+    }
+
+    /// `after` is `before` upright on a page of `size`: moved, reduced at most (never turned, never
+    /// enlarged), all of it on the page. Returns the reduction.
+    fn assert_upright_on(
+        before: &[(f32, f32)],
+        after: &[(f32, f32)],
+        size: PageSize,
+        what: &str,
+    ) -> f32 {
+        assert_eq!(before.len(), after.len(), "{what}");
+        let far = before.len() - 1;
+        let scale = (after[far].0 - after[0].0) / (before[far].0 - before[0].0);
+        assert!(scale > 0.0 && scale < 1.0001, "{what}: {scale}");
+        let (dx, dy) = (
+            after[0].0 - before[0].0 * scale,
+            after[0].1 - before[0].1 * scale,
+        );
+        let expected: Vec<(f32, f32)> = before
+            .iter()
+            .map(|(x, y)| (x * scale + dx, y * scale + dy))
+            .collect();
+        for (a, b) in after.iter().zip(&expected) {
+            assert!(
+                (a.0 - b.0).abs() < 1.0 && (a.1 - b.1).abs() < 1.0,
+                "{what}: {after:?} is not {expected:?}"
+            );
+            assert!(
+                (0.0..=size.width as f32).contains(&a.0)
+                    && (0.0..=size.height as f32).contains(&a.1),
+                "{what}: {a:?} is off the page"
+            );
+        }
+        scale
+    }
+
+    /// The tablet's pen at the four corners of its area: every point lands on the page on screen.
+    fn assert_the_whole_tablet_lands_on_the_page(session: &mut LiveSession, what: &str) {
+        let size = session.size();
+        let (w, h) = (size.width as u16, size.height as u16);
+        let written = session.current_page().note.strokes.len();
+        session.records(
+            &[
+                pen(0, 0, 400),
+                pen(w, 0, 400),
+                pen(w, h, 400),
+                pen(0, h, 400),
+                pen(0, h, 0),
+            ],
+            T0 + 60_000.0,
+            &mut Vec::new(),
+        );
+        let page = &session.current_page().note;
+        for (x, y) in ink(&page.strokes[written..]) {
+            assert!(
+                (-0.5..=page.page.width as f32 + 0.5).contains(&x)
+                    && (-0.5..=page.page.height as f32 + 0.5).contains(&y),
+                "{what}: ({x}, {y}) is off {:?}",
+                page.page
+            );
+        }
+    }
+
+    /// Whatever the page was (the Slate's A4 or A5, the Xiaomi's), whatever tablet comes and however
+    /// it is held: the page takes the tablet's shape, its ink stays upright and on it.
+    #[test]
+    fn ink_from_before_the_tablet_stays_upright_on_the_page_of_the_tablet() {
+        for before in [A4_LANDSCAPE, A5_LANDSCAPE, BOARD] {
+            for tablet in [A4_LANDSCAPE, A5_LANDSCAPE, BOARD] {
+                for orientation in EVERY_WAY {
+                    let what = format!("{before:?} then {tablet:?} held {orientation:?}");
+                    let (w, h) = (f64::from(before.width), f64::from(before.height));
+                    let mut session = waiting(before);
+                    // Near every edge.
+                    computer_writes(
+                        &mut session,
+                        1,
+                        &[(300.0, 400.0), (w - 200.0, 400.0), (w - 300.0, h - 200.0)],
+                    );
+                    let written = page_ink(&session, 0);
+                    let mut out = Vec::new();
+                    session.started(tablet.width, tablet.height, orientation, &mut out);
+                    assert_eq!(snapshots(&out), 1, "{what}");
+                    let size = oriented_size(tablet, orientation);
+                    let page = &session.pages()[0];
+                    assert_eq!(page.note.page, size, "{what}");
+                    assert!(page.needs_write() && page.urgent, "{what}");
+                    let scale = assert_upright_on(&written, &page_ink(&session, 0), size, &what);
+                    // The width of the ink goes with its size.
+                    let width = session.pages()[0].note.strokes[0].width;
+                    assert!(
+                        (width - LiveStyle::default().width * scale).abs() < 0.1,
+                        "{what}"
+                    );
+                    if size.width >= before.width && size.height >= before.height {
+                        assert_eq!(page_ink(&session, 0), written, "{what}: it had room");
+                    }
+                    let view = session.view();
+                    assert_eq!(
+                        (view.zoom, view.x, view.y),
+                        (
+                            1.0,
+                            f64::from(size.width) / 2.0,
+                            f64::from(size.height) / 2.0
+                        ),
+                        "{what}: the whole page shows"
+                    );
+                    assert_the_whole_tablet_lands_on_the_page(&mut session, &what);
+                }
+            }
+        }
+    }
+
+    /// Ink that has room on the tablet's page stays where it was written; ink beyond the page's edge
+    /// comes back on it by the shortest way; only ink wider or higher than the page is reduced.
+    #[test]
+    fn ink_from_before_the_tablet_is_moved_only_when_it_must_be() {
+        let mut session = waiting(A4_LANDSCAPE);
+        computer_writes(&mut session, 1, &[(1000.0, 2000.0), (9000.0, 15_000.0)]);
+        let revision = session.pages()[0].revision();
+        started_as(&mut session, BOARD, Orientation::Landscape);
+        assert_eq!(
+            page_ink(&session, 0),
+            [(1000.0, 2000.0), (9000.0, 15_000.0)]
+        );
+        assert_eq!(session.pages()[0].revision(), revision, "nothing moved");
+
+        // On the right of the A4 page: brought in, its height on the page kept.
+        let mut session = waiting(A4_LANDSCAPE);
+        computer_writes(&mut session, 1, &[(20_000.0, 2000.0), (29_000.0, 15_000.0)]);
+        let revision = session.pages()[0].revision();
+        started_as(&mut session, BOARD, Orientation::Landscape);
+        let moved = page_ink(&session, 0);
+        let half = LiveStyle::default().width / 2.0;
+        assert_near(
+            &moved,
+            &[
+                (20_500.0 - half - 9000.0, 2000.0),
+                (20_500.0 - half, 15_000.0),
+            ],
+            "moved left",
+        );
+        assert_eq!(
+            session.pages()[0].note.strokes[0].width,
+            LiveStyle::default().width
+        );
+        assert_ne!(
+            session.pages()[0].revision(),
+            revision,
+            "a move worked out before is stale"
+        );
+    }
+
+    /// What an undo or a redo gives back comes back where it would be if it had stayed.
+    #[test]
+    fn undo_gives_back_ink_from_before_the_tablet_where_it_would_be() {
+        let strokes: [&[(f64, f64)]; 3] = [
+            &[(500.0, 700.0), (29_000.0, 700.0)],
+            &[(2000.0, 3000.0), (4000.0, 21_000.0)],
+            &[(28_000.0, 9000.0), (29_500.0, 9500.0)],
+        ];
+        let write = |session: &mut LiveSession| {
+            for (id, points) in (1..).zip(strokes) {
+                computer_writes(session, id, points);
+            }
+        };
+        let mut out = Vec::new();
+        let mut twin = waiting(A4_LANDSCAPE);
+        write(&mut twin);
+        started_as(&mut twin, BOARD, Orientation::Landscape);
+
+        // The last two strokes undone, the page left with one.
+        let mut session = waiting(A4_LANDSCAPE);
+        write(&mut session);
+        assert!(session.undo(&mut out) && session.undo(&mut out));
+        started_as(&mut session, BOARD, Orientation::Landscape);
+        assert!(session.redo(&mut out) && session.redo(&mut out));
+        assert_eq!(
+            session.pages()[0].note.strokes,
+            twin.pages()[0].note.strokes
+        );
+        assert!(session.undo(&mut out) && session.undo(&mut out) && session.undo(&mut out));
+        assert!(session.pages()[0].note.strokes.is_empty());
+
+        // The page cleared: nothing on it, everything can come back.
+        let mut session = waiting(A4_LANDSCAPE);
+        write(&mut session);
+        session.command_for_test(LiveCommandKind::ClearPage, &mut out);
+        started_as(&mut session, BOARD, Orientation::Landscape);
+        assert_eq!(session.pages()[0].note.page, BOARD);
+        assert!(session.restore_cleared(&mut out));
+        assert_eq!(
+            session.pages()[0].note.strokes,
+            twin.pages()[0].note.strokes
+        );
+    }
+
+    /// Several pages written before the tablet: the one on screen takes the tablet's page at once,
+    /// the others when they are shown again; new pages are the tablet's.
+    #[test]
+    fn every_page_from_before_the_tablet_takes_its_page_once_shown() {
+        for orientation in EVERY_WAY {
+            let what = format!("{orientation:?}");
+            let mut session = waiting(A4_LANDSCAPE);
+            let mut out = Vec::new();
+            let points = [(400.0, 500.0), (29_000.0, 21_000.0)];
+            computer_writes(&mut session, 1, &points);
+            session.command_for_test(LiveCommandKind::NewPage, &mut out);
+            computer_writes(&mut session, 2, &points);
+            let written = page_ink(&session, 0);
+            started_as(&mut session, BOARD, orientation);
+            let size = session.size();
+            assert_eq!(session.pages()[1].note.page, size, "{what}");
+            assert_eq!(
+                session.pages()[0].note.page,
+                A4_LANDSCAPE,
+                "{what}: not shown"
+            );
+            assert_eq!(page_ink(&session, 0), written, "{what}");
+
+            session.command_for_test(LiveCommandKind::PreviousPage, &mut out);
+            assert_eq!(session.pages()[0].note.page, size, "{what}");
+            assert!(session.pages()[0].urgent, "{what}");
+            assert_upright_on(&written, &page_ink(&session, 0), size, &what);
+            assert_eq!(page_ink(&session, 0), page_ink(&session, 1), "{what}");
+            assert_the_whole_tablet_lands_on_the_page(&mut session, &what);
+            session.command_for_test(LiveCommandKind::NewPage, &mut out);
+            assert_eq!(session.current_page().note.page, size, "{what}");
+            assert_the_whole_tablet_lands_on_the_page(&mut session, &what);
+        }
+    }
+
+    /// A stroke of the computer's pen under way when the tablet comes is kept, upright; when the
+    /// tablet's page is the one on screen it simply goes on, and counts as written before it.
+    #[test]
+    fn a_stroke_under_way_when_the_tablet_comes_is_kept_upright() {
+        let mut session = waiting(A4_LANDSCAPE);
+        let points = [(25_000.0, 500.0), (29_000.0, 20_000.0)];
+        computer_begin(&mut session, 1, &points);
+        started_as(&mut session, BOARD, Orientation::PortraitLeft);
+        let size = session.size();
+        assert_eq!(session.pages()[0].note.page, size);
+        let written: Vec<(f32, f32)> = points.map(|(x, y)| (x as f32, y as f32)).to_vec();
+        assert_upright_on(&written, &page_ink(&session, 0), size, "ended by the start");
+
+        let mut session = waiting(A4_LANDSCAPE);
+        computer_begin(&mut session, 1, &points);
+        started_as(&mut session, A4_LANDSCAPE, Orientation::Landscape);
+        assert!(session.pages()[0].note.strokes.is_empty(), "it goes on");
+        started_as(&mut session, A4_LANDSCAPE, Orientation::PortraitLeft);
+        let size = session.size();
+        assert_upright_on(&written, &page_ink(&session, 0), size, "went on");
+    }
+
+    /// The position switched while the tablet is awaited, or before it wrote anything: the page
+    /// takes the new shape and its ink stays upright; the position it was written in gives it back
+    /// as it was written. Once the tablet wrote on the page, a switch turns the page with all its
+    /// ink, as always.
+    #[test]
+    fn a_switch_leaves_ink_from_before_the_tablet_upright_until_the_tablet_writes() {
+        let mut session = waiting(A4_LANDSCAPE);
+        let mut out = Vec::new();
+        computer_writes(&mut session, 1, &[(500.0, 700.0), (29_000.0, 21_000.0)]);
+        let written = page_ink(&session, 0);
+        let zoomed = LiveViewState {
+            zoom: 2.0,
+            x: 29_000.0,
+            y: 21_000.0,
+            ..session.view()
+        };
+        session.set_view(zoomed, &mut out);
+        for orientation in EVERY_WAY.into_iter().skip(1) {
+            session.reorient(29_700, 21_600, orientation, &mut out);
+            assert_eq!(session.pages()[0].note.page, session.size());
+            let now = page_ink(&session, 0);
+            assert_upright_on(&written, &now, session.size(), "while waiting");
+            // The view stays on the ink it was on.
+            let view = session.view();
+            assert_near(&[(view.x as f32, view.y as f32)], &now[1..], "the view");
+        }
+        started_as(&mut session, A4_LANDSCAPE, Orientation::PortraitRight);
+        session.reorient(29_700, 21_600, Orientation::Landscape, &mut out);
+        assert_eq!(session.pages()[0].note.page, A4_LANDSCAPE);
+        assert_near(&page_ink(&session, 0), &written, "as written");
+        let width = session.pages()[0].note.strokes[0].width;
+        assert!((width - LiveStyle::default().width).abs() < 0.01);
+
+        session.records(&[pen(1000, 2000, 400), pen(1100, 2000, 0)], T0, &mut out);
+        let before = page_ink(&session, 0);
+        session.reorient(29_700, 21_600, Orientation::PortraitLeft, &mut out);
+        let turned: Vec<(f32, f32)> = before.iter().map(|(x, y)| (21_600.0 - y, *x)).collect();
+        assert_eq!(page_ink(&session, 0), turned);
+    }
+
+    /// Live mode over, its pages can still be looked at: they stay as they were saved, on the page
+    /// and the way round they were written (no pen is to land on them any more).
+    #[test]
+    fn pages_looked_at_after_the_stop_stay_as_they_were_saved() {
+        let mut session = waiting(A4_LANDSCAPE);
+        let mut out = Vec::new();
+        computer_writes(&mut session, 1, &[(500.0, 700.0), (29_000.0, 21_000.0)]);
+        session.command_for_test(LiveCommandKind::NewPage, &mut out);
+        started_as(&mut session, BOARD, Orientation::PortraitLeft);
+        session.records(&[pen(1000, 2000, 400), pen(1100, 2000, 0)], T0, &mut out);
+        session.command_for_test(LiveCommandKind::NewPage, &mut out);
+        session.reorient(BOARD.width, BOARD.height, Orientation::Landscape, &mut out);
+        session.set_state(LiveSessionState::Idle, &mut out);
+        let saved: Vec<(Note, u64)> = session
+            .pages()
+            .iter()
+            .map(|page| (page.note.clone(), page.version))
+            .collect();
+        for index in [1, 0] {
+            session.command_for_test(LiveCommandKind::PreviousPage, &mut out);
+            assert_eq!(session.current(), index);
+            let page = &session.pages()[index];
+            assert_eq!((page.note.clone(), page.version), saved[index], "{index}");
+            let size = page.note.page;
+            assert_eq!(session.view(), LiveViewState::whole(size), "{index}");
+        }
     }
 }

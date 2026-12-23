@@ -110,11 +110,29 @@ pub struct ShareStatus {
 /// (`docs/design/lan-share.md`, "The event stream").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteUpdate {
-    /// The `note` message: the whole page. Kept for the viewers that connect later.
+    /// The `note` message: the whole page with its paper. Kept for the viewers that connect later.
     pub full: String,
-    /// The `noteStrokes` message relative to the previous [`Share::show_note`], when the change
-    /// only added strokes at the end; sent instead of `full` to the viewers already showing it.
-    pub append: Option<String>,
+    /// What changed since the previous [`Share::show_note`], when that says it all; sent instead of
+    /// `full` to the viewers already showing it.
+    pub change: Option<NoteChange>,
+}
+
+/// A message relative to the previous [`Share::show_note`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoteChange {
+    /// `noteStrokes`: strokes added at the end.
+    Strokes(String),
+    /// `note` without its paper, which did not change: the whole page again.
+    Page(String),
+}
+
+impl NoteChange {
+    /// The JSON message.
+    pub fn message(&self) -> &str {
+        match self {
+            NoteChange::Strokes(message) | NoteChange::Page(message) => message,
+        }
+    }
 }
 
 /// The picture under the strokes of a live page that is not plain paper (`docs/design/lan-share.md`,
@@ -368,7 +386,7 @@ impl Share {
     /// The paper of the live page, `None` on plain paper (`docs/design/lan-share.md`, "The paper of a
     /// live page"). It replaces the one held; the viewers are told in the stream, after its snapshot
     /// to a viewer that joins, and fetch it with `GET /paper/<key>` while it is what they are shown.
-    /// Recorded only while the share is paused or shows something else. Ignored once stopped. Not
+    /// Recorded only while the share is paused. Ignored out of live mode and once stopped. Not
     /// to be called from a [`LiveFeed`] method, nor from the hub's flusher: it takes the share's
     /// lock, and reads the whole picture once.
     pub fn show_live_paper(&self, paper: Option<LivePaper>) {

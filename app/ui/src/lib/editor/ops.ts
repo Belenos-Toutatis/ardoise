@@ -4,7 +4,7 @@
  */
 import { mapImage, rotateImage, shiftImage, turnImageAlone } from '../background';
 import type { InkPoint, Tool } from '../ink';
-import { isBookmarkObject, type Background, type Layer, type Note, type PageObject, type PageSize, type Rgba, type Stroke } from '../note';
+import { MAX_NOTE_TIME, isBookmarkObject, type Background, type Layer, type Note, type PageObject, type PageSize, type Rgba, type Stroke } from '../note';
 import {
   affineScale,
   applyAffine,
@@ -25,6 +25,7 @@ import {
 import { layerVisible, onLayer, strokesTouched } from './hit';
 import { objectBounds, objectsBounds, objectsOf, remapObjectLayers, transformAllObjects, withObjects } from './objects';
 import { orientationOf, type Orientation } from './page-size';
+import { lastTimeWithRoom } from './writing-clock';
 
 export interface StrokeStyle {
   color?: Rgba;
@@ -159,14 +160,6 @@ export const PASTE_GAP_MS = 500;
 /** Shift between a paste and an identical copy already lying there, device units (4 mm). */
 export const PASTE_STEP = 400;
 
-/** Time of the last sample (or object, a bookmark apart: no replay shows it) of the note, milliseconds since it was created (0 without content). */
-function noteEnd(note: Note): number {
-  let end = 0;
-  for (const stroke of note.strokes) for (const p of stroke.points) if (p.t > end) end = p.t;
-  for (const object of objectsOf(note)) if (!isBookmarkObject(object) && object.t > end) end = object.t;
-  return end;
-}
-
 /**
  * Where strokes pasted into `note` go (an offset to add to their points):
  * - their bounds lie wholly outside the page (copied from a larger or turned page): centred on
@@ -241,7 +234,8 @@ function objectPasteOffset(note: Note, objects: readonly PageObject[], box: Rect
  * note, keeping the rhythm of the copied strokes: the replay draws them last, as written. With
  * `at` (M17: a paste during a writing recording takes the sound's current time, O15; after a
  * note-time narration, its end), the first sample comes at that note time instead (whole
- * milliseconds, never below 0).
+ * milliseconds, never below 0). No time passes `MAX_NOTE_TIME`: in a note that reaches it, the
+ * copies follow the last ink that leaves them room.
  */
 export function retimedForPaste(note: Note, strokes: readonly Stroke[], at?: number): Stroke[] {
   return retimedPaste(note, strokes, at).strokes;
@@ -258,13 +252,21 @@ export function retimedPaste(
   objects: readonly PageObject[] = [],
 ): { strokes: Stroke[]; objectTimes: number[] } {
   let first = Infinity;
-  for (const stroke of strokes) for (const p of stroke.points) if (p.t < first) first = p.t;
-  for (const object of objects) if (object.t < first) first = object.t;
-  const start = at !== undefined && Number.isFinite(at) ? Math.max(0, Math.round(at)) : noteEnd(note) + PASTE_GAP_MS;
+  let last = 0;
+  const times = (t: number) => {
+    first = Math.min(first, t);
+    last = Math.max(last, t);
+  };
+  for (const stroke of strokes) for (const p of stroke.points) times(p.t);
+  for (const object of objects) times(object.t);
+  const length = Number.isFinite(first) ? last - first : 0;
+  const after = () => Math.max(0, lastTimeWithRoom(note, PASTE_GAP_MS + length)) + PASTE_GAP_MS;
+  const start = at !== undefined && Number.isFinite(at) ? Math.max(0, Math.round(at)) : after();
   const shift = Number.isFinite(first) ? start - first : 0;
+  const shifted = (t: number) => Math.min(MAX_NOTE_TIME, Math.max(0, t + shift));
   return {
-    strokes: strokes.map((stroke) => ({ ...stroke, points: stroke.points.map((p) => ({ ...p, t: p.t + shift })) })),
-    objectTimes: objects.map((o) => Math.max(0, o.t + shift)),
+    strokes: strokes.map((stroke) => ({ ...stroke, points: stroke.points.map((p) => ({ ...p, t: shifted(p.t) })) })),
+    objectTimes: objects.map((o) => shifted(o.t)),
   };
 }
 

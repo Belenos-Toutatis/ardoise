@@ -42,6 +42,10 @@ opt-level = 3
 [profile.release.package.rav1e]
 opt-level = 3
 
+# Sound encoding: a whole lesson is encoded when it stops, and the user waits for it.
+[profile.release.package.ropus]
+opt-level = 3
+
 [profile.dev.package.ardoise-media]
 opt-level = 3
 

@@ -132,6 +132,9 @@ pub enum LiveError {
     /// The new sound did not join the page's narration, and could not be kept anywhere.
     #[error("the new sound could not join the narration of the page, nor be kept: {detail}")]
     NarrationLost { why: NarrationApart, detail: String },
+    /// The session a sound was recorded in was replaced by another: none of its pages can take it.
+    #[error("another live session took the place of the one the sound was recorded in")]
+    NarrationSessionGone,
     /// An edit of strokes was refused (nothing was changed).
     #[error(transparent)]
     Edit(#[from] LiveEditError),
@@ -1886,7 +1889,8 @@ impl LiveHub {
     /// lock), and writes it with the page at the next pass. The hub stays the only writer of
     /// live pages, so their stamps stay right. Also after a stop: the narration of a session
     /// is saved even when live mode was left first. Returns `false` when nothing changed: a
-    /// page without any stroke, or a session or page that no longer exists.
+    /// page without any stroke, or a page that does not exist. A session replaced by another is an
+    /// error ([`LiveError::NarrationSessionGone`]): its pages are not here any more.
     ///
     /// The page keeps only the encoded narration: a second recording on it decodes the first
     /// one again (rare) rather than holding its sound for the rest of the session. A resumed
@@ -1909,7 +1913,7 @@ impl LiveHub {
         let existing = {
             let state = self.shared.lock();
             if state.session.id() != session {
-                return Ok(false);
+                return Err(LiveError::NarrationSessionGone);
             }
             match state.session.pages().get(page) {
                 Some(target) if target.time_origin().is_some() => target.audio.clone(),
@@ -1957,7 +1961,7 @@ impl LiveHub {
         drop(merged);
         let mut state = self.shared.lock();
         if state.session.id() != session {
-            return Ok(false);
+            return Err(LiveError::NarrationSessionGone);
         }
         let attached = state
             .session

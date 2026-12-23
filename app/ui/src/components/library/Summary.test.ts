@@ -155,7 +155,7 @@ describe('the summary of a binder', () => {
     const view = await render();
     view.q('[data-binder="Classe"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await view.settle();
-    const item = [...view.target.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === 'Sommaire du classeur…');
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === 'Sommaire du classeur…');
     expect(item).toBeTruthy();
     await view.click(item!);
     expect(view.q('[data-dialog="binder-summary"]')).not.toBeNull();

@@ -274,6 +274,7 @@ impl AppWrite {
                         },
                         &outline,
                         None,
+                        &NOT_CANCELLED,
                     )
                     .map_err(|error| tool_error(export::render_error(error)))?
                 } else {

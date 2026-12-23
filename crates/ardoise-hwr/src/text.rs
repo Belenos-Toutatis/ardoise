@@ -1,15 +1,20 @@
 //! Accent- and case-blind text, as the library search of the interface compares titles
 //! (`normalize` in `app/ui/src/lib/library-logic.ts`: Unicode canonical decomposition, combining
-//! marks removed, lower case).
+//! marks removed, lower case, the apostrophe of the keyboard).
 
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
-/// Lower case without accents: `"Réunion ÉCOLE"` → `"reunion ecole"`.
+/// Lower case without accents: `"Réunion ÉCOLE"` → `"reunion ecole"`. The typographic apostrophe
+/// (U+2019, U+02BC) becomes the one of the keyboard: `"l’eau"` → `"l'eau"`.
 pub fn fold(text: &str) -> String {
     text.nfd()
         .filter(|c| !is_combining_mark(*c))
         .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            '\u{2019}' | '\u{02bc}' => '\'',
+            c => c,
+        })
         .collect()
 }
 
@@ -45,6 +50,13 @@ mod tests {
         assert_eq!(fold("garçon forêt où île Noël"), "garcon foret ou ile noel");
         // Like the interface: a letter that does not decompose stays as it is.
         assert_eq!(fold("Œuvre"), "œuvre");
+    }
+
+    #[test]
+    fn folding_makes_every_apostrophe_the_one_of_the_keyboard() {
+        for text in ["l'Eau", "l\u{2019}eau", "l\u{02bc}eau"] {
+            assert_eq!(fold(text), "l'eau");
+        }
     }
 
     #[test]

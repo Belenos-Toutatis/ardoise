@@ -7,7 +7,8 @@
  * - `SseParser`: the text of the stream in chunks, the `data` payloads out.
  * - `ViewerStream`: connects, parses, hands every `ShareMessage` to the page, tells what the
  *   connection is doing, and reconnects by itself (0.5 s, 1, 2, 4, then every 5 s; the count
- *   starts again after a successful connection). `fetch` and timers are injected for the tests.
+ *   starts again after a successful connection), or at once when the page comes back on screen
+ *   after a sleep (`wake`). `fetch`, timers and clock are injected for the tests.
  * - `join`: the outcome of `POST /join`.
  */
 import type { JoinRefusal, ShareMessage } from './share';
@@ -108,6 +109,8 @@ export const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 5000];
 export const SLOW_RETRY_MS = 5000;
 /** The server sends a ping every 15 s: a stream silent for this long is dead (cable, sleep). */
 export const SILENCE_MS = 45_000;
+/** A page back on screen finds its stream dead after this much silence: a ping was missed. */
+export const STALE_MS = 20_000;
 
 export interface StreamHandlers {
   onMessage(message: ShareMessage): void;
@@ -119,6 +122,8 @@ export interface StreamEnv {
   fetch: typeof fetch;
   setTimeout(handler: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
+  /** The wall clock in ms: it goes on while the device sleeps, the timers may not. */
+  now(): number;
 }
 
 function browserEnv(): StreamEnv {
@@ -126,6 +131,7 @@ function browserEnv(): StreamEnv {
     fetch: (input, init) => fetch(input, init),
     setTimeout: (handler, ms) => setTimeout(handler, ms),
     clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    now: () => Date.now(),
   };
 }
 
@@ -165,6 +171,8 @@ export class ViewerStream {
   private abort: AbortController | null = null;
   private retryTimer: unknown = null;
   private silenceTimer: unknown = null;
+  /** When the open stream last gave something (`env.now`). */
+  private heard = 0;
 
   constructor(handlers: StreamHandlers, env: StreamEnv = browserEnv()) {
     this.handlers = handlers;
@@ -177,6 +185,15 @@ export class ViewerStream {
     this.attempts = 0;
     this.ended = false;
     void this.attempt('connecting');
+  }
+
+  /**
+   * The page is on screen again, or the network is back: an open stream that missed a ping died during the sleep, and
+   * the page shown is old. It is opened again at once, without waiting for the watchdog, whose timer slept too.
+   */
+  wake(): void {
+    if (!this.running || this.silenceTimer === null) return;
+    if (this.env.now() - this.heard > STALE_MS) void this.attempt('reconnecting');
   }
 
   /** Closes the connection and stops trying. */
@@ -217,6 +234,7 @@ export class ViewerStream {
 
   /** Watchdog: no byte (not even a ping) for `SILENCE_MS` means the connection is dead. */
   private watch(epoch: number, controller: AbortController): void {
+    this.heard = this.env.now();
     if (this.silenceTimer !== null) this.env.clearTimeout(this.silenceTimer);
     this.silenceTimer = this.env.setTimeout(() => {
       if (epoch === this.epoch) controller.abort();

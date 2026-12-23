@@ -8,7 +8,8 @@
  * - by zone: a stroke moves when at least half of its samples are inside the polygon, only
  *   strokes on visible layers (the rule of the lasso, `selectInLasso`);
  * - page objects (text frames): at an instant, those that appear at or after it move; by zone, those of visible
- *   layers whose box centre is inside (`objectsInLasso`).
+ *   layers whose box centre is inside (`objectsInLasso`). A bookmark goes with its side but is no content: a side that
+ *   holds nothing else is no note.
  */
 import type { Note, PageObject, SplitSpec, Stroke } from '../note';
 import type { Vec } from './geometry';
@@ -54,9 +55,9 @@ export interface SplitPreview {
   cut: ReadonlyMap<number, { kept: Stroke; moved: Stroke }>;
   /** Indices of the page objects that move to the new note. */
   movedObjects: ReadonlySet<number>;
-  /** Strokes with samples (and objects) left in this note (a cut stroke counts on both sides). */
+  /** Strokes with samples and objects (bookmarks apart) left in this note (a cut stroke counts on both sides). */
   keptCount: number;
-  /** Strokes (and objects) with something going to the new note. */
+  /** Strokes and objects (bookmarks apart) with something going to the new note. */
   movedCount: number;
 }
 
@@ -79,8 +80,13 @@ function build(
   note.strokes.forEach((stroke, i) => {
     if (stroke.points.length > 0 && !moved.has(i)) keptCount++;
   });
-  keptCount += objectsOf(note).length - movedObjects.size;
-  return { moved, cut, movedObjects, keptCount, movedCount: moved.size + cut.size + movedObjects.size };
+  let movedCount = moved.size + cut.size;
+  objectsOf(note).forEach((object, i) => {
+    if (object.kind === 'bookmark') return;
+    if (movedObjects.has(i)) movedCount++;
+    else keptCount++;
+  });
+  return { moved, cut, movedObjects, keptCount, movedCount };
 }
 
 /** The strokes that move when cutting at the instant `at` (ms since `created`). */
@@ -148,10 +154,10 @@ export function applySplit(note: Note, spec: SplitSpec): { kept: Note; extracted
     // A loop, not `Math.min(...samples)`: a very large note would overflow the call's arguments.
     let first = Infinity;
     for (const stroke of movedStrokes) for (const p of stroke.points) if (p.t < first) first = p.t;
-    for (const object of movedObjects) if (object.t < first) first = object.t;
+    for (const object of movedObjects) if (object.kind !== 'bookmark' && object.t < first) first = object.t;
     created = note.created + first;
     movedStrokes = movedStrokes.map((s) => ({ ...s, points: s.points.map((p) => ({ ...p, t: p.t - first })) }));
-    movedObjects = movedObjects.map((o) => ({ ...o, t: o.t - first }));
+    movedObjects = movedObjects.map((o) => ({ ...o, t: Math.max(0, o.t - first) }));
   }
   const now = Date.now();
   return {

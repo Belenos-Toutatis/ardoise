@@ -10,6 +10,7 @@ use ardoise_core::note::{
 };
 use ardoise_core::settings::{LiveButton, Orientation};
 use ardoise_device::pages::oriented_size;
+use ardoise_device::transport::TabletKind;
 use ardoise_proto::live::LiveRecord;
 use ardoise_render::{NoteView, Picture, RenderOptions, decode_png, encode_png, render_note};
 
@@ -371,6 +372,43 @@ fn the_paper_of_the_page_changes_at_once_and_nothing_else_does() {
         .set_page_paper(0, Background::default(), &mut out)
         .unwrap();
     assert_eq!(session.pages()[0].note.background, Background::default());
+}
+
+/// A stroke begun under the blackboard and lifted once it is off, by either pen: the page got its own
+/// paper back, and keeps it.
+#[test]
+fn a_stroke_lifted_after_the_blackboard_went_off_leaves_the_page_its_paper() {
+    let mut out = Vec::new();
+    for computer in [false, true] {
+        let mut session = running();
+        session
+            .set_page_paper(0, seyes(Paper::Cream), &mut out)
+            .unwrap();
+        board(&mut session, true);
+        if computer {
+            session
+                .computer_call(begin(1, 0, at_once(&[5_000.0, 5_100.0])), T0, &mut out)
+                .unwrap();
+        } else {
+            session.records(&[pen(3_000, 3_000, 500)], T0, &mut out);
+        }
+        board(&mut session, false);
+        assert_eq!(session.pages()[0].note.background, seyes(Paper::Cream));
+        if computer {
+            session
+                .computer_call(end(1, Vec::new()), T0 + 5.0, &mut out)
+                .unwrap();
+        } else {
+            session.records(&[LiveRecord::ProximityOut], T0 + 5.0, &mut out);
+        }
+        let page = &session.pages()[0];
+        assert_eq!(page.note.strokes.len(), 1, "computer: {computer}");
+        assert_eq!(
+            page.note.background,
+            seyes(Paper::Cream),
+            "computer: {computer}"
+        );
+    }
 }
 
 #[test]
@@ -776,6 +814,71 @@ fn a_worksheet_without_ink_follows_the_tablet_and_one_written_on_stays() {
     write_at(&mut session, 4_000, 6_000, T0 + 2_000.0);
     let point = session.pages()[0].note.strokes.last().unwrap().points[0];
     assert_eq!((point.x, point.y), (4_000.0, 6_000.0));
+}
+
+/// A worksheet written on with the computer's pen before the tablet streams stays as it is, whatever tablet comes:
+/// everything that tablet can write lands on it. Its image removed before the tablet wrote on it, the page is the
+/// tablet's, its ink upright on it.
+#[test]
+fn a_worksheet_written_on_before_the_tablet_takes_all_the_tablet_writes() {
+    let board = ardoise_device::pages::BLACKBOARD_PAGE;
+    for orientation in [
+        Orientation::Landscape,
+        Orientation::PortraitLeft,
+        Orientation::LandscapeFlipped,
+        Orientation::PortraitRight,
+    ] {
+        let mut out = Vec::new();
+        let mut session = LiveSession::new(
+            1,
+            A5,
+            LiveStyle::default(),
+            LiveViewState::whole(A5),
+            true,
+            T0 as i64 - 60_000,
+        );
+        session.set_state(LiveSessionState::Waiting, &mut out);
+        set_image(
+            &mut session,
+            placed("fiche.png", A5, (40, 20), ImageFit::Contain),
+            pixels_of(40, 20),
+        );
+        session.computer_stroke(1, 21_000.0, &mut out);
+        let before = session.pages()[0].note.clone();
+        session.set_tablet(TabletKind::Blackboard);
+        session.started(board.width, board.height, orientation, &mut out);
+        let page = &session.pages()[0].note;
+        assert_eq!(page.page, A5, "{orientation:?}");
+        assert_eq!(page.strokes, before.strokes, "{orientation:?}");
+        assert_eq!(page.background_image, before.background_image);
+
+        let area = oriented_size(board, orientation);
+        let (width, height) = (area.width as u16, area.height as u16);
+        let mut written_on = session.clone();
+        for (x, y) in [(0, 0), (width, 0), (width, height), (0, height)] {
+            write_at(&mut written_on, x, y, T0 + 1_000.0);
+            let point = written_on.pages()[0].note.strokes.last().unwrap().points[0];
+            assert!(
+                (-0.5..=A5.width as f32 + 0.5).contains(&point.x)
+                    && (-0.5..=A5.height as f32 + 0.5).contains(&point.y),
+                "{orientation:?}: ({x}, {y}) lands at {point:?}"
+            );
+        }
+
+        session
+            .set_page_image(0, ImageChange::Remove, &mut out)
+            .unwrap();
+        let page = &session.pages()[0].note;
+        assert_eq!(page.page, area, "{orientation:?}");
+        assert_eq!(session.snapshot().view, LiveViewState::whole(area));
+        let points = &page.strokes[0].points;
+        assert!(points.iter().all(|p| p.x <= area.width as f32));
+        let (dx, dy) = (points[1].x - points[0].x, points[1].y - points[0].y);
+        assert!(
+            (dx - 10.0).abs() < 0.01 && dy == 0.0,
+            "{orientation:?}: upright"
+        );
+    }
 }
 
 /// The image goes while both pens write on the worksheet held fixed, the tablet turned since: their strokes end first,

@@ -6,11 +6,15 @@
  *
  * A recording that cannot be saved is not lost: Rust keeps it (`pending`, with a backup file) until
  * `retry` saves it somewhere or `discard` throws it away.
+ *
+ * A microphone that gives no sound during a recording is told wherever the user is: `trouble` while it lasts (the badge
+ * of the Son tab), and `ontrouble` once per recording for each fault (a notice).
  */
 import { tick } from 'svelte';
 import { api, errorMessage } from '../../lib/api';
 import type { FileStamp } from '../../lib/note';
-import type { NarrationSaved, NarrationStatus, NarrationTarget } from '../../lib/video';
+import type { CaptureState, NarrationSaved, NarrationStatus, NarrationTarget } from '../../lib/video';
+import { captureTrouble, type CaptureTrouble } from './format';
 import { monitorSettled } from './MicrophonePicker.svelte';
 
 /** How often the capture's state is read, milliseconds (SPEC §4.5: about 10 times a second). */
@@ -45,6 +49,8 @@ export class NarrationRecorder {
   error = $state<string | null>(null);
   /** A recording that could not be saved is kept, waiting for `retry` or `discard`. */
   pending = $state(false);
+  /** The name of the note the pending recording was made for; null when it is not known. */
+  pendingFrom = $state<string | null>(null);
   /** `retry` is writing the pending recording. */
   retrying = $state(false);
   /**
@@ -55,10 +61,19 @@ export class NarrationRecorder {
 
   #timer: ReturnType<typeof setInterval> | undefined;
   #reading = false;
+  /** The faults told since the recording started. */
+  #told = new Set<CaptureState>();
   readonly #commands: RecorderCommands;
+  readonly #ontrouble: ((trouble: CaptureTrouble) => void) | undefined;
 
-  constructor(commands: RecorderCommands = api) {
+  constructor(commands: RecorderCommands = api, ontrouble?: (trouble: CaptureTrouble) => void) {
     this.#commands = commands;
+    this.#ontrouble = ontrouble;
+  }
+
+  /** Why the recording under way gets no sound from the microphone; null when it does, or without a recording. */
+  get trouble(): CaptureTrouble | null {
+    return this.phase === 'recording' ? captureTrouble(this.status) : null;
   }
 
   /** Recording time so far, milliseconds. */
@@ -77,6 +92,7 @@ export class NarrationRecorder {
     this.error = null;
     this.status = null;
     this.reachedLimit = false;
+    this.#told.clear();
     this.phase = 'starting';
     try {
       // The microphone picker listening for the level stops with the phase change: wait until it
@@ -161,7 +177,7 @@ export class NarrationRecorder {
   async refreshPending(): Promise<void> {
     try {
       const status = await this.#commands.narrationStatus();
-      if (this.phase === 'idle') this.pending = status.pending;
+      if (this.phase === 'idle') this.#keep(status);
     } catch {
       // Unknown: nothing is offered.
     }
@@ -180,11 +196,16 @@ export class NarrationRecorder {
   async #afterFailure(): Promise<void> {
     try {
       const status = await this.#commands.narrationStatus();
-      this.pending = status.pending;
+      this.#keep(status);
       if (status.state === 'recording') await this.#commands.narrationStop(false, null, null, null);
     } catch {
       // Nothing more can be known.
     }
+  }
+
+  #keep(status: NarrationStatus): void {
+    this.pending = status.pending;
+    this.pendingFrom = status.pendingFrom ?? null;
   }
 
   #end(): void {
@@ -202,6 +223,11 @@ export class NarrationRecorder {
         if (this.phase === 'recording') {
           this.status = next;
           if (next.capture === 'full') this.reachedLimit = true;
+          const trouble = this.trouble;
+          if (trouble && next.capture && !this.#told.has(next.capture)) {
+            this.#told.add(next.capture);
+            this.#ontrouble?.(trouble);
+          }
         }
       } catch {
         // The next reading may work.

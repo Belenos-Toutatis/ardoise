@@ -75,7 +75,7 @@ their times are offsets from `created`. The same date writes nothing. Dates befo
   dropped, at most 100 000): the interface sends the notes of the binder in the order shown. An id of a note that is not
   there any more is therefore not kept: a note restored from the trash arrives at the end, like any arrival. Atomic
   (temporary file in the folder, then rename), and checked against the file it replaces (`write_atomic_checked`,
-  three attempts, then `orderConflict`). Storing the order the file already holds writes nothing. `set_binder_order_if(binder, expected, ids)` is the same write over a given order only (the undo of a rearrangement): `orderChanged` when the order read is not `expected`, nothing written.
+  three attempts, then `orderConflict`). Storing the order the file already holds writes nothing. `set_binder_order_if(binder, expected, ids)` is the same write over a given order only (the undo of a rearrangement): `orderChanged` when the order read is not `expected`, nothing written. An empty `expected` means no order (a deleted binder brought back).
 
 ### Conflicts
 
@@ -94,10 +94,12 @@ The copies are not notes and never appear among the library's conflict cards (`L
   interface.
 - The watcher snapshots the order files next to the notes and reports `LibraryChange::OrderChanged { folder }` when one
   appears, changes or goes (an order brought by Nextcloud from another computer shows at once). The interface refreshes
-  its listing on any change, as it already does.
+  its listing on any change, as it already does. It reports the binders too (`LibraryChange::BinderChanged { folder }`: a
+  folder that appears, changes name or goes, even empty).
 - Deleting a binder trashes its notes, then removes the folders left empty. A folder that holds nothing but its order file
   (and copies of it) counts as empty: the order files go with it (`remove_if_only_order_files`). A folder with another file
-  keeps its order.
+  keeps its order. The undo of the deletion writes the orders again, read before it (`interface.md`, « Undoing in the
+  library »).
 
 ### On screen
 
@@ -196,7 +198,8 @@ Pages are recognised by `ardoise-device/src/pages.rs` (`page_note_id`, `Imported
 - A synced note's id is derived from its page. A duplicate has **another id**, so `find` (by id, then `original.bin` equal to the page's
   bytes) never takes it for the note of the page; the original is found, and a leftover page is not imported again. With the original
   in the trash the trashed file still has the page's id and bytes (`in_trash`).
-- The update of a screen stored again (`earlier_note`) only accepts notes whose **id** is the earlier page's: a duplicate is never one of
+- The update of a screen stored again (`earlier_note`) only accepts notes whose **id** is the earlier page's (or, when that page was
+  never imported, a page's: version 8, where a duplicate's id is random): a duplicate is never one of
   two candidates, so the update never refuses for « 2 notes » because of a copy; the copy is not updated and not touched.
 - The fallback for a blackboard page by creation time and `original.bin` prefix **does** see a duplicate (same time, same bytes). It
   only answers « this page is already imported », for the original or for the copy: it keeps a page from coming back when the

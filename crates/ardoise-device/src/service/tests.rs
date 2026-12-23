@@ -642,6 +642,10 @@ fn live_mode_forwards_oriented_pen_data_and_the_button_and_logs_the_rest() {
             ],
         ),
         ("b1 01 02", vec![cmd("b3 01 00")]),
+        // Paper mode again at once: the next page drawn is stored.
+        ("ec 06 06 00 00 00 00 00", vec![cmd("b3 01 00")]),
+        ("b1 01 01", vec![cmd("b3 01 00")]),
+        ("c1 01 00", vec![cmd("c2 02 00 00")]),
     ];
     let (sender, statuses) = mpsc::channel();
     let sender = std::sync::Mutex::new(sender);

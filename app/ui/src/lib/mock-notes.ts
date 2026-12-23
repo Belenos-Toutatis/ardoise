@@ -7,6 +7,7 @@
  */
 import { commitStagedNarration, mockNarrationOf, stagedNarrationFor } from './mock-narration';
 import type { SnapAxis, SnapGrid } from './editor/shape-tools';
+import { exportFacts } from './export-options';
 import type { Background, BackgroundImage, FileStamp, Note, OpenedNote, PageSize, Paper, Rgba, RevisionSource, Template } from './note';
 import type { NoteOriginal } from './original';
 import {
@@ -102,6 +103,11 @@ function pictureDataUrl(note: Note, maxWidth: number, maxHeight: number): string
 
 export function mockNotesInvoke(command: string, args: Record<string, unknown>): unknown {
   switch (command) {
+    case 'note_export_facts':
+      return (args.paths as string[]).map((path) => {
+        const entry = mockLibrary().notes.get(path);
+        return entry ? copy(exportFacts(entry.note)) : null;
+      });
     case 'open_note': {
       const path = args.path as string;
       const entry = stored(path);

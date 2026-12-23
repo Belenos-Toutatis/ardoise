@@ -35,6 +35,8 @@ mod board_tests;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
 
 use ardoise_core::library::Library;
 use ardoise_core::note::{Background, BackgroundImage, PageSize};
@@ -66,7 +68,7 @@ pub use paper::LivePageImageOp;
 pub use pen::ComputerPenInput;
 
 use self::paper::PageImage;
-use crate::narration::{self, NarrationRuntime};
+use crate::narration::{self, FinishedLive, NarrationRuntime, NarrationSaved};
 use crate::notes::background_png;
 use crate::thumbnails::png_data_url;
 
@@ -108,6 +110,9 @@ impl LiveError {
             LiveError::NarrationLost { detail, .. } => {
                 CommandError::new(NARRATION_NOT_KEPT, detail)
             }
+            LiveError::NarrationSessionGone => {
+                CommandError::new(narration::NARRATION_SESSION_GONE, self)
+            }
             LiveError::Edit(error) => CommandError::new(error.code(), error),
             LiveError::Paper(error) => CommandError::new(error.code(), error),
         }
@@ -118,29 +123,77 @@ impl LiveError {
 pub const NARRATION_NOT_KEPT: &str = "narrationNotKept";
 
 /// A narration recorded in live mode goes to its pages before they are written for the last
-/// time (live mode stops, the app closes, a new session starts). Leaving live mode must not fail
+/// time (live mode stops, a new session starts), and so does one stopped a moment ago, still being
+/// encoded: only the session it was recorded in can take it. Leaving live mode must not fail
 /// because of the microphone: a failure does not stop what follows, and comes back for whoever has
-/// someone to tell. Also logged where the copies of the pages go, a windowed app having no console.
-fn finish_live_narration(narration: &NarrationRuntime, hub: &LiveHub) -> Option<CommandError> {
-    let error = narration::finish_live(narration, hub)?.err()?;
-    log_narration_failure(&error, &backup_dir());
+/// someone to tell. Also logged in `backup`, a windowed app having no console.
+fn finish_live_narration(
+    narration: &NarrationRuntime,
+    hub: &LiveHub,
+    backup: &Path,
+) -> Option<CommandError> {
+    let finished = narration::finish_live(narration, hub);
+    // What stopped it before tells of its own failure.
+    narration.wait_settled();
+    let FinishedLive { saved, file } = finished?;
+    let error = narration_failure(saved)?;
+    log_narration_failure(&error, file.as_deref(), backup);
     Some(error)
 }
 
-fn log_narration_failure(error: &CommandError, backup: &Path) {
-    let line = format!("the narration could not go with its pages: {error:?}");
+/// Why the sound did not all join its pages, if it did not: pages without ink are a reason too.
+fn narration_failure(finished: CommandResult<NarrationSaved>) -> Option<CommandError> {
+    match finished {
+        Err(error) => Some(error),
+        Ok(NarrationSaved {
+            kept: Some(kept),
+            kept_ms,
+            pages,
+            ..
+        }) => {
+            let code = if kept_ms.is_some() {
+                narration::NARRATION_KEPT_IN_PART
+            } else if pages == 0 {
+                narration::NARRATION_NO_PAGE
+            } else {
+                narration::NARRATION_PARTLY_KEPT
+            };
+            Some(CommandError::new(code, kept))
+        }
+        Ok(
+            NarrationSaved { pages: 0, .. }
+            | NarrationSaved {
+                left_out_ms: Some(_),
+                ..
+            },
+        ) => Some(CommandError::new(NARRATION_NOT_KEPT, "pages without ink")),
+        Ok(_) => None,
+    }
+}
+
+fn log_narration_failure(error: &CommandError, file: Option<&Path>, backup: &Path) {
+    let mut line = format!("the narration could not go with its pages: {error:?}");
+    if let Some(file) = file {
+        line.push_str(&format!("; the recording stays in {}", file.display()));
+    }
     eprintln!("live mode: {line}");
     log_backup(backup, &line);
 }
 
-/// The drawing area of the tablet, from what the service knows (last connection, then the
-/// registration).
-fn tablet_size(status: &TabletStatus) -> Option<PageSize> {
-    let (width, height) = match (&status.device, &status.registered) {
-        (Some(device), _) => (device.width, device.height),
-        (None, Some(registered)) => (registered.width, registered.height),
-        (None, None) => return None,
-    };
+/// The drawing area of the tablet of `kind`, from what the service knows (its last connection, then
+/// what the library keeps of it, which a Slate just registered is not among yet).
+fn tablet_size(status: &TabletStatus, kind: TabletKind) -> Option<PageSize> {
+    let last = status.device.iter().filter(|device| device.kind == kind);
+    let known = status.known.iter().filter(|tablet| tablet.kind == kind);
+    let slate = status
+        .registered
+        .iter()
+        .filter(|_| kind == TabletKind::Slate);
+    let (width, height) = last
+        .map(|device| (device.width, device.height))
+        .chain(known.map(|tablet| (tablet.width, tablet.height)))
+        .chain(slate.map(|slate| (slate.width, slate.height)))
+        .next()?;
     (width > 0 && height > 0).then_some(PageSize { width, height })
 }
 
@@ -167,25 +220,51 @@ fn orientation_setting(context: &AppContext) -> Orientation {
         })
 }
 
+/// How long closing the window waits for the sound of a recording: Ardoise is out of sight, and one
+/// started again meanwhile gives up after 20 s (`instance.rs`). The interface holds the window while
+/// a sound is on its way to its notes; here, only what the user would not wait for is left.
+const CLOSE_BUDGET: Duration = Duration::from_secs(10);
+
+/// How long the last write of the pages in the library may take before those it does not have yet are
+/// copied to [`backup_dir`] as well: a network or USB drive may stall for minutes, this disk does not.
+/// Well under what Windows leaves at the end of its session (`session_end.rs`).
+const LIBRARY_PATIENCE: Duration = Duration::from_secs(1);
+
+/// How long closing the window waits for the ink, past [`CLOSE_BUDGET`]: it only takes this PC's own
+/// disk ([`LIBRARY_PATIENCE`]), and nothing else has it. Not for ever: Ardoise is out of sight.
+const INK_BUDGET: Duration = Duration::from_secs(60);
+
 /// The main window went away (the app ends): live mode stops and every page is written, so that
 /// closing the app without "Stop" loses nothing; a page the library cannot take is kept in
-/// [`backup_dir`].
+/// [`backup_dir`]. As at the end of the Windows session ([`session_ending`]), and for as short a
+/// time: a sound that takes longer to encode stays in its file. The ink is waited for.
 pub fn main_window_closed(app: &AppHandle) {
-    if let (Some(narration), Some(runtime)) = (
-        app.try_state::<NarrationRuntime>(),
-        app.try_state::<LiveRuntime>(),
-    ) {
-        finish_live_narration(&narration, &runtime.hub);
+    let closing = app.clone();
+    if !close_within(CLOSE_BUDGET, INK_BUDGET, move |ink_safe| {
+        session_ending(&closing, ink_safe);
+    }) {
+        eprintln!("live mode: Ardoise closed before all of the session was in its notes");
     }
-    if let Some(tablet) = app.try_state::<TabletRuntime>() {
-        let _ = tablet.with_service(TabletService::stop_live);
+}
+
+/// Runs `work` on a thread of its own for at most `budget`, and until it calls the function it is
+/// given (the ink is on the disk) for at most `ink` more. Whether it ended.
+fn close_within(
+    budget: Duration,
+    ink: Duration,
+    work: impl FnOnce(&(dyn Fn() + Sync)) + Send + 'static,
+) -> bool {
+    let (tell, safe) = std::sync::mpsc::channel();
+    let ended = crate::session_end::run_within(budget, move || {
+        work(&|| {
+            let _ = tell.send(());
+        });
+    });
+    // An error at once when the work is over, or failed: there is nothing more to wait for.
+    if !ended && safe.recv_timeout(ink) == Err(RecvTimeoutError::Timeout) {
+        eprintln!("live mode: the pages could not be written anywhere in time");
     }
-    if let Some(runtime) = app.try_state::<LiveRuntime>() {
-        close_session(&runtime.hub, &backup_dir());
-        if let Some(context) = app.try_state::<AppContext>() {
-            crate::app_bridge::remember_live_session(&context, &runtime.hub);
-        }
-    }
+    ended
 }
 
 /// Windows may end the session (`session_end.rs`): what is on the page goes to disk now, in case
@@ -198,9 +277,10 @@ pub fn session_may_end(app: &AppHandle) {
     }
 }
 
-/// Windows is ending the session (`WM_ENDSESSION`, `session_end.rs`): what [`main_window_closed`]
-/// does, in the order that loses least if the process ends halfway.
-pub fn session_ending(app: &AppHandle) {
+/// Ardoise ends, with Windows (`WM_ENDSESSION`, `session_end.rs`) or with its main window: live mode
+/// stops, in the order that loses least if the process ends halfway. `ink_safe` is called as soon as
+/// the ink is on the disk.
+pub fn session_ending(app: &AppHandle, ink_safe: &(dyn Fn() + Sync)) {
     let Some(runtime) = app.try_state::<LiveRuntime>() else {
         return;
     };
@@ -211,65 +291,56 @@ pub fn session_ending(app: &AppHandle) {
         }
     };
     let narration = app.try_state::<NarrationRuntime>();
-    close_at_session_end(hub, narration.as_deref(), &backup_dir(), remember);
-    if let Some(tablet) = app.try_state::<TabletRuntime>() {
-        let _ = tablet.with_service(TabletService::stop_live);
-    }
+    let stop_tablet = || {
+        if let Some(tablet) = app.try_state::<TabletRuntime>() {
+            let _ = tablet.with_service(TabletService::stop_live);
+        }
+    };
+    close_at_session_end(hub, narration.as_deref(), &backup_dir(), ink_safe, || {
+        remember();
+        stop_tablet();
+    });
 }
 
-/// The ink first, which takes least and loses most: it ends up on disk within moments. Then the
-/// recording under way: a plain copy of its sound, then its pages, which encoding can make far
-/// longer than Windows waits ([`narration::finish_live_ending`]). The copy goes once the pages
-/// holding the sound are written to the library; a page backed up before the sound joined it
-/// keeps only its last copy. `remember` tells the assistant's bridge, after each step.
+/// The ink first, which takes least and loses most: it ends up on disk within moments, even when the
+/// library's drive stalls ([`close_session`]), and `ink_safe` is called. Then the
+/// recordings: that of the editor stays in its file ([`narration::leave_in_file`]), that of live
+/// mode goes to its pages, which encoding can make far longer than Ardoise has left. Its file
+/// (`narration::kept`) goes once the pages holding the sound are written to the library; a page
+/// backed up before the sound joined it keeps only its last copy. `after` runs after each step.
 pub(crate) fn close_at_session_end(
     hub: &LiveHub,
     narration: Option<&NarrationRuntime>,
     backup: &Path,
-    remember: impl Fn(),
+    ink_safe: &(dyn Fn() + Sync),
+    after: impl Fn(),
 ) {
-    let first = close_session(hub, backup);
-    remember();
-    let Some(ended) = narration.and_then(|narration| narration::finish_live_ending(narration, hub))
-    else {
+    let first = close_session(hub, backup, ink_safe);
+    after();
+    let Some(narration) = narration else {
         return;
     };
-    if let Some(copy) = &ended.copy {
-        log_backup(
-            backup,
-            &format!("copy of the recording under way: {}", copy.display()),
-        );
+    // One stopped a moment ago may still be on its way.
+    let finished = narration::finish_live(narration, hub);
+    if finished.is_none() {
+        narration::leave_in_file(narration);
     }
-    if let Err(error) = &ended.saved {
-        log_narration_failure(error, backup);
+    let settled = narration.wait_settled();
+    if finished.is_none() && !settled && !narration.waits_for_pages() {
+        return;
     }
-    let left = close_session(hub, backup);
-    remember();
-    // A page copied before the sound joined it, and written again since (to the library, or to a
-    // copy of its own with the sound): its first copy is one too many.
-    for (index, copy) in &first {
-        let again = left.iter().find(|(page, _)| page == index);
-        if let Ok(path) = copy
-            && again.is_none_or(|(_, copy)| copy.is_ok())
-            && std::fs::remove_file(path).is_ok()
-        {
-            log_backup(
-                backup,
-                &format!(
-                    "page {}: backup copy {} removed, the page was written again since",
-                    index + 1,
-                    path.display()
-                ),
-            );
-        }
-    }
-    // The sound's copy goes only once every page is in the library: a page left out, even one
-    // whose own copy could not be written either, may leave it the only one.
-    if ended.saved.is_ok()
-        && left.is_empty()
-        && let Some(copy) = &ended.copy
+    if let Some(FinishedLive { saved, file }) = finished
+        && let Some(error) = narration_failure(saved)
     {
-        let _ = std::fs::remove_file(copy);
+        log_narration_failure(&error, file.as_deref(), backup);
+    }
+    let left = close_session(hub, backup, ink_safe);
+    after();
+    remove_older_copies(&first, &left, backup);
+    // The sound's file goes only once every page is in the library: a page left out, even one whose
+    // own copy could not be written either, may leave it the only one.
+    if left.is_empty() {
+        narration.pages_written();
     }
 }
 
@@ -284,15 +355,52 @@ pub fn backup_dir() -> PathBuf {
         .join("live-backup")
 }
 
-/// Stops the session and writes its pages to the library; every page that cannot be written
-/// there gets a complete copy in `backup`, whose path is logged (standard error, and
-/// `live-backup.log` next to the copies, since a windowed app has no console). Returns each page
-/// left out of the library (0-based) with its copy, or why it has none: empty when every page is
-/// in the library.
-fn close_session(hub: &LiveHub, backup: &Path) -> Vec<(usize, std::io::Result<PathBuf>)> {
-    if let Err(error) = hub.stop() {
-        eprintln!("live mode: cannot write the pages to the library when closing: {error}");
-    }
+/// The backup copies of pages, or why there is none ([`LiveHub::back_up_unsaved`]).
+type Copies = Vec<(usize, std::io::Result<PathBuf>)>;
+
+/// Stops the session, writes its pages, and copies to `backup` those the library does not have.
+/// A library that takes more than [`LIBRARY_PATIENCE`] is not waited for: the copies are made
+/// meanwhile, and removed if it takes the pages in the end. `ink_safe` is called once every page is in
+/// one place or the other, and when nothing more can be done for one that is not. Returns each page
+/// left out of the library (0-based) with its copy, or why it has none: empty when every page is in
+/// the library.
+fn close_session(hub: &LiveHub, backup: &Path, ink_safe: &(dyn Fn() + Sync)) -> Copies {
+    let (written, waits) = std::sync::mpsc::channel::<()>();
+    let meanwhile = std::thread::scope(|scope| {
+        let copies = std::thread::Builder::new()
+            .name("live-backup".to_owned())
+            .spawn_scoped(scope, move || {
+                if waits.recv_timeout(LIBRARY_PATIENCE) != Err(RecvTimeoutError::Timeout) {
+                    return Copies::new();
+                }
+                let copies = back_up(hub, backup);
+                // Without its copy, a page has only the library to wait for.
+                if copies.iter().all(|(_, copy)| copy.is_ok()) {
+                    ink_safe();
+                }
+                copies
+            });
+        if let Err(error) = hub.stop() {
+            eprintln!("live mode: cannot write the pages to the library when closing: {error}");
+        }
+        drop(written);
+        match copies.map(std::thread::ScopedJoinHandle::join) {
+            Ok(copies) => copies.unwrap_or_default(),
+            Err(error) => {
+                eprintln!("live mode: a library that stalls would hold the last pages: {error}");
+                Copies::new()
+            }
+        }
+    });
+    let unsaved = back_up(hub, backup);
+    ink_safe();
+    remove_older_copies(&meanwhile, &unsaved, backup);
+    unsaved
+}
+
+/// Copies the pages that are not in the library to `backup`, and logs it (standard error, and
+/// `live-backup.log` next to the copies, since a windowed app has no console).
+fn back_up(hub: &LiveHub, backup: &Path) -> Copies {
     let unsaved = hub.back_up_unsaved(backup);
     for (index, copy) in &unsaved {
         let line = match copy {
@@ -310,6 +418,27 @@ fn close_session(hub: &LiveHub, backup: &Path) -> Vec<(usize, std::io::Result<Pa
         log_backup(backup, &line);
     }
     unsaved
+}
+
+/// Removes the copies of `first` whose page was written since: to the library, or to a later copy
+/// (`left`), which has its sound too.
+fn remove_older_copies(first: &Copies, left: &Copies, backup: &Path) {
+    for (index, copy) in first {
+        let again = left.iter().find(|(page, _)| page == index);
+        if let Ok(path) = copy
+            && again.is_none_or(|(_, copy)| copy.is_ok())
+            && std::fs::remove_file(path).is_ok()
+        {
+            log_backup(
+                backup,
+                &format!(
+                    "page {}: backup copy {} removed, the page was written again since",
+                    index + 1,
+                    path.display()
+                ),
+            );
+        }
+    }
 }
 
 /// Appends `line` (with the time) to `live-backup.log` in `dir`. Best effort.
@@ -346,18 +475,42 @@ pub async fn live_subscribe(
 
 /// What a new session needs, from what the app knows now.
 fn start_options(context: &AppContext, tablet: &TabletRuntime, library: Library) -> StartOptions {
-    let size = tablet
-        .with_service(|service| tablet_size(&service.status()))
-        .ok()
-        .flatten()
-        .unwrap_or(ardoise_core::note::A4_LANDSCAPE);
+    let slate = orientation_setting(context);
+    let (size, orientation) = tablet
+        .with_service(|service| first_page(&service.status(), slate))
+        .unwrap_or((ardoise_core::note::A4_LANDSCAPE, slate));
     StartOptions {
         library,
         french: report_language(context) == "fr",
         size,
-        orientation: orientation_setting(context),
+        orientation,
         button: button_setting(context),
     }
+}
+
+/// The page a new session starts with (the tablet's drawing area) and how it is held: those of the
+/// tablet it waits for, so that what is written on the computer meanwhile is on its page already.
+/// That is the tablet connected, else the blackboard when it is the only one known, else the Slate,
+/// held as `slate` says: the choice the live window shows (`onBoard` in `LiveView.svelte`). Another
+/// tablet may still come first: the page then takes its shape (`LiveSession::started`).
+fn first_page(status: &TabletStatus, slate: Orientation) -> (PageSize, Orientation) {
+    let knows = |kind| status.known.iter().any(|tablet| tablet.kind == kind);
+    let slate_known = status.registered.is_some() || knows(TabletKind::Slate);
+    let kind = status
+        .active
+        .unwrap_or(if knows(TabletKind::Blackboard) && !slate_known {
+            TabletKind::Blackboard
+        } else {
+            TabletKind::Slate
+        });
+    let orientation = match kind {
+        TabletKind::Slate => slate,
+        TabletKind::Blackboard => {
+            Orientation::from_quarter_turns(status.options.board_position.quarter_turns())
+        }
+    };
+    let size = tablet_size(status, kind).unwrap_or(ardoise_core::note::A4_LANDSCAPE);
+    (size, orientation)
 }
 
 /// Hands a new session to the tablet service (a session already running just gives its snapshot).
@@ -382,28 +535,62 @@ fn start_streaming(
     }
 }
 
+/// What `live_start` and `live_resume` answer (`LiveStarted` in `live.ts`): the session, and what
+/// became of the sound of the one before.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveStarted {
+    #[serde(flatten)]
+    pub snapshot: LiveSnapshot,
+    /// The recording of the session before could not join its pages: as [`LiveStopped::narration`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_narration: Option<CommandError>,
+}
+
 /// Starts live mode (or returns the session running): a new session waits for the tablet,
 /// which streams as soon as it is connected.
 #[tauri::command]
-pub async fn live_start(
-    context: State<'_, AppContext>,
-    tablet: State<'_, TabletRuntime>,
-    runtime: State<'_, LiveRuntime>,
-    narration: State<'_, NarrationRuntime>,
-) -> CommandResult<LiveSnapshot> {
-    let library = library_of(&context)?;
-    // A narration still recording for a session that stopped by itself (the tablet's service
-    // left live mode) belongs to that session's pages, not to the new one.
-    if !runtime.hub.page_position().is_some_and(|p| p.running) {
-        finish_live_narration(&narration, &runtime.hub);
+pub async fn live_start(app: AppHandle) -> CommandResult<LiveStarted> {
+    // The sound of the session before may still have to be encoded, and its pages written: off the
+    // async runtime's threads.
+    crate::notes::blocking(move || {
+        let context = app.state::<AppContext>();
+        let tablet = app.state::<TabletRuntime>();
+        let runtime = app.state::<LiveRuntime>();
+        let narration = app.state::<NarrationRuntime>();
+        let library = library_of(&context)?;
+        // A narration still recording for a session that stopped by itself (the tablet's service
+        // left live mode) belongs to that session's pages, not to the new one.
+        let mut previous_narration = None;
+        if !runtime.hub.page_position().is_some_and(|p| p.running) {
+            previous_narration = finish_live_narration(&narration, &runtime.hub, &backup_dir());
+        }
+        pages_first_now(&tablet)?;
+        let options = start_options(&context, &tablet, library);
+        let start = runtime
+            .hub
+            .start(options)
+            .map_err(LiveError::command_error)?;
+        started(start, &tablet, &runtime.hub, &narration, previous_narration)
+    })
+    .await
+}
+
+/// The session `start` streams from the tablet; the one before is written, with its sound.
+fn started(
+    start: Start,
+    tablet: &TabletRuntime,
+    hub: &LiveHub,
+    narration: &NarrationRuntime,
+    previous_narration: Option<CommandError>,
+) -> CommandResult<LiveStarted> {
+    if matches!(start, Start::New { .. }) {
+        narration.pages_written();
     }
-    pages_first_now(&tablet)?;
-    let options = start_options(&context, &tablet, library);
-    let start = runtime
-        .hub
-        .start(options)
-        .map_err(LiveError::command_error)?;
-    start_streaming(start, &tablet, &runtime.hub)
+    Ok(LiveStarted {
+        snapshot: start_streaming(start, tablet, hub)?,
+        previous_narration,
+    })
 }
 
 /// The blackboard connected holds stored pages and may not sync them first (the automatic sync
@@ -457,7 +644,7 @@ fn refused_now(
 /// `live_stop` would end it (its narration, its pages, what the assistant remembers of it); a
 /// note that cannot be read leaves it running.
 #[tauri::command]
-pub async fn live_resume(app: AppHandle, path: String) -> CommandResult<LiveSnapshot> {
+pub async fn live_resume(app: AppHandle, path: String) -> CommandResult<LiveStarted> {
     // Reading the note and writing the old session's pages take disk time: off the async
     // runtime's threads.
     crate::notes::blocking(move || {
@@ -476,7 +663,7 @@ pub async fn live_resume(app: AppHandle, path: String) -> CommandResult<LiveSnap
             .unwrap_or_default();
         refused_now(active, board_position, sheet)?;
         pages_first_now(&tablet)?;
-        finish_live_narration(&narration, &runtime.hub);
+        let previous_narration = finish_live_narration(&narration, &runtime.hub, &backup_dir());
         if runtime.hub.page_position().is_some_and(|p| p.running) {
             // Without a running service there is nothing to stop on the tablet's side.
             let _ = tablet.with_service(TabletService::stop_live);
@@ -488,7 +675,7 @@ pub async fn live_resume(app: AppHandle, path: String) -> CommandResult<LiveSnap
             .hub
             .resume(options, path)
             .map_err(LiveError::command_error)?;
-        start_streaming(start, &tablet, &runtime.hub)
+        started(start, &tablet, &runtime.hub, &narration, previous_narration)
     })
     .await
 }
@@ -504,8 +691,8 @@ pub struct LiveStopped {
     /// The resumed sheets that went on in a new note, in this session (the last write included).
     pub forks: Vec<ForkedSheet>,
     /// The recording still running when live mode stopped could not join its pages: why, in the
-    /// usual `{ code, message }`. `narrationTooLong` and `narrationUnreadable` say where its sound
-    /// is kept.
+    /// usual `{ code, message }`. `narrationTooLong`, `narrationUnreadable` and `narrationNoPage` say
+    /// where its sound is kept.
     pub narration: Option<CommandError>,
 }
 
@@ -530,10 +717,11 @@ pub async fn live_stop(app: AppHandle) -> CommandResult<LiveStopped> {
         let tablet = app.state::<TabletRuntime>();
         let runtime = app.state::<LiveRuntime>();
         let narration = app.state::<NarrationRuntime>();
-        let recording = finish_live_narration(&narration, &runtime.hub);
+        let recording = finish_live_narration(&narration, &runtime.hub, &backup_dir());
         // Without a running service there is nothing to stop on the tablet's side.
         let _ = tablet.with_service(TabletService::stop_live);
         let answer = stopped(&runtime.hub, recording)?;
+        narration.pages_written();
         // Images staged in the Fond tab and never set (an import left, a refused `set`) are let go:
         // the pages hold their own pixels, and the editor is never open with live mode.
         crate::background::staging().clear();

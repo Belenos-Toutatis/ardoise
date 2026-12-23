@@ -7,6 +7,7 @@
    * reported (`readings`), the settings the address and the date (`detailed`).
    */
   import { errorMessage } from '../../lib/api';
+  import { question } from '../../lib/focus';
   import { currentLocale, t } from '../../lib/i18n.svelte';
   import { formatDate } from '../../lib/library-logic';
   import type { TabletKind } from '../../lib/tablet';
@@ -32,6 +33,7 @@
   } = $props();
 
   let confirming = $state<TabletKind | null>(null);
+  let root = $state<HTMLElement>();
   /** The flow that is open to add a tablet. */
   let adding = $state<TabletKind | null>(null);
 
@@ -68,7 +70,7 @@
   }
 </script>
 
-<div class="known-tablets" data-slot="known-tablets">
+<div bind:this={root} class="known-tablets" data-slot="known-tablets">
   {#each known as entry (entry.kind)}
     {@const read = readings && device !== null && device.kind === entry.kind ? device : null}
     <div class="known" data-slot="known-tablet" data-kind={entry.kind} data-connected={tablet.active === entry.kind}>
@@ -129,7 +131,15 @@
         <p class="muted small">{entry.model}</p>
       {/if}
       {#if confirming === entry.kind}
-        <div class="confirm" role="alertdialog" aria-label={t('settings.tabletForget')}>
+        <div
+          class="confirm"
+          role="alertdialog"
+          aria-label={t('settings.tabletForget')}
+          use:question={{
+            oncancel: () => (confirming = null),
+            back: () => root?.querySelector<HTMLElement>(`[data-action="forget"][data-kind="${entry.kind}"]`),
+          }}
+        >
           <p>
             {entry.kind === 'blackboard'
               ? t('settings.boardForgetConfirm')
@@ -139,7 +149,7 @@
             <button type="button" class="button danger" data-action="forget-yes" data-kind={entry.kind} onclick={() => forget(entry.kind)}>
               {t('settings.tabletForgetYes')}
             </button>
-            <button type="button" class="button" data-action="forget-no" onclick={() => (confirming = null)}>
+            <button type="button" class="button" data-action="forget-no" data-cancel onclick={() => (confirming = null)}>
               {t('settings.cancel')}
             </button>
           </div>

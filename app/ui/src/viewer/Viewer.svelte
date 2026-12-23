@@ -176,8 +176,21 @@
   const sheet = $derived(viewer.screen === 'waiting' || viewer.shown !== null);
 </script>
 
-<svelte:window onmousemove={wake} onpointerdown={wake} onpointermove={wake} {onkeydown} ontouchstart={wake} />
-<svelte:document onfullscreenchange={() => (fullscreen = !!document.fullscreenElement)} />
+<svelte:window
+  onmousemove={wake}
+  onpointerdown={wake}
+  onpointermove={wake}
+  {onkeydown}
+  ontouchstart={wake}
+  onpageshow={() => stream.wake()}
+  ononline={() => stream.wake()}
+/>
+<svelte:document
+  onfullscreenchange={() => (fullscreen = !!document.fullscreenElement)}
+  onvisibilitychange={() => {
+    if (document.visibilityState === 'visible') stream.wake();
+  }}
+/>
 
 <!-- A double click is a shortcut for the button, which keyboards use. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -319,6 +332,15 @@
     font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
     font-size: 16px;
     line-height: 1.5;
+  }
+
+  /* The code form on a low phone screen: centred while it fits, else scrolled from its top. */
+  .viewer[data-screen='code'] {
+    overflow-y: auto;
+  }
+
+  .viewer[data-screen='code'] > :global(*) {
+    margin-block: auto;
   }
 
   .viewer.idle,

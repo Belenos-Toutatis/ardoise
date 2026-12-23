@@ -179,6 +179,13 @@ struct Inner {
     listed: Arc<Vec<Listed>>,
 }
 
+impl Inner {
+    /// Whether the pass of `generation` may go on.
+    fn goes_on(&self, generation: u64) -> bool {
+        self.generation == generation && !self.quit && !self.stopped
+    }
+}
+
 struct Shared {
     services: Services,
     inner: Mutex<Inner>,
@@ -314,7 +321,7 @@ impl Indexer {
     pub fn stop(&self) {
         self.bump(|inner| inner.stopped = true);
         self.shared
-            .publish(true, |status| status.state = IndexState::Stopped);
+            .publish(None, true, |status| status.state = IndexState::Stopped);
     }
 
     pub fn resume(&self) {
@@ -343,10 +350,10 @@ impl Indexer {
     pub fn search_in(&self, query: &str, notes: &[Listed]) -> ListedSearch {
         let words = query_words(query);
         let language = lock(&self.shared.inner).status.language;
-        // Read without a lock: the MCP server may be another process than the app, and there
-        // are few of them.
+        // Read without a lock: the MCP server may be another process than the app.
         unlocked("reading the corrections");
-        let corrections = self.shared.disk.corrections();
+        let ids = notes.iter().map(|note| note.id.as_str());
+        let corrections = self.shared.disk.corrections(ids);
         let corrected: HashSet<&str> = corrections.keys().map(|(id, _)| id.as_str()).collect();
 
         // Corrected notes whose strokes are not known for the version listed: read once (the
@@ -541,9 +548,14 @@ impl Drop for Indexer {
 }
 
 impl Shared {
-    /// Applies `change` to the status and tells the interface (`force`, or not too often).
-    fn publish(&self, force: bool, change: impl FnOnce(&mut IndexStatus)) {
+    /// Applies `change` to the status and tells the interface (`force`, or not too often). A
+    /// pass gives its generation: once it must end (stopped, or a newer request), what it still
+    /// has to say changes nothing, so that a stop is never taken for the end of the reading.
+    fn publish(&self, pass: Option<u64>, force: bool, change: impl FnOnce(&mut IndexStatus)) {
         let mut inner = lock(&self.inner);
+        if pass.is_some_and(|generation| !inner.goes_on(generation)) {
+            return;
+        }
         let before = inner.status.clone();
         change(&mut inner.status);
         let due = inner
@@ -561,8 +573,7 @@ impl Shared {
 
     /// Whether the pass of `generation` may go on.
     fn still(&self, generation: u64) -> bool {
-        let inner = lock(&self.inner);
-        inner.generation == generation && !inner.quit && !inner.stopped
+        lock(&self.inner).goes_on(generation)
     }
 
     /// Waits while live mode or the presentation runs; `false` when the pass must end.
@@ -575,13 +586,13 @@ impl Shared {
             unlocked("asking whether live mode runs");
             if !(self.services.busy)() {
                 if paused {
-                    self.publish(true, |s| s.state = IndexState::Indexing);
+                    self.publish(Some(generation), true, |s| s.state = IndexState::Indexing);
                 }
                 return true;
             }
             if !paused {
                 paused = true;
-                self.publish(true, |s| s.state = IndexState::Paused);
+                self.publish(Some(generation), true, |s| s.state = IndexState::Paused);
             }
             let inner = lock_for_wait(&self.inner);
             if inner.generation == generation && !inner.quit {
@@ -622,7 +633,7 @@ impl Shared {
     fn unavailable(&self, reason: &'static str, language: Option<Language>, generation: u64) {
         lock(&self.inner).current.clear();
         self.set_ready(generation);
-        self.publish(true, |s| {
+        self.publish(Some(generation), true, |s| {
             *s = IndexStatus {
                 state: IndexState::Unavailable,
                 reason: Some(reason),
@@ -813,7 +824,7 @@ fn pass(shared: &Shared, generation: u64) {
         return;
     }
     lock(&shared.inner).current = current;
-    shared.publish(true, |s| {
+    shared.publish(Some(generation), true, |s| {
         *s = IndexStatus {
             state: IndexState::Indexing,
             reason: None,
@@ -837,7 +848,7 @@ fn pass(shared: &Shared, generation: u64) {
             Ok(loaded) => loaded,
             Err(_) => {
                 failed += 1;
-                shared.publish(false, |s| s.failed = failed);
+                shared.publish(Some(generation), false, |s| s.failed = failed);
                 continue;
             }
         };
@@ -873,7 +884,7 @@ fn pass(shared: &Shared, generation: u64) {
                 }
                 Err(_) => {
                     failed += 1;
-                    shared.publish(false, |s| s.failed = failed);
+                    shared.publish(Some(generation), false, |s| s.failed = failed);
                     continue;
                 }
             }
@@ -883,11 +894,11 @@ fn pass(shared: &Shared, generation: u64) {
         }
         lock(&shared.inner).current.insert(entry.path.clone(), key);
         done += 1;
-        shared.publish(false, |s| s.done = done);
+        shared.publish(Some(generation), false, |s| s.done = done);
     }
 
     finish(shared, library.root(), &notes);
-    shared.publish(true, |s| s.state = IndexState::Idle);
+    shared.publish(Some(generation), true, |s| s.state = IndexState::Idle);
 }
 
 /// End of a complete pass: forget the files no longer there and the entries made useless.
@@ -905,26 +916,8 @@ fn finish(shared: &Shared, root: &Path, notes: &[ardoise_core::library::NoteEntr
         cache.retain_files(root, &present);
         cache.retain_entries(&in_use);
     }
-    // A correction of another version of a note is removed only once the note, read again
-    // now, has other strokes: it may be for an edit made after this pass listed the library
-    // (another process, the MCP server, writes them at any time).
-    let paths: HashMap<&str, &Path> = notes
-        .iter()
-        .map(|note| (note.id.as_str(), note.path.as_path()))
-        .collect();
-    let is_current = |correction: &Correction| {
-        let Some(path) = paths.get(correction.id.as_str()) else {
-            return false;
-        };
-        unlocked("reading a note");
-        // A note that cannot be read now is not judged: its correction stays.
-        read_note(path).map_or(true, |file| {
-            file.note.id != correction.id
-                || strokes_hash(&recognizable_strokes(&file.note)) == correction.strokes
-        })
-    };
     unlocked("pruning the cache");
-    shared.disk.prune(&in_use, &is_current);
+    shared.disk.prune(&in_use);
     shared.flush();
 }
 
@@ -1297,7 +1290,7 @@ mod tests {
         assert_eq!(h.indexer.search("chat").len(), 1);
 
         // The correction is bound to the ink: written again, then the note is edited, it is
-        // not found any more (and the pruning at the end of the next pass removes the file).
+        // not found any more (its file stays, for the day the ink is again the one it is for).
         disk.set_correction_for(&note, Language::Fr, "Le renard")
             .unwrap();
         assert_eq!(h.indexer.search("renard").len(), 1);
@@ -1314,7 +1307,43 @@ mod tests {
             .flatten()
             .filter(|e| e.file_name().to_string_lossy().ends_with("-fix.json"))
             .count();
-        assert_eq!(leftover, 0, "the older version's correction is pruned");
+        assert_eq!(leftover, 1, "the correction of the older ink is kept");
+
+        // The first ink is back: so is its correction.
+        let mut loaded = library.read(&cat).unwrap();
+        loaded.file.note.strokes = written(&[0, 1, 2]);
+        library.save(&cat, &loaded.file, &loaded.stamp).unwrap();
+        h.indexer.refresh();
+        h.wait("the note as it was", |_| {
+            !h.indexer.search("renard").is_empty()
+        });
+        h.indexer.shutdown();
+    }
+
+    #[test]
+    fn a_correction_applies_again_once_a_hidden_layer_is_shown() {
+        let (dir, library) = library();
+        let cat = create(&library, "Chat", &[0, 1]);
+        let h = harness(dir.path(), Fake::new(&[Language::Fr]));
+        h.idle(1);
+        let note = library.read(&cat).unwrap().file.note;
+        let disk = CacheDir::new(h._cache.path());
+        disk.set_correction_for(&note, Language::Fr, "Le renard")
+            .unwrap();
+
+        let show = |visible: bool| {
+            let mut loaded = library.read(&cat).unwrap();
+            loaded.file.note.layers[0].visible = visible;
+            library.save(&cat, &loaded.file, &loaded.stamp).unwrap();
+            let generation = h.indexer.refresh();
+            h.wait("the pass", |s| {
+                h.indexer.ready(generation) && s.state == IndexState::Idle
+            });
+        };
+        show(false);
+        assert!(h.indexer.search("renard").is_empty());
+        show(true);
+        assert_eq!(h.indexer.search("renard").len(), 1);
         h.indexer.shutdown();
     }
 
@@ -1475,6 +1504,60 @@ mod tests {
         h.idle(4);
         assert_eq!(h.indexer.search("energie").len(), 1);
         h.indexer.shutdown();
+    }
+
+    /// "Stop" pressed once the last note is read, while the pass cleans up.
+    #[test]
+    fn a_stop_during_the_end_of_a_pass_stays_a_stop() {
+        let (dir, library) = library();
+        create(&library, "Chat", &[1]);
+        let root = dir.path().to_path_buf();
+        let cache = tempfile::tempdir().unwrap();
+        // Slower than `NOTIFY_INTERVAL`: the progress of the only note is told at once, from the
+        // pass itself, after its last check.
+        let fake = Fake::slow(&[Language::Fr], NOTIFY_INTERVAL + Duration::from_millis(50));
+        let slot: Arc<std::sync::OnceLock<Indexer>> = Arc::default();
+        let seen = slot.clone();
+        let pressed = AtomicBool::new(false);
+        let started = slot.set(Indexer::start(Services {
+            background: fake.clone(),
+            on_demand: fake.clone(),
+            config: Box::new(move || IndexConfig {
+                library: Some(root.clone()),
+                setting: HandwritingLanguage::Auto,
+                interface: Language::Fr,
+            }),
+            busy: Box::new(|| false),
+            notify: Box::new(move |status| {
+                let last_read = status.state == IndexState::Indexing && status.done == 1;
+                if last_read && !pressed.swap(true, Ordering::SeqCst) {
+                    seen.wait().stop();
+                }
+            }),
+            cache_dir: cache.path().to_path_buf(),
+            pause_poll: Duration::from_millis(5),
+        }));
+        assert!(started.is_ok());
+        let indexer = slot.wait();
+        let wait = |what: &str, done: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !done() {
+                assert!(Instant::now() < deadline, "timed out waiting for {what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait("the stop", &|| lock(&indexer.shared.inner).stopped);
+        // The listing a stopped indexer makes comes after the end of the pass.
+        wait("the end of the pass", &|| {
+            indexer.ready(indexer.generation())
+        });
+        assert_eq!(indexer.status().state, IndexState::Stopped);
+
+        // So "Resume" is offered, and what is new is read.
+        create(&library, "Nouvelle", &[5]);
+        indexer.resume();
+        wait("the new note", &|| !indexer.search("energie").is_empty());
+        indexer.shutdown();
     }
 
     #[test]

@@ -29,6 +29,7 @@ use tauri::{AppHandle, State};
 
 use crate::AppContext;
 use crate::commands::{CommandError, current_state};
+use crate::library::library_folder;
 use crate::tablet::{TabletPause, store_page_in};
 
 /// What the interface receives during a run (see `app/ui/src/lib/diagnostic.ts`).
@@ -386,12 +387,7 @@ pub fn diagnostic_start(
     let library = if options.simulated {
         simulation_library().map_err(|e| CommandError::new("libraryInit", e))?
     } else {
-        let state = current_state(&context);
-        PathBuf::from(
-            state
-                .library()
-                .ok_or_else(|| CommandError::new("noLibrary", "no library chosen"))?,
-        )
+        library_folder(&context)?
     };
     let language = report_language(&context);
     let notes = NoteImport::new(&context);

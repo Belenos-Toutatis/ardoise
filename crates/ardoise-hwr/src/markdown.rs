@@ -25,13 +25,14 @@ pub fn escape(text: &str) -> String {
     guard_block_start(escape_inline(text))
 }
 
-/// `text` with a backslash before each character Markdown would take for inline formatting.
+/// `text` with a backslash before each character Markdown would take for inline formatting (`$`
+/// included: the viewers with maths make a formula of what stands between two of them).
 fn escape_inline(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 4);
     for c in text.chars() {
         if matches!(
             c,
-            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '~' | '|' | '&'
+            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '~' | '|' | '&' | '$'
         ) {
             out.push('\\');
         }
@@ -186,6 +187,8 @@ mod tests {
         assert_eq!(escape("12. douze"), r"12\. douze");
         assert_eq!(escape("3 pommes"), "3 pommes");
         assert_eq!(escape("é à ç 2 + 2"), "é à ç 2 + 2");
+        // Two dollars on a line would make a formula of what is between them.
+        assert_eq!(escape("3 $/kg ou 2$"), r"3 \$/kg ou 2\$");
     }
 
     #[test]

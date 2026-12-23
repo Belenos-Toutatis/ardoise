@@ -242,7 +242,8 @@ const AUTO_EXPORT_LOG_LINES: usize = 200;
 
 /// Adds the `failures` of an automatic export (a note, why) to [`AUTO_EXPORT_LOG`], one line each
 /// with the local time. The library is a synced folder: the file is rewritten whole, atomically,
-/// never appended to in place. Nothing is written when there is no failure.
+/// never appended to in place. Nothing is written when there is no failure, nor when the library
+/// folder is gone (it is not made again).
 fn log_auto_export_failures(
     root: &Path,
     failures: &[(PathBuf, String)],
@@ -254,7 +255,7 @@ fn log_auto_export_failures(
     let dir = root
         .join(ardoise_core::library::META_DIR)
         .join(ardoise_device::log::DIAGNOSTICS_DIR);
-    std::fs::create_dir_all(&dir)?;
+    ardoise_core::library::make_dir_in(root, &dir)?;
     let path = dir.join(AUTO_EXPORT_LOG);
     let mut lines: Vec<String> = match std::fs::read_to_string(&path) {
         Ok(text) => text.lines().map(str::to_owned).collect(),
@@ -1156,6 +1157,10 @@ mod tests {
         assert_eq!(text.lines().count(), AUTO_EXPORT_LOG_LINES);
         assert!(text.lines().next().unwrap().ends_with("failed: error 5"));
         assert!(text.lines().last().unwrap().ends_with("failed: error 204"));
+        // The library's folder renamed or unplugged: no empty one is made under its name.
+        let gone = dir.path().join("Notes");
+        assert!(log_auto_export_failures(&gone, &[(note, "gone".into())], now).is_err());
+        assert!(!gone.exists());
     }
 
     /// An automatic export that cannot be written (Q28), through the app's page store and the

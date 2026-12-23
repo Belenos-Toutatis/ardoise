@@ -23,6 +23,8 @@
 
   /** Background images of the notes after the oldest, which the assembly does not keep. */
   let droppedImages = $state(0);
+  /** One of the notes has a narration, which the assembly does not keep. */
+  let narrated = $state(false);
   onMount(() => {
     api
       .backgroundImageNames(oldestFirst(notes).map((n) => n.path))
@@ -30,6 +32,17 @@
       .catch(() => {
         // Not known: nothing to say.
       });
+    let open = true;
+    void (async () => {
+      for (const { path } of notes) {
+        if (!open || narrated) return;
+        // A sound that cannot be read is not carried over either, but it is not known: nothing to say.
+        narrated = (await api.narrationInfo(path).catch(() => null)) !== null;
+      }
+    })();
+    return () => {
+      open = false;
+    };
   });
 
   let layout = $state<MergeLayout>('overlay');
@@ -82,6 +95,9 @@
       <p class="muted small" data-slot="assemble-dropped-images">{droppedImages === 1
           ? t('background.assemble.droppedOne')
           : t('background.assemble.droppedMany', { count: droppedImages })}</p>
+    {/if}
+    {#if narrated}
+      <p class="muted small" data-slot="assemble-narrations">{t('library.assemble.narrations')}</p>
     {/if}
 
     <label class="field">

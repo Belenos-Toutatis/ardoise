@@ -106,11 +106,11 @@ impl LiveSession {
         self.edit_strokes(page, revision, edit.checked()?, out)
     }
 
-    fn undo(&mut self, out: &mut Vec<LiveEvent>) -> bool {
+    pub(crate) fn undo(&mut self, out: &mut Vec<LiveEvent>) -> bool {
         self.undo_edit(self.current(), None, out).unwrap()
     }
 
-    fn redo(&mut self, out: &mut Vec<LiveEvent>) -> bool {
+    pub(crate) fn redo(&mut self, out: &mut Vec<LiveEvent>) -> bool {
         self.redo_edit(self.current(), None, out).unwrap()
     }
 }

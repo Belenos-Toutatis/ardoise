@@ -25,7 +25,7 @@ const NOTE = "Cours d'optique";
 /** `ardoise.exe --mcp` of the copy the runner started, with the same LOCALAPPDATA. */
 function startMcp(app) {
   const child = spawn(join(app.dir, 'ardoise.exe'), ['--mcp'], {
-    env: { ...process.env, LOCALAPPDATA: join(app.dir, 'LocalAppData') },
+    env: { ...process.env, APPDATA: join(app.dir, 'RoamingAppData'), LOCALAPPDATA: join(app.dir, 'LocalAppData') },
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
   });

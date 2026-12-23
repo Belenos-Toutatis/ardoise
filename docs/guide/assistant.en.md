@@ -194,7 +194,7 @@ overwrites a file: a name that is taken gets " (2)". A few details:
   a PDF** in Ardoise.
 - The **images** do not have the bookmarks (they serve the editor).
 - The `.txt`, `.md` and `.docx` files made by `export_note` hold the recognised handwriting (or its correction) and the
-  text typed on the page, in reading order: text frames as entered, equations as their LaTeX source (between `$…$` in
+  text typed on the shown layers, in reading order: text frames as entered, equations as their LaTeX source (between `$…$` in
   Markdown, a plain paragraph in Word). Drawings are added in `.md` and `.docx`, except for notes whose handwriting
   cannot be recognised on this PC: they then give the typed text only.
 
@@ -204,8 +204,9 @@ overwrites a file: a name that is taken gets " (2)". A few details:
 |---|---|---|
 | search and the text exports to use a right text | "Windows read *ohn* instead of *Ohm*: correct my note's transcription." | `set_note_text` |
 
-The correction stays in the handwriting memory of **this PC**, never in the note, and only holds while the note's ink
-does not change; an empty text removes it. It only concerns handwriting, not typed text.
+The correction stays in the handwriting memory of **this PC**, never in the note, and only holds for the ink read that
+day: when the ink changes it is no longer used, and it is used again when that ink is back (a layer hidden, then shown
+again, for example). An empty text removes it. It only concerns handwriting, not typed text.
 
 **Retouch the ink, on a copy** (next chapter):
 

@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 
 use ardoise_core::format::{self, NoteFile};
 use ardoise_core::fsutil::remove_file_with_retry;
-use ardoise_core::library::{Library, LoadedNote, SavedNote};
+use ardoise_core::library::{Library, LoadedNote, NoteEntry, SavedNote};
 use ardoise_core::note::{Background, Layer, Note, Origin, PageSize, Timing};
 use ardoise_core::settings::{BoardPosition, Orientation};
 use ardoise_ink::{Point, Rgba, Stroke, Tool};
@@ -174,6 +174,12 @@ pub fn original_kind(file: &NoteFile) -> TabletKind {
 /// December 2021 (research note §1).
 pub const EARLIEST_BOARD_PAGE: i64 = 1_577_836_800;
 
+/// A page of the Slate dated before this (2016-01-01 00:00:00 UTC, Unix seconds) has a clock that
+/// was never set, whose two-digit year counts from 2000 (`ardoise_proto::time`): its note is dated
+/// by the import. **Supposed**: what the tablet's clock says before it is set is not known; its
+/// firmware is of August 2016 at the earliest (`B160805A`, protocol.md §4.2).
+pub const EARLIEST_SLATE_PAGE: i64 = 1_451_606_400;
+
 /// Nominal diameter of the tablet's pen, in device units (0.6 mm, the editor's default pen).
 pub const TABLET_PEN_WIDTH: f32 = 60.0;
 /// Interval between two samples of the tablet (protocol.md §6).
@@ -253,6 +259,12 @@ pub fn page_note_id(page: &DownloadedPage) -> String {
     hash.write(&(page.bytes.len() as u64).to_le_bytes());
     hash.write(&page.bytes);
     uuid_text(hash.0.to_be_bytes(), 0x80)
+}
+
+/// Whether `id` is made like a page's ([`page_note_id`]: a UUID of version 8). No other note's is:
+/// a duplicate, a part of a split, a merged note, a retouched copy have a random one (version 4).
+fn is_page_note_id(id: &str) -> bool {
+    id.len() == 36 && id.as_bytes().get(14) == Some(&b'8')
 }
 
 /// A point of the tablet in page coordinates: turned by the quarter turns of `orientation`
@@ -500,7 +512,7 @@ pub fn page_kind(bytes: &[u8]) -> TabletKind {
 }
 
 /// The note of one downloaded page: black ballpoint strokes on a page of the tablet's size
-/// (`size`, swapped in portrait), turned to the way the tablet is held ([`orient`]), `created` at the page's timestamp (or `now_ms`),
+/// (`size`, swapped in portrait), turned to the way the tablet is held ([`orient`]), `created` at the page's timestamp (or `now_ms`, without one or before [`EARLIEST_SLATE_PAGE`]),
 /// `original.bin` = the bytes received (untouched).
 ///
 /// A page of the blackboard (`page.kind`) ignores `size` and `orientation` and is turned for
@@ -590,8 +602,10 @@ pub fn partial_note_from_page(
                 .collect(),
         })
         .collect();
+    // As for the blackboard: a clock never set does not date the note, and the id does not change.
     let created = page
         .timestamp
+        .filter(|seconds| *seconds >= EARLIEST_SLATE_PAGE)
         .and_then(|seconds| seconds.checked_mul(1000))
         .unwrap_or(now_ms);
     let note = Note {
@@ -724,8 +738,14 @@ struct Created {
 
 /// What an update of an earlier note came to ([`LibrarySink::store_page`]).
 enum Update {
-    /// Updated: its place, its creation time (kept).
-    Done(SavedNote, i64),
+    /// Updated.
+    Done {
+        saved: SavedNote,
+        /// Its creation time (kept).
+        created: i64,
+        /// The time of the store it was made from.
+        replaced: u32,
+    },
     /// Not to be updated (why): a new note is added.
     Refused(String),
     /// Written, but it does not read back: the page is not safe.
@@ -744,7 +764,8 @@ pub enum Stored {
     /// A new note, although the page replaces an earlier store of its screen: why the note of
     /// that store was not updated (for the log).
     NewNotUpdated(String),
-    /// The note of the earlier store of the screen (the page of time `replaced`) was updated.
+    /// The note of an earlier store of the screen was updated: the page of time `replaced`, that
+    /// is [`DownloadedPage::previous`], or the note's own date when that page was never imported.
     Updated { replaced: u32 },
 }
 
@@ -783,12 +804,19 @@ impl StoredPage {
     }
 }
 
-/// The one note of the library made from the page of time `previous` (its id is that page's,
-/// its `original.bin` that page), read; `Err` says why there is none to update.
-fn earlier_note(library: &Library, previous: u32) -> Result<LoadedNote, String> {
+/// The note `page` may update, read, with the time of the store it was made from: the one note of
+/// the library made from the page of time `previous` (its id is that page's, its `original.bin`
+/// that page), or, when no note holds that page, the note of its screen ([`note_of_screen`]).
+/// `Err` says why there is none.
+fn earlier_note(
+    library: &Library,
+    page: &DownloadedPage,
+    previous: u32,
+) -> Result<(LoadedNote, u32), String> {
     let time_ms = i64::from(previous) * 1000;
+    let notes = library.list().notes;
     let mut found = Vec::new();
-    for entry in library.list().notes {
+    for entry in &notes {
         if entry.created > time_ms || entry.modified < time_ms - CANDIDATE_MARGIN_MS {
             continue;
         }
@@ -810,10 +838,89 @@ fn earlier_note(library: &Library, previous: u32) -> Result<LoadedNote, String> 
         }
     }
     match found.len() {
-        0 => Err("no note of it in the library (deleted, in the trash or not imported)".into()),
-        1 => Ok(found.remove(0)),
+        0 => note_of_screen(library, &notes, page, previous),
+        1 => Ok((found.remove(0), previous)),
         n => Err(format!("{n} notes of it in the library")),
     }
+}
+
+/// How much writing the note of an earlier store must hold for its bytes alone to tell its screen
+/// ([`note_of_screen`]), in records of the pen touching: a quarter of a second
+/// ([`blackboard::record::RECORDS_PER_SECOND`]), during which the pen's place and pressure do not
+/// come out twice the same by chance.
+const MIN_SCREEN_TOUCHES: usize = 30;
+
+/// The note of the screen of `page` when no note holds the page of time `previous`: a screen stored
+/// twice between two syncs, whose page in between was replaced on the tablet before Ardoise saw
+/// it. Only the bytes tell that note, made from a store before `previous` (docs/design/blackboard.md
+/// §9.6), so it must be alone: of the notes with a page's id ([`is_page_note_id`]), edited or not,
+/// in the library and in its trash, it is the only one whose `original.bin` and `page` start alike
+/// to the end of the shorter; it holds less than `page`, and [`MIN_SCREEN_TOUCHES`] at least. A
+/// note that cannot be read could be another one: none then.
+fn note_of_screen(
+    library: &Library,
+    notes: &[NoteEntry],
+    page: &DownloadedPage,
+    previous: u32,
+) -> Result<(LoadedNote, u32), String> {
+    let same_screen = |file: &NoteFile| {
+        let original = file.original.as_deref().unwrap_or_default();
+        let common = original.len().min(page.bytes.len());
+        common > 0 && original[..common] == page.bytes[..common]
+    };
+    let mut found = Vec::new();
+    for entry in notes.iter().filter(|entry| is_page_note_id(&entry.id)) {
+        let loaded = library.read(&entry.path).map_err(|error| {
+            format!("no note of it in the library, and a note cannot be read ({error})")
+        })?;
+        if same_screen(&loaded.file) {
+            found.push(loaded);
+        }
+    }
+    let note = match found.len() {
+        0 => {
+            return Err(
+                "no note of it in the library (deleted, in the trash or not imported)".into(),
+            );
+        }
+        1 => found.remove(0),
+        n => {
+            return Err(format!(
+                "no note of it in the library, and {n} notes of its screen"
+            ));
+        }
+    };
+    let created = note.file.note.created;
+    if created > i64::from(previous) * 1000 {
+        return Err(
+            "no note of it in the library, and the note of its screen is dated later".into(),
+        );
+    }
+    let original = note.file.original.as_deref().unwrap_or_default();
+    if original.len() >= page.bytes.len() {
+        return Err(
+            "no note of it in the library, and the note of its screen holds as much".into(),
+        );
+    }
+    if blackboard::decode_page(original).point_count() < MIN_SCREEN_TOUCHES {
+        return Err(
+            "no note of it in the library, and the note of its screen holds too little to be sure"
+                .into(),
+        );
+    }
+    let trashed = library.trash_items().map_err(|error| error.to_string())?;
+    if trashed
+        .iter()
+        .filter(|item| item.note_id.as_deref().is_some_and(is_page_note_id))
+        .any(|item| format::read_note(&item.path).map_or(true, |file| same_screen(&file)))
+    {
+        return Err(
+            "no note of it in the library, and one of its screen, or unreadable, in the trash"
+                .into(),
+        );
+    }
+    let store = u32::try_from(created / 1000).unwrap_or(previous);
+    Ok((note, store))
 }
 
 /// Whether `file` is still what importing its own `original.bin` gives (`layer_name` for its
@@ -961,23 +1068,27 @@ impl<'a> LibrarySink<'a> {
     /// sync, of the rescue copies and of `--import-blackboard-pages`.
     ///
     /// A page of the blackboard that replaces an earlier store of its screen
-    /// ([`DownloadedPage::previous`]) updates the note of that store when there is exactly one,
-    /// unedited since its import, and the new page holds it whole (SPEC §4.1,
-    /// docs/design/blackboard.md §9.6); otherwise, and for every other page, a new note (id:
-    /// [`page_note_id`]). A page of the Slate that cannot be decoded gives a note too, of what
-    /// could be read ([`Stored::Partial`], [`partial_note_from_page`]). An `Err` keeps the page on
-    /// the tablet (the session does not delete it); a new note that failed its check is put aside
-    /// ([`discard`](Self::discard)) so that it never counts as imported: the next sync writes the
-    /// page again.
+    /// ([`DownloadedPage::previous`]) updates the note of that store, or of one before it when that
+    /// one was never imported, when there is exactly one, unedited since its import, and the new
+    /// page holds it whole (SPEC §4.1, docs/design/blackboard.md §9.6); otherwise, and for every
+    /// other page, a new note (id: [`page_note_id`]). A page of the Slate that cannot be decoded
+    /// gives a note too, of what could be read ([`Stored::Partial`], [`partial_note_from_page`]).
+    /// An `Err` keeps the page on the tablet (the session does not delete it); a new note that
+    /// failed its check is put aside ([`discard`](Self::discard)) so that it never counts as
+    /// imported: the next sync writes the page again.
     pub fn store_page(&mut self, page: DownloadedPage) -> Result<StoredPage, String> {
         let not_updated = match page.previous {
             Some(previous) if page.kind == TabletKind::Blackboard => {
                 match self.update(&page, previous) {
-                    Update::Done(saved, created) => {
+                    Update::Done {
+                        saved,
+                        created,
+                        replaced,
+                    } => {
                         return Ok(StoredPage {
                             path: saved.path,
                             created,
-                            how: Stored::Updated { replaced: previous },
+                            how: Stored::Updated { replaced },
                             export_failure: None,
                         });
                     }
@@ -1001,13 +1112,13 @@ impl<'a> LibrarySink<'a> {
         })
     }
 
-    /// Updates the note of the page of time `previous` with `page` (docs/design/blackboard.md
-    /// §9.6).
+    /// Updates with `page` the note of the page of time `previous`, or of its screen
+    /// ([`earlier_note`]; docs/design/blackboard.md §9.6).
     fn update(&mut self, page: &DownloadedPage, previous: u32) -> Update {
         let why =
             |reason: String| Update::Refused(format!("its earlier store ({previous}): {reason}"));
-        let loaded = match earlier_note(self.library, previous) {
-            Ok(loaded) => loaded,
+        let (loaded, replaced) = match earlier_note(self.library, page, previous) {
+            Ok(found) => found,
             Err(reason) => return why(reason),
         };
         // The same screen: its new page is turned as its first one was, whatever the position
@@ -1073,7 +1184,11 @@ impl<'a> LibrarySink<'a> {
             hook(&saved, &back.file.note);
         }
         self.saved.push(saved.clone());
-        Update::Done(saved, back.file.note.created)
+        Update::Done {
+            saved,
+            created: back.file.note.created,
+            replaced,
+        }
     }
 
     /// Saves `page` as a new note and checks it reads back identical.
@@ -1866,6 +1981,7 @@ mod tests {
         );
         assert_eq!(page_note_id(&small(3)), page_note_id(&small(99)));
         let random = new_note_id().unwrap();
+        assert!(is_page_note_id(&id) && !is_page_note_id(&random));
         assert_eq!(&random[14..15], "4", "{random}");
     }
 
@@ -1968,6 +2084,34 @@ mod tests {
         )
         .unwrap();
         assert_eq!(file.note.created, EARLIEST_BOARD_PAGE * 1000);
+    }
+
+    #[test]
+    fn a_slate_page_of_a_clock_never_set_is_dated_by_the_import() {
+        // Its two-digit year counts from 2000.
+        const YEAR_2000: i64 = 946_684_800;
+        const END_OF_2015: i64 = 1_451_606_399;
+        let dated = |seconds| {
+            let mut page = page(&[raw_stroke(0, 100, 5)]);
+            page.timestamp = Some(seconds);
+            let id = page_note_id(&page);
+            let read = partial_note_from_page(
+                &page,
+                A4_LANDSCAPE,
+                Orientation::Landscape,
+                BoardPosition::ButtonsBottom,
+                id.clone(),
+                "Calque 1",
+                1_792_834_200_123,
+            );
+            // The id still comes from the time and the bytes: the page is recognised again.
+            assert_eq!(read.file.note.id, id);
+            read.file.note.created
+        };
+        for seconds in [0, YEAR_2000, YEAR_2000 + 86_400, END_OF_2015] {
+            assert_eq!(dated(seconds), 1_792_834_200_123, "{seconds}");
+        }
+        assert_eq!(dated(END_OF_2015 + 1), (END_OF_2015 + 1) * 1000);
     }
 
     #[test]
@@ -2475,6 +2619,213 @@ mod update_tests {
         let updated = store(&library, page(SECOND, whole, Some(FIRST as u32)));
         assert!(matches!(updated.how, Stored::Updated { .. }));
         assert!(library.read(&updated.path).unwrap().file.note.favorite);
+    }
+
+    /// [`screen`]s one after the other, as they stay on a screen never erased.
+    fn screens(counts: &[u16]) -> Vec<u8> {
+        counts.iter().flat_map(|n| screen(*n)).collect()
+    }
+
+    /// A screen stored twice or more between two syncs: the tablet replaced the pages in between
+    /// before Ardoise saw them, and the last one names a page no note holds. The note of the
+    /// screen is updated all the same, a note already updated included.
+    #[test]
+    fn a_store_missed_in_between_still_updates_the_note() {
+        let (_dir, library) = library();
+        let first = page(FIRST, screens(&[40]), None);
+        let stored = store(&library, first.clone());
+        let path = library.retitle(&stored.path, "Leçon", None).unwrap().path;
+        // Stored at FIRST + 60 with no PC near, then at FIRST + 120: only the last is left.
+        let last = page(FIRST + 120, screens(&[40, 8, 3]), Some(FIRST as u32 + 60));
+        let updated = store(&library, last.clone());
+        assert_eq!(
+            updated.how,
+            Stored::Updated {
+                replaced: FIRST as u32
+            }
+        );
+        assert_eq!((&updated.path, updated.created), (&path, FIRST * 1000));
+        let file = library.read(&path).unwrap().file;
+        assert_eq!(file.note.title, "Leçon");
+        assert_eq!(file.note.strokes.len(), 3);
+        assert_eq!(file.original.as_ref(), Some(&last.bytes));
+        assert_eq!(file.note.id, page_note_id(&last));
+        assert_eq!(library.list().notes.len(), 1);
+        let imported = ImportedPages::scan(&library);
+        assert_eq!(imported.find(&library, &last), Some(path.clone()));
+        assert_eq!(imported.find(&library, &first), Some(path.clone()));
+
+        // Days later, stores missed again: the note of the updated note's screen, and its copy,
+        // which has the same bytes, is not another note of it.
+        let copy = library.duplicate(&path, &new_note_id().unwrap(), "copie");
+        let copy = copy.unwrap().0.path;
+        let copied = std::fs::read(&copy).unwrap();
+        let later = FIRST + 5 * 86_400;
+        let again = store(
+            &library,
+            page(later, screens(&[40, 8, 3, 9]), Some(later as u32 - 60)),
+        );
+        assert!(
+            matches!(again.how, Stored::Updated { .. }),
+            "{:?}",
+            again.how
+        );
+        assert_eq!(again.path, path);
+        assert_eq!(library.list().notes.len(), 2);
+        assert_eq!(std::fs::read(&copy).unwrap(), copied, "the copy untouched");
+    }
+
+    /// The bytes alone tell the note of a screen when the store before was missed: whatever
+    /// leaves a doubt gives a new note, and why, every note already there left as it is.
+    #[test]
+    fn a_store_missed_in_between_adds_a_note_when_the_note_of_the_screen_is_in_doubt() {
+        let missed = |first: Vec<u8>, last: Vec<u8>, prepare: &dyn Fn(&Library, &Path)| {
+            let (_dir, library) = library();
+            let stored = store(&library, page(FIRST, first, None));
+            prepare(&library, &stored.path);
+            let bytes = |library: &Library| -> Vec<(PathBuf, Vec<u8>)> {
+                let notes = library.list().notes.into_iter().map(|n| n.path);
+                notes
+                    .map(|p| (p.clone(), std::fs::read(p).unwrap()))
+                    .collect()
+            };
+            let before = bytes(&library);
+            let added = store(&library, page(FIRST + 120, last, Some(FIRST as u32 + 60)));
+            let after = bytes(&library);
+            assert_eq!(after.len(), before.len() + 1, "{:?}", added.how);
+            for note in &before {
+                assert!(after.contains(note), "{} changed", note.0.display());
+            }
+            match added.how {
+                Stored::NewNotUpdated(why) => why,
+                other => panic!("{other:?}"),
+            }
+        };
+        let nothing = |_: &Library, _: &Path| {};
+        let whole = || screens(&[40, 8, 3]);
+        let edit = |library: &Library, path: &Path, change: &dyn Fn(&mut NoteFile)| {
+            let loaded = library.read(path).unwrap();
+            let mut file = loaded.file;
+            change(&mut file);
+            library.save(path, &file, &loaded.stamp).unwrap();
+        };
+
+        // Another screen, erased since: nothing in common, or not to the end of the note's page.
+        for first in [screens(&[41]), screens(&[40, 9])] {
+            let why = missed(first, whole(), &nothing);
+            assert!(why.contains("no note of it"), "{why}");
+        }
+        // Nothing written, or too little for its bytes to tell a screen from another.
+        let why = missed(Vec::new(), whole(), &nothing);
+        assert!(why.contains("no note of it"), "{why}");
+        let dot = MIN_SCREEN_TOUCHES as u16 - 1;
+        let why = missed(screens(&[dot]), screens(&[dot, 40]), &nothing);
+        assert!(why.contains("too little"), "{why}");
+        // Nothing more than the note.
+        let why = missed(whole(), whole(), &nothing);
+        assert!(why.contains("holds as much"), "{why}");
+
+        // Edited: a stroke erased; a part taken away by a split.
+        let why = missed(screens(&[40]), whole(), &|library, path| {
+            edit(library, path, &|file| {
+                file.note.strokes[0].points.pop();
+            });
+        });
+        assert!(why.contains("edited"), "{why}");
+        let why = missed(screens(&[40, 8]), whole(), &|library, path| {
+            let loaded = library.read(path).unwrap();
+            let new = ardoise_core::ops::NewNote {
+                id: new_note_id().unwrap(),
+                title: "Suite".into(),
+                now: NOW,
+            };
+            let split = ardoise_core::ops::split_at_time(&loaded.file.note, 500, new).unwrap();
+            library
+                .create(Path::new(""), &NoteFile::new(split.extracted))
+                .unwrap();
+            edit(library, path, &|file| file.note = split.kept.clone());
+        });
+        assert!(why.contains("edited"), "{why}");
+        // Dated after the store that was missed.
+        let why = missed(screens(&[40]), whole(), &|library, path| {
+            library
+                .set_created(path, (FIRST + 86_400) * 1000, None)
+                .unwrap();
+        });
+        assert!(why.contains("dated later"), "{why}");
+
+        // In the trash, alone or with a copy left in the library: a copy is not the note of a page.
+        let why = missed(screens(&[40]), whole(), &|library, path| {
+            library.trash(path).unwrap();
+        });
+        assert!(why.contains("no note of it"), "{why}");
+        let why = missed(screens(&[40]), whole(), &|library, path| {
+            let id = new_note_id().unwrap();
+            library.duplicate(path, &id, "copie").unwrap();
+            library.trash(path).unwrap();
+        });
+        assert!(why.contains("no note of it"), "{why}");
+        // Two notes of the screen: a sync client's conflict copy; the note of a later store beside
+        // an edited one, in the library or in the trash.
+        let why = missed(screens(&[40]), whole(), &|_, path| {
+            std::fs::copy(path, path.with_file_name("conflict.ardoise")).unwrap();
+        });
+        assert!(why.contains("2 notes of its screen"), "{why}");
+        for (trashed, expected) in [(false, "2 notes of its screen"), (true, "in the trash")] {
+            let why = missed(screens(&[40]), whole(), &|library, path| {
+                edit(library, path, &|file| {
+                    file.note.layers[0].name = "Mon calque".into();
+                });
+                let next = page(FIRST + 30, screens(&[40, 8]), Some(FIRST as u32));
+                let second = store(library, next);
+                assert!(matches!(second.how, Stored::NewNotUpdated(_)));
+                if trashed {
+                    library.trash(&second.path).unwrap();
+                }
+            });
+            assert!(why.contains(expected), "{why}");
+        }
+        // A note of a page that cannot be read: it could be another one.
+        let why = missed(screens(&[40]), whole(), &|library, _| {
+            let other = store(library, page(FIRST - 60, screens(&[50]), None));
+            damage_ink(&other.path);
+        });
+        assert!(why.contains("cannot be read"), "{why}");
+    }
+
+    /// Damages a note so that it is still listed but no longer reads whole.
+    fn damage_ink(path: &Path) {
+        let mut bytes = std::fs::read(path).unwrap();
+        let name = b"original.bin";
+        let at = bytes
+            .windows(name.len())
+            .position(|window| window == name)
+            .unwrap();
+        for byte in &mut bytes[at + name.len() + 4..at + name.len() + 24] {
+            *byte ^= 0x55;
+        }
+        std::fs::write(path, bytes).unwrap();
+        assert!(format::read_header(path).is_ok() && format::read_note(path).is_err());
+    }
+
+    /// The missed store went to another library (the user changed it in between): each library
+    /// has its own note of the screen, and each is updated on its own.
+    #[test]
+    fn a_store_kept_in_another_library_is_a_missed_one_here() {
+        let (_dir, here) = library();
+        let (_other, elsewhere) = library();
+        store(&here, page(FIRST, screens(&[40]), None));
+        let second = page(SECOND, screens(&[40, 8]), Some(FIRST as u32));
+        let there = store(&elsewhere, second.clone());
+        assert!(matches!(there.how, Stored::NewNotUpdated(_)));
+        let third = page(SECOND + 60, screens(&[40, 8, 3]), Some(SECOND as u32));
+        let updated = store(&here, third.clone());
+        assert!(matches!(updated.how, Stored::Updated { .. }));
+        let file = here.read(&updated.path).unwrap().file;
+        assert_eq!(file.original, Some(third.bytes));
+        assert_eq!(here.list().notes.len(), 1);
+        let kept = elsewhere.read(&there.path).unwrap().file;
+        assert_eq!(kept.original, Some(second.bytes), "the other left alone");
     }
 
     fn store_held(library: &Library, page: DownloadedPage, position: BoardPosition) -> StoredPage {

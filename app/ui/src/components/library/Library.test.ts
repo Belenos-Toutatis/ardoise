@@ -438,6 +438,17 @@ describe('library: selection, moving, trash', () => {
     expect(ui.q('.selection-count')?.textContent).toBe('');
   });
 
+  it('tells two binders of the same name apart in the picker', async () => {
+    mockLibrary().binders.add('Perso/3e B');
+    const ui = await render();
+    await ui.choose('Liste de courses', 'Déplacer vers…');
+    const choices = ui.all<HTMLButtonElement>('[data-dialog="move"] .picker button').filter((b) => b.textContent?.trim() === '3e B');
+    expect(choices.map((b) => b.getAttribute('aria-label'))).toEqual(['Classe/3e B', 'Perso/3e B']);
+    expect(choices.map((b) => b.title)).toEqual(['Classe/3e B', 'Perso/3e B']);
+    await ui.click(choices[1]);
+    expect(notesIn('Perso/3e B')).toEqual(['Liste de courses']);
+  });
+
   it('moves several notes to the trash, then restores one from the trash view', async () => {
     const ui = await render();
     await ui.click(ui.open('Réunion parents'), { ctrlKey: true });

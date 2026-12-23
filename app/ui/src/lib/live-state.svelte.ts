@@ -31,8 +31,8 @@
  *   page), so the window never finishes a partial stroke into `strokes`.
  * - (supposé) `points` without a `strokeStart` (subscribed in the middle of a stroke) start a
  *   stroke with the current style and layer.
- * - (supposé) `saved` events may carry every path saved so far or only the new ones: they are
- *   merged.
+ * - `saved` events carry every path saved so far, as the snapshot does: each list replaces the one before
+ *   (a new session starts with none; a page written as a new note changes its path).
  * - Batches that arrive before the subscription's snapshot are kept and applied after it
  *   (Tauri may deliver a channel message before the command's answer).
  */
@@ -365,7 +365,7 @@ export class LiveState {
         this.refused = { code: event.code, message: event.message };
         break;
       case 'saved':
-        this.mergeSaved(event.paths);
+        this.applySaved(event.paths);
         // A successful save means that everything is written, the failed pages included.
         if (this.saveErrors.length > 0) this.saveErrors = [];
         break;
@@ -463,9 +463,8 @@ export class LiveState {
     return out;
   }
 
-  private mergeSaved(paths: readonly string[]): void {
-    const missing = paths.filter((p) => !this.saved.includes(p));
-    if (missing.length > 0) this.saved = [...this.saved, ...missing];
+  private applySaved(paths: readonly string[]): void {
+    if (paths.length !== this.saved.length || paths.some((p, i) => p !== this.saved[i])) this.saved = [...paths];
   }
 
   private applySnapshot(s: LiveSnapshot): void {
@@ -510,7 +509,7 @@ export class LiveState {
     this.incomingView(s.view);
     this.hover = s.hover;
     if (JSON.stringify(this.presentation) !== JSON.stringify(s.presentation)) this.presentation = s.presentation;
-    this.mergeSaved(s.saved);
+    this.applySaved(s.saved);
     this.countStrokes();
     this.revision = s.revision ?? 0;
     this.canUndo = s.canUndo ?? false;

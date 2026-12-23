@@ -85,6 +85,13 @@
       busy = false;
     }
   }
+
+  async function allow(box: HTMLInputElement) {
+    const allowed = box.checked;
+    await change(() => api.setOpenH264Allowed(allowed));
+    // A refused save changes nothing: the box must not go on showing the choice.
+    if (codec) box.checked = codec.allowed;
+  }
 </script>
 
 <section class="settings-section" aria-labelledby="settings-openh264">
@@ -150,10 +157,7 @@
             type="checkbox"
             checked={codec.allowed}
             disabled={busy}
-            onchange={(event) => {
-              const allowed = event.currentTarget.checked;
-              void change(() => api.setOpenH264Allowed(allowed));
-            }}
+            onchange={(event) => void allow(event.currentTarget)}
           />
           {t('openh264.allow')}
         </label>

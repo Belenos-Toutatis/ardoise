@@ -2,6 +2,80 @@
 
 ## Non publié
 
+### Corrigé et modifié (second audit complet, 2026-12-23, demandé par l'utilisateur ; `docs/questions.md` Q29)
+
+Tout le code relu une seconde fois, l'affichage mesuré écran par écran, l'exe piloté au hasard et les bibliothèques Rust nourries de données au hasard : environ quatre-vingt-dix défauts relevés, corrigés avec un test quand ils se laissent tester, puis les corrections relues à leur tour. Les essais au hasard n'ont fait perdre aucune note. Rien n'a été essayé à la main, ni avec les vraies tablettes, ni avec un vrai micro.
+
+Son et narration :
+
+- **Un enregistrement du micro est copié sur le disque pendant qu'il a lieu** (sauf s'il reste moins de 500 Mo libres). Avant, il n'existait qu'en mémoire jusqu'à la fin de son encodage : une panne de batterie, un plantage ou une fermeture trop rapide faisait perdre le son de toute la leçon. La bibliothèque signale au démarrage un son qui n'a pas rejoint sa note, avec **Afficher dans l'Explorateur**, **Ne plus signaler** et **Supprimer**.
+- « Terminer » et la croix de la fenêtre attendent que le son de la séance ait rejoint ses notes, et le disent ; « Fermer maintenant » garde le son dans un fichier. Démarrer une nouvelle séance ne fait plus perdre le son de la précédente.
+- Quand le disque est presque plein, la fin d'un enregistrement utilise la place qui reste, et Ardoise dit ce qui a pu être gardé. « Terminer » ne ferme plus le mode direct sans dire qu'une partie du son est perdue.
+- Le son dit devant une page sans tracé n'est plus perdu : au-delà de quelques secondes, l'enregistrement entier est gardé dans un fichier, signalé dans la bibliothèque.
+- « Réessayer » demande avant de remplacer la narration de la note ouverte et dit dans quelle note l'enregistrement a été fait ; la narration ainsi ajoutée n'est plus écrasée à l'enregistrement suivant.
+- Un micro qui ne donne aucun son pendant un enregistrement est signalé quel que soit l'onglet ouvert (point orange sur **Son**), en direct comme dans l'éditeur. Windows prévient avant de s'arrêter pendant un enregistrement dans l'éditeur.
+- La toute fin d'un enregistrement (jusqu'à 2,5 ms) n'est plus perdue pour certaines durées. La relecture ne joue plus une narration qui vient d'être remplacée ; l'échec de la suppression d'une narration est affiché.
+
+Mode direct et tablettes :
+
+- **Après un direct avec la Bamboo Slate, la page dessinée aussitôt après n'est plus perdue** : la tablette est remise tout de suite en mode d'enregistrement, et non jusqu'à trente secondes plus tard (à confirmer sur la vraie tablette, `docs/hardware-tests.md`, H2, étape D8).
+- **Ce que vous écrivez avec le stylet de l'ordinateur avant que la tablette se connecte reste à l'endroit** : la page prend la forme de celle de la tablette, et l'écriture n'est déplacée ou réduite que si elle n'y tient pas. Quand la Xiaomi est la seule tablette connue, le direct s'ouvre sur une page à sa forme et dans sa position.
+- L'écriture à la craie sur une page commencée avant d'allumer le tableau noir est enregistrée sur fond ardoise : elle n'est plus blanche sur blanc.
+- Fermer Ardoise pendant le direct ne risque plus de perdre les derniers traits quand le disque de la bibliothèque (réseau, USB) ne répond pas : ils sont copiés sur ce PC. Si le dossier de la bibliothèque est renommé, déplacé ou débranché, Ardoise ne recrée plus un dossier vide à sa place, ni pour ses réglages, ses journaux ou ses exports automatiques.
+- Décocher « Effacer de la tablette après import » pendant une synchronisation l'arrête après la page en cours : les pages suivantes restent sur la tablette.
+- Xiaomi : un écran enregistré deux fois entre deux synchronisations met à jour sa note au lieu d'en créer une seconde. Quand elle ne répond pas, Ardoise dit de l'allumer et de fermer Mi Home, et non plus d'appuyer sur un bouton. Avec les deux tablettes connues, tourner la Slate pendant que le direct l'attend ne donne plus à la page la taille de la Xiaomi.
+- Une page de la Bamboo Slate dont l'horloge n'a jamais été réglée est datée du jour de l'import, et non de l'an 2000.
+- Un fichier de tablette illisible un court instant ne fait plus oublier la tablette ni la synchronisation en attente. L'avertissement sur les exports automatiques non écrits n'est plus effacé par la synchronisation qui suit aussitôt. Ardoise n'annonce plus un nouvel essai ou un import que les réglages ont désactivés.
+- Une page revue après la fin du direct n'est plus tournée ni réécrite ; le nombre de notes enregistrées repart de zéro à chaque direct ; « Annuler l'effacement » n'est proposé que si de l'écriture peut revenir. La barre latérale n'affiche plus la batterie de l'autre tablette.
+
+Éditeur :
+
+- **Une image de fond longue à préparer ne se pose plus sur une autre page** ; Ardoise le dit. Celle qui arrive pendant la saisie d'un texte n'est plus perdue.
+- Copier, couper et coller n'agissent plus sur la page derrière une fenêtre ouverte. Une fermeture de fenêtre abandonnée ne revient plus plus tard à la place de ce que vous demandez.
+- Le stylet prend le relais quand la paume ou un doigt touche déjà la page. Un pincement avec les outils Texte, Équation ou Signet ne pose plus rien, un double appui du doigt n'ouvre plus l'objet qui se trouve ensuite dessous, toucher la sélection sans la déplacer ne la modifie plus, et `Échap` annule aussi le lasso tracé avec le bouton du stylet.
+- Dans un cadre de texte, le curseur ne saute plus d'une place quand on tape une lettre identique à la suivante. `Ctrl + S` pendant la saisie d'un cadre ou d'un signet encore vide n'écrit plus cet objet vide dans la note.
+- « Découper » compte les traits, les textes et les équations, jamais les signets seuls. Découper et Assembler disent que la narration reste dans la note d'origine.
+- Une note dont les derniers traits datent de plus de 49 jours après sa création (reprise d'Inkspace, par exemple) peut de nouveau être complétée et enregistrée.
+- Le zoom à la molette est conservé pendant un déplacement de la page ; le papier reste net sur un écran plus fin ; le panneau d'équation reste accessible dans une fenêtre basse ; le bandeau de conflit dit ce qui s'est passé et quoi faire ; la fenêtre reste ouverte si le changement de titre échoue ; pendant « Enregistrer et revenir », les autres réponses sont désactivées.
+
+Bibliothèque :
+
+- **Après un renommage, un clic dans la recherche y laisse le curseur** : il revenait sur la carte, et `Suppr` mettait alors la note à la corbeille. `Suppr`, `Échap`, `Ctrl + A` et `Ctrl + Z` marchent aussi après avoir coché une carte.
+- Annuler la suppression d'un classeur lui rend aussi l'ordre de ses notes. Plusieurs `Ctrl + Z` de suite sur la même note sont tous acceptés. Une copie en conflit n'empêche plus d'annuler un rangement.
+- Fini les faux messages « modifiée entre-temps » lors de deux changements rapides, et la fausse erreur quand `Suppr` est pressée deux fois.
+- Un classeur créé, renommé ou supprimé hors d'Ardoise apparaît tout de suite, et la mise à jour reprend quand un lecteur débranché revient. Créer un classeur dont le nom existe déjà le dit, au lieu de fermer le formulaire sans rien faire.
+- L'assistant n'ouvre plus une note par-dessus une fenêtre de la bibliothèque.
+- « Déplacer vers… » distingue les classeurs de même nom. Les messages d'erreur restent visibles quand la bibliothèque défile ; les notes sans titre portent leur date dans la corbeille.
+
+Import, réglages et écriture :
+
+- **Une transcription corrigée n'est plus jamais effacée** : elle ressert dès que l'encre d'origine revient (calque masqué puis réaffiché, par exemple). « Arrêter » la lecture de l'écriture juste avant la fin l'arrête vraiment. La recherche ne distingue plus l'apostrophe droite de l'apostrophe typographique.
+- **Import d'Inkspace : une note abîmée est signalée au lieu d'être importée incomplète**, ou vide, et tenue pour importée. Une partie abîmée n'empêche pas d'importer les notes intactes, et une note déjà importée n'est plus comptée en échec. Les pauses de plus d'une heure entre deux traits comptent pour une heure. Les calques portent un nom dans la langue de l'interface.
+- Les réglages s'enregistrent même quand le dossier d'Ardoise est en lecture seule ; dès que l'écriture y est de nouveau possible, ils rejoignent `ardoise.toml` à côté du programme, sans perdre les changements faits sur un autre PC. Deux réglages changés en même temps sont tous deux gardés. Un fichier de réglages illisible est annoncé comme tel, avec son vrai chemin, et non comme une bibliothèque non choisie.
+- Créer des notes depuis un PDF ne laisse plus de notes en double après un échec : elles sont retirées, sauf celles modifiées entre-temps, et celles qui restent sont nommées.
+
+Exports et impression :
+
+- Les fenêtres Exporter et Imprimer avertissent quand une encre claire ne se verra pas sans son papier sombre (la page pouvait sortir blanche).
+- Annuler l'export d'un long PDF agit dès la page suivante. L'export d'une vidéo MP4 au nom très long n'échoue plus. La fenêtre Exporter compte le texte tapé et les équations dans les calques, et ne charge plus les notes entières.
+- Un dessin glissé hors de la page n'empêche plus d'enregistrer le texte en Markdown ou en Word ; un prix en dollars n'y est plus pris pour une formule.
+
+Partage avec la classe :
+
+- **À l'ouverture du mode direct, les écrans connectés ne montrent plus la dernière page du cours précédent** ; ils attendent que le direct commence.
+- Un écran sur un réseau lent reçoit directement la page actuelle d'une note chargée, au lieu de tous les états intermédiaires, et n'est plus déconnecté pour cela ; la page dit de patienter avant de parler d'un navigateur trop ancien. Un téléphone qui sort de veille se remet à jour aussitôt. L'image de fond d'une note ne manque plus quand on la rouvre très vite.
+- Quand le PC change de réseau, le panneau affiche la nouvelle adresse et son code QR sans relancer le partage. Sans écran connecté, le bouton dit « 0 écran connecté » et non « 1 ».
+
+Affichage et clavier :
+
+- La touche `Tab` ne sort plus des fenêtres de dialogue. Les panneaux et les questions de confirmation reçoivent le focus, se ferment avec `Échap` et le rendent ensuite.
+- Un réglage refusé est signalé en haut du panneau et l'ancienne valeur reste affichée. Au premier lancement, « Continuer » vient à l'écran après le choix du dossier.
+- Le menu d'un classeur, la palette des étiquettes et le panneau « Encre de l'ordinateur » ne sont plus coupés par le bord de la fenêtre. Dans une fenêtre basse ou étroite, l'éditeur, le panneau de côté, les calques, la corbeille et la page de la visionneuse restent atteignables ; en direct, une longue liste de pages non enregistrées défile. La fenêtre principale ne dépasse plus de l'écran sur un petit portable.
+- Les boutons désactivés ont partout l'air désactivés, le bouton rouge de confirmation est lisible en thème sombre, les textes pâles sont plus contrastés, les noms longs passent à la ligne ou sont abrégés. En français, la ponctuation double et les guillemets ne se retrouvent plus seuls en début de ligne.
+- Le guide est corrigé sur les exports de l'assistant, l'enregistrement du titre, les copies de secours, l'onglet Aide et plusieurs libellés.
+
+Restes connus, non corrigés : une longue impression ne peut pas être arrêtée depuis Ardoise ; un son dont des morceaux manquent (micro qui saute) avance un peu sur l'encre ; et ceux du premier audit.
+
 ### Corrigé et modifié (audit complet du 2026-11-26, demandé par l'utilisateur ; `docs/questions.md` Q28)
 
 Une relecture de tout le code, partie par partie, et de l'affichage, écran par écran, a relevé une soixantaine de défauts. Chacun est corrigé avec un test quand il se laisse tester. Aucune de ces corrections n'a été essayée à la main ni avec les vraies tablettes.

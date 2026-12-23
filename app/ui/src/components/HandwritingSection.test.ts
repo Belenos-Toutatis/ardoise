@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { mount, tick, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../lib/api';
 import { setLocale } from '../lib/i18n.svelte';
 import { resetMockLibrary } from '../lib/mock-data';
 import {
@@ -60,6 +61,18 @@ describe('settings: handwriting recognition', () => {
     ]);
     expect(ui.slot('missing')).toBeNull();
     expect(ui.slot('status')?.textContent).toBe('Toutes les notes sont lues (notes : 3).');
+  });
+
+  it('shows the language in force again when the choice cannot be saved', async () => {
+    vi.spyOn(api, 'setHandwritingLanguage').mockRejectedValueOnce({ code: 'settings', message: 'disque plein' });
+    const ui = await render('fr');
+    const select = ui.slot('language') as HTMLSelectElement;
+    select.value = 'en';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(ui.target.querySelector('[role="alert"]')).not.toBeNull();
+    expect(select.value).toBe('auto');
+    vi.restoreAllMocks();
   });
 
   it('explains how to add the English pack when English is chosen and missing', async () => {

@@ -8,6 +8,22 @@ export interface Messages {
   [key: string]: string | Messages;
 }
 
+/**
+ * French typography, applied to a catalogue when it is loaded: the space before « : » and inside « » does not break a
+ * line, the one before « ; ! ? » is also narrow. The catalogue files keep ordinary spaces. `verbatim` names the branches
+ * left as written: the words Ardoise writes into the user's files. Values filled into `{…}` later are never touched.
+ */
+export function frenchSpacing(messages: Messages, verbatim: readonly string[] = [], prefix = ''): Messages {
+  return Object.fromEntries(
+    Object.entries(messages).map(([key, value]) => {
+      const path = prefix ? `${prefix}.${key}` : key;
+      if (verbatim.includes(path)) return [key, value];
+      if (typeof value !== 'string') return [key, frenchSpacing(value, verbatim, path)];
+      return [key, value.replace(/ (?=[;!?])/g, '\u202f').replace(/ (?=[:»])|(?<=«) /g, '\u00a0')];
+    }),
+  );
+}
+
 /** Every leaf key of a catalog, as dotted paths (`wizard.title`). */
 export function flattenKeys(messages: Messages, prefix = ''): string[] {
   return Object.entries(messages).flatMap(([key, value]) => {

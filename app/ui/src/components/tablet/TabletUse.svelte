@@ -8,6 +8,7 @@
    * window's shared status (`tablet-state.svelte.ts`).
    */
   import { errorMessage } from '../../lib/api';
+  import { question } from '../../lib/focus';
   import { currentLocale, t, tn } from '../../lib/i18n.svelte';
   import { formatDate } from '../../lib/library-logic';
   import type { TabletKind } from '../../lib/tablet';
@@ -16,6 +17,7 @@
     blackboardWaitsForRequest,
     pagesOnTablet,
     tablet,
+    tabletErrorMessage,
     tabletName,
   } from '../../lib/tablet-state.svelte';
   import AddBlackboard from './AddBlackboard.svelte';
@@ -55,12 +57,23 @@
   /** Nothing stopped the last sync, but a page of the Slate could only be read in part (Q27): not a failed sync. */
   const syncedInPart = $derived(lastSync?.error?.code === 'pagePartial');
   /**
-   * Pages left on the tablet after a sync that deleted nothing: the tablet hands over only its
-   * oldest page, the next one is reachable once that one is deleted.
+   * Whether the pages a failed sync left on the tablet are asked for again without the user: that sync still waits (a
+   * lost link), or the automatic sync takes them (the Xiaomi's only when it may delete them).
+   */
+  const triesAgain = $derived(
+    status !== null &&
+      (status.pending === 'sync' ||
+        (boardDevice
+          ? status.options.autoSync && status.options.deleteAfterImport
+          : status.options.autoSync || status.pending === 'slateSync')),
+  );
+  /**
+   * Pages left on the tablet after a sync, deletion being off (since before it, or turned off
+   * while it ran): the tablet hands over only its oldest page, the next one is reachable once
+   * that one is deleted.
    */
   const pagesWaiting = $derived(
     lastSync &&
-    lastSync.deleted === 0 &&
     status?.options.deleteAfterImport === false &&
     connection !== 'syncing' &&
     !boardDevice
@@ -250,14 +263,23 @@
           </button>
         </div>
       {:else if confirmingSync}
-        <div class="confirm" role="alertdialog" aria-label={t('tablet.sync.boardTitle')} data-slot="sync-confirm">
+        <div
+          class="confirm"
+          role="alertdialog"
+          aria-label={t('tablet.sync.boardTitle')}
+          data-slot="sync-confirm"
+          use:question={{
+            oncancel: () => (confirmingSync = false),
+            back: () => document.querySelector<HTMLElement>('.tablet-panel [data-action="sync"]'),
+          }}
+        >
           <p><strong>{t('tablet.sync.boardTitle')}</strong></p>
           <p>{t('tablet.sync.boardConfirm')}</p>
           <div class="actions">
             <button type="button" class="button primary" data-action="sync-confirm" data-autofocus onclick={syncConfirmed}>
               {t('tablet.sync.boardConfirmYes')}
             </button>
-            <button type="button" class="button" data-action="sync-cancel" onclick={() => (confirmingSync = false)}>
+            <button type="button" class="button" data-action="sync-cancel" data-cancel onclick={() => (confirmingSync = false)}>
               {t('settings.cancel')}
             </button>
           </div>
@@ -288,19 +310,19 @@
         <span>
           {t('tablet.sync.failed', {
             date: formatDate(lastSync.at, currentLocale()),
-            reason: errorMessage(lastSync.error),
+            reason: tabletErrorMessage(lastSync.error, tablet.known),
           })}
         </span>
         {#if lastSync.saved.length > 0}<span>{savedText(lastSync.saved.length)}</span>{/if}
         {#if lastSync.deleted > 0}<span>{deletedText(lastSync.deleted)}</span>{/if}
-        <span>{t('tablet.sync.failedKept')}</span>
+        <span>{t(triesAgain ? 'tablet.sync.failedKept' : 'tablet.sync.failedKeptAsk')}</span>
       </p>
     {:else}
       <p class="muted small last-sync" data-slot="last-sync">
         {#if lastSync}
-          {t('tablet.sync.last', { date: formatDate(lastSync.at, currentLocale()) })}
-          {savedText(lastSync.saved.length)}
-          {#if lastSync.deleted > 0}{deletedText(lastSync.deleted)}{/if}
+          <span>{t('tablet.sync.last', { date: formatDate(lastSync.at, currentLocale()) })}</span>
+          <span>{savedText(lastSync.saved.length)}</span>
+          {#if lastSync.deleted > 0}<span>{deletedText(lastSync.deleted)}</span>{/if}
         {:else}
           {t('tablet.sync.never')}
         {/if}
@@ -472,8 +494,7 @@
     accent-color: var(--accent);
   }
 
-  .last-sync.failed span,
-  .last-sync.partial span {
+  .last-sync span {
     display: block;
   }
 

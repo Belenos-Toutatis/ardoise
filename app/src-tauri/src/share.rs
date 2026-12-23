@@ -119,6 +119,10 @@ type Subscriber = Box<dyn Fn(&ShareStatus) -> bool + Send + Sync>;
 /// A running share and what was worked out when it started.
 struct Running {
     share: Arc<Share>,
+    /// Where live mode comes from.
+    hub: Arc<LiveHub>,
+    /// The address listened on.
+    bind: Ipv4Addr,
     /// The port asked for when it started (`ShareStatus::requested_port`).
     requested_port: u16,
     addresses: Vec<String>,
@@ -179,12 +183,13 @@ fn addresses_for(bind: Ipv4Addr, port: u16) -> Vec<String> {
 }
 
 /// The paper as a PNG data URL (`render_background` with the staged image); `None` when it
-/// cannot be made (the viewer shows the paper colour).
+/// cannot be made (the viewer shows the paper colour), also when its image is not staged: the
+/// editor lets go of the pixels when it leaves the note, maybe before its paper is made.
 fn render_paper(paper: &Paper) -> Option<String> {
-    let picture = paper
-        .image
-        .as_ref()
-        .and_then(|(_, key)| staging().picture(key));
+    let picture = match &paper.image {
+        Some((_, key)) => Some(staging().picture(key)?),
+        None => None,
+    };
     render_paper_with(paper, picture.as_deref())
 }
 
@@ -255,18 +260,24 @@ impl Inner {
         if self.sequence.load(Ordering::SeqCst) != sequence {
             return;
         }
-        let Some(share) = self.share() else {
+        let Some((share, hub)) = lock(&self.running)
+            .as_ref()
+            .map(|running| (running.share.clone(), running.hub.clone()))
+        else {
             return;
         };
+        // The hub keeps a stopped session until the next one starts: live mode opened since would
+        // show the lesson of the class before.
+        let lesson = || hub.page_position().is_some_and(|position| position.running);
         match content {
             // The viewers leave the note: the next one goes whole, even the same note again.
-            ShareContent::Waiting => {
-                notes.reset();
-                share.show_waiting();
-            }
-            ShareContent::Live => {
+            ShareContent::Live if lesson() => {
                 notes.reset();
                 share.show_live();
+            }
+            ShareContent::Waiting | ShareContent::Live => {
+                notes.reset();
+                share.show_waiting();
             }
             ShareContent::Note { note, image_key } => {
                 if let Some(update) = notes.update(*note, image_key, render_paper) {
@@ -351,7 +362,7 @@ impl ShareRuntime {
                 code: None,
                 journal,
             };
-            let feed = Arc::new(HubFeed::new(hub));
+            let feed = Arc::new(HubFeed::new(hub.clone()));
             let papers = feed.papers();
             let share = Arc::new(
                 Share::start(config, assets, feed, on_change)
@@ -367,6 +378,8 @@ impl ShareRuntime {
             let qr = addresses.first().and_then(|address| qr_code(address));
             *lock(&self.inner.running) = Some(Running {
                 share,
+                hub,
+                bind,
                 requested_port: port,
                 addresses,
                 qr,
@@ -391,6 +404,31 @@ impl ShareRuntime {
 
     fn status(&self, configured_port: u16) -> ShareStatus {
         self.inner.status(configured_port)
+    }
+
+    /// Looks at the addresses of this PC again and tells every window when they changed: the
+    /// server listens on every interface, so it goes on answering when the PC moves to another
+    /// network (another Wi-Fi, a wake in another room), at the new address.
+    fn refresh_addresses(&self, configured_port: u16) {
+        let Some((bind, port)) = lock(&self.inner.running)
+            .as_ref()
+            .map(|running| (running.bind, running.share.port()))
+        else {
+            return;
+        };
+        let addresses = addresses_for(bind, port);
+        {
+            let mut running = lock(&self.inner.running);
+            let Some(running) = running
+                .as_mut()
+                .filter(|running| running.share.port() == port && running.addresses != addresses)
+            else {
+                return;
+            };
+            running.qr = addresses.first().and_then(|address| qr_code(address));
+            running.addresses = addresses;
+        }
+        self.inner.broadcast(&self.status(configured_port));
     }
 
     fn subscribe(&self, label: &str, subscriber: Subscriber) {
@@ -434,12 +472,13 @@ fn journal_path(context: &AppContext) -> Option<PathBuf> {
     journal_path_in(library, chrono::Local::now())
 }
 
-/// A free `share_<local time>.log` in `library`'s diagnostics folder (created if needed).
+/// A free `share_<local time>.log` in `library`'s diagnostics folder (created if needed); `None`
+/// when the library folder is gone.
 fn journal_path_in(library: &Path, now: chrono::DateTime<chrono::Local>) -> Option<PathBuf> {
     let dir = library
         .join(ardoise_core::library::META_DIR)
         .join(ardoise_device::log::DIAGNOSTICS_DIR);
-    std::fs::create_dir_all(&dir).ok()?;
+    ardoise_core::library::make_dir_in(library, &dir).ok()?;
     let stem = format!("share_{}", now.format("%Y-%m-%d_%H%M%S"));
     let mut path = dir.join(format!("{stem}.log"));
     let mut n = 2;
@@ -531,12 +570,15 @@ pub fn stop_at_exit(app: &AppHandle) {
     }
 }
 
+/// The status now, with the addresses this PC has now.
 #[tauri::command]
 pub async fn share_status(
     context: State<'_, AppContext>,
     runtime: State<'_, ShareRuntime>,
 ) -> CommandResult<ShareStatus> {
-    Ok(runtime.status(configured_port(&context)))
+    let port = configured_port(&context);
+    runtime.refresh_addresses(port);
+    Ok(runtime.status(port))
 }
 
 /// The status now; then the status at every change (one subscription per window).

@@ -8,7 +8,7 @@ mod common;
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-use ardoise_share::{Limits, NoteUpdate};
+use ardoise_share::{Limits, NoteChange, NoteUpdate};
 use common::*;
 
 #[test]
@@ -85,7 +85,7 @@ fn a_large_message_goes_as_slowly_as_the_viewer_reads() {
     let message = format!(r#"{{"type":"note","background":"{paper}"}}"#);
     h.share.show_note(NoteUpdate {
         full: message,
-        append: None,
+        change: None,
     });
     // About 1 MB/s: many times what is allowed for any 64 KiB, and all of it gets through.
     let started = Instant::now();
@@ -107,6 +107,44 @@ fn a_large_message_goes_as_slowly_as_the_viewer_reads() {
     assert_eq!(h.share.status().viewers, 1);
 }
 
+/// The page of a dense note goes again at every undo, up to three times a second: a viewer that
+/// reads slower than that gets the page of now soon, not a minute of states one after the other.
+#[test]
+fn a_slow_viewer_gets_the_latest_page_of_a_note() {
+    let h = Harness::start();
+    let mut viewer = h.viewer();
+    assert_eq!(viewer.expect(), waiting());
+    let filler = "x".repeat(512 * 1024);
+    let page = |n: usize, paper: &str| {
+        format!(r#"{{"type":"note","page":{{"n":{n},"strokes":"{filler}"}}{paper}}}"#)
+    };
+    let states = 60;
+    for n in 1..=states {
+        h.share.show_note(NoteUpdate {
+            full: page(n, r#","background":"paper""#),
+            change: (n > 1).then(|| NoteChange::Page(page(n, ""))),
+        });
+    }
+    assert_eq!(h.share.status().viewers, 1, "still connected");
+    let mut messages = 0;
+    let mut paper = false;
+    loop {
+        let message = viewer.expect();
+        messages += 1;
+        paper |= message["background"] == "paper";
+        if message["page"]["n"] == states {
+            break;
+        }
+    }
+    eprintln!("{messages} of the {states} pages were sent");
+    assert!(
+        messages < states / 2,
+        "{messages} pages before the latest one"
+    );
+    assert!(paper, "the paper came with one of them");
+    viewer.expect_silence(Duration::from_millis(150));
+}
+
 #[test]
 fn a_stream_that_stops_reading_is_dropped_soon() {
     let h = Harness::with_limits(Limits {
@@ -121,7 +159,7 @@ fn a_stream_that_stops_reading_is_dropped_soon() {
     );
     h.share.show_note(NoteUpdate {
         full: message,
-        append: None,
+        change: None,
     });
     assert!(wait_until(SOON, || h.share.status().viewers == 0));
 }

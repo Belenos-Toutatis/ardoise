@@ -222,11 +222,6 @@
     padding: 0.35rem 0.8rem;
   }
 
-  .button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
   .time {
     min-width: 2.6rem;
     font-size: 0.875rem;

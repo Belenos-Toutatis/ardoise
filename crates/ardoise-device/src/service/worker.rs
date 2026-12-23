@@ -143,7 +143,8 @@ struct SyncRun {
     /// Said at its end when nothing else is ([`Worker::finish_sync`]).
     partial: Vec<PartialPage>,
     /// The notes of this sync whose automatic export could not be written (as `saved` names
-    /// them), with why: said at its end, beside what else is ([`LastSync::export_failed`]).
+    /// them), with why, after those of the sync it follows ([`Worker::exports_untold`]): said at its
+    /// end, beside what else is ([`LastSync::export_failed`]).
     export_failures: Vec<(String, ExportFailure)>,
 }
 
@@ -258,13 +259,16 @@ pub(super) struct Worker {
     /// When the page count was last read on this connection (the session clock's monotonic
     /// time), `None` without a connection.
     counted_at: Option<Duration>,
-    /// The page count is due now (after a sync that deleted pages), whatever `counted_at`.
+    /// The page count is due now, whatever `counted_at`: after a sync that deleted pages, and after
+    /// the Slate's live mode (the count puts it back in paper mode, [`Self::stop_live`]).
     count_now: bool,
     /// The blackboard said a page was stored with its button: its pages are counted again as
     /// soon as nothing else runs.
     stored_event: bool,
-    /// `blackboard.json` could not be read (noted once): no blackboard is known until one is
-    /// added, which replaces the file.
+    /// The error shown because `device.json` could not be read: it goes once the file is read.
+    record_error: Option<StatusError>,
+    /// `blackboard.json` could not be read (noted once): the blackboard known so far, if any,
+    /// stays; adding one replaces the file.
     board_record_unreadable: bool,
     /// Pages of the blackboard the tablet may no longer hold whose rescue copy could be written
     /// nowhere: written out (or imported) at the next sync of the blackboard.
@@ -279,6 +283,10 @@ pub(super) struct Worker {
     /// a sync that follows at once (a page finished meanwhile) says them again, or nobody would
     /// have had time to read it.
     partial_told: Vec<PartialPage>,
+    /// The automatic exports not written that the last sync said, while nobody may have had time to
+    /// read it (it failed, its link was lost, or a page finished meanwhile is synced at once): the
+    /// next sync says them again. Empty once the pages are counted and no sync follows.
+    exports_untold: Vec<(String, ExportFailure)>,
     stop: bool,
 }
 
@@ -317,11 +325,13 @@ impl Worker {
             counted_at: None,
             count_now: false,
             stored_event: false,
+            record_error: None,
             board_record_unreadable: false,
             held: Vec::new(),
             doubtful_untold: Vec::new(),
             partial_untold: Vec::new(),
             partial_told: Vec::new(),
+            exports_untold: Vec::new(),
             stop: false,
         }
     }
@@ -467,8 +477,8 @@ impl Worker {
         }
     }
 
-    /// A live run whose tablet is no longer known (its file gone or unreadable: forgotten from
-    /// another computer through the shared library) while the other tablet is known ends: the
+    /// A live run whose tablet is no longer known (its file gone: forgotten from another computer
+    /// through the shared library) while the other tablet is known ends: the
     /// other one would otherwise be searched for, and must not take the run (its page has that
     /// tablet's size and way of holding). As `forget` does here: the sink is told live mode
     /// stopped, nothing else shown. With no tablet known at all the run waits, as before the
@@ -738,6 +748,7 @@ impl Worker {
         } else if recounted {
             // No sync follows the last one at once: what it said of its pages stays shown.
             self.partial_told.clear();
+            self.exports_untold.clear();
         }
         let pending = self.pending();
         self.publisher.update(|status| {
@@ -899,7 +910,7 @@ impl Worker {
             board: BoardSync::default(),
             deferred: None,
             partial: Vec::new(),
-            export_failures: Vec::new(),
+            export_failures: std::mem::take(&mut self.exports_untold),
         };
         if to_read == 0 {
             self.finish_sync(run, None);
@@ -936,6 +947,7 @@ impl Worker {
                 let shown = sync_error(&other);
                 // This failure replaces what the last sync said of its pages.
                 self.partial_untold.append(&mut self.partial_told);
+                let export_failed = export_failed(&self.exports_untold);
                 self.publisher.update(|status| {
                     status.sync = None;
                     status.last_sync = Some(LastSync {
@@ -943,7 +955,7 @@ impl Worker {
                         saved: Vec::new(),
                         deleted: 0,
                         error: Some(shown.clone()),
-                        export_failed: None,
+                        export_failed,
                     });
                     status.error = Some(shown);
                 });
@@ -1180,6 +1192,9 @@ impl Worker {
         } else if self.count_now {
             self.partial_told = partial;
         }
+        if self.count_now || !counts {
+            self.exports_untold.clone_from(&run.export_failures);
+        }
         let error = error.map(sync_error);
         // Whichever tablet still holds the link: the blackboard too.
         let active = self.link_kind();
@@ -1326,7 +1341,7 @@ impl Worker {
             self.note("orientation changed: not used by the blackboard");
             return;
         }
-        let (width, height) = self.tablet_size();
+        let (width, height) = self.slate_size();
         let orientation = self.config.options.orientation;
         if let Some(run) = self.live.as_mut() {
             run.sink.input(LiveInput::Reoriented {
@@ -1530,6 +1545,11 @@ impl Worker {
             self.link_lost();
         } else if self.session.is_some() || self.board.is_some() {
             self.counted_at = self.session_time();
+            // Live mode is left for idle mode, in which the Slate would not store the page drawn
+            // next (supposed: protocol.md §7.1); the count puts it back in paper mode.
+            if self.session.is_some() {
+                self.count_now = true;
+            }
             // A sync that live mode waited for goes on: its steps publish only their progress.
             self.publish(if self.sync.is_some() {
                 Connection::Syncing
@@ -1737,6 +1757,17 @@ impl Worker {
             status.options = options;
             status.pending = pending;
         });
+        // A sync under way that only this option allows to delete goes no further: the pages it
+        // has not read stay on the tablet. One whose deletion the user confirmed goes on.
+        if before.delete_after_import
+            && !options.delete_after_import
+            && let Some(run) = self
+                .sync
+                .take_if(|run| run.delete && run.permission != Some(BoardPermission::Confirmed))
+        {
+            self.note("delete after import turned off: the sync ends, the pages left stay");
+            self.finish_sync(run, None);
+        }
     }
 
     fn forget(&mut self) -> Result<(), DeviceError> {
@@ -1755,6 +1786,7 @@ impl Worker {
             self.close_session("the registration is forgotten");
             self.want_sync = false;
             self.board_permission = None;
+            self.exports_untold.clear();
         }
         identity::forget(&root).map_err(|e| DeviceError::Storage(e.to_string()))?;
         self.record = None;
@@ -1804,6 +1836,7 @@ impl Worker {
         // Their notes are in the library left.
         self.partial_untold.clear();
         self.partial_told.clear();
+        self.exports_untold.clear();
         if !reset {
             return;
         }
@@ -1885,7 +1918,9 @@ impl Worker {
 
     // --- helpers ----------------------------------------------------------------------------
 
-    /// Reads `device.json` and `blackboard.json` of the identity root.
+    /// Reads `device.json` and `blackboard.json` of the identity root. A file that cannot be read
+    /// (another program holds it, the shared folder is being synced) says nothing of its tablet:
+    /// what was known stays. Only a file that is gone means a tablet forgotten.
     fn load_record(&mut self) {
         let Some(root) = self.config.identity_root.clone() else {
             self.record = None;
@@ -1895,26 +1930,26 @@ impl Worker {
         let mut error = None;
         match identity::load(&root) {
             Ok(record) => self.record = record,
-            Err(failure) => {
-                self.record = None;
-                error = Some(StatusError::new("libraryAccess", failure));
-            }
+            Err(failure) => error = Some(StatusError::new("libraryAccess", failure)),
         }
+        let shown = std::mem::replace(&mut self.record_error, error.clone());
         match identity::load_blackboard(&root) {
             Ok(record) => {
                 self.board_record = record;
                 self.board_record_unreadable = false;
             }
-            // No blackboard known (a Slate goes on working), nothing shown: noted once in the
-            // diagnostic log, the file left as it is until a blackboard is added again (which
-            // replaces it).
+            // Nothing shown (a Slate goes on working): noted once in the diagnostic log, the file
+            // left as it is until a blackboard is added again (which replaces it).
             Err(failure) => {
-                self.board_record = None;
                 if !self.board_record_unreadable && self.journal.is_some() {
                     self.board_record_unreadable = true;
+                    let known = if self.board_record.is_some() {
+                        "the blackboard known so far stays"
+                    } else {
+                        "no blackboard is known until one is added"
+                    };
                     self.note(format!(
-                        "blackboard.json cannot be read ({failure}): no blackboard is known until \
-                         one is added"
+                        "blackboard.json cannot be read ({failure}): {known}"
                     ));
                     self.keep("blackboard.json cannot be read");
                     self.write_journal();
@@ -1932,6 +1967,8 @@ impl Worker {
             status.pending = pending;
             if error.is_some() {
                 status.error = error;
+            } else if shown.is_some() && status.error == shown {
+                status.error = None;
             }
         });
     }
@@ -2014,10 +2051,20 @@ impl Worker {
         }
     }
 
-    /// Drawing area of the tablet: as read at the connection, else as registered.
+    /// Drawing area of the tablet of the link; without a link, of the Slate.
     fn tablet_size(&self) -> (u32, u32) {
-        if let Some(device) = self.publisher.get().device {
-            return (device.width, device.height);
+        if self.board.is_some() {
+            return (BOARD_WIDTH, BOARD_HEIGHT);
+        }
+        self.slate_size()
+    }
+
+    /// Drawing area of the Slate: as read at its last connection, else as registered. The status
+    /// keeps the last tablet connected, which may be the blackboard: its size is not the Slate's.
+    fn slate_size(&self) -> (u32, u32) {
+        let last = self.publisher.get().device;
+        if let Some(slate) = last.filter(|device| device.kind == TabletKind::Slate) {
+            return (slate.width, slate.height);
         }
         match &self.record {
             Some(record) => (record.width, record.height),
@@ -2200,10 +2247,9 @@ fn keep_page_as(
                         failure.path, failure.reason
                     )
                 });
-            // A note stored twice in one sync (a screen stored again) counts once.
-            if let Some(failure) = stored.export_failure
-                && !run.export_failures.iter().any(|(note, _)| *note == shown)
-            {
+            // A note stored twice (a screen stored again) counts once, as its last export went.
+            run.export_failures.retain(|(note, _)| *note != shown);
+            if let Some(failure) = stored.export_failure {
                 run.export_failures.push((shown, failure));
             }
             let kept = match stored.how {

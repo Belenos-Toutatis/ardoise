@@ -109,7 +109,7 @@ Les captures montrent le programme avec des notes de démonstration et une table
     il servira au sommaire du classeur et à la recherche (voir « Poser des signets », chapitre
     [8](#8-modifier-une-note)).
 
-11. **Enregistrez.** Rien n'est enregistré tant que vous ne cliquez pas sur **Enregistrer** (`Ctrl + S`) : l'état
+11. **Enregistrez.** L'encre et le contenu de la page ne sont enregistrés que lorsque vous cliquez sur **Enregistrer** (`Ctrl + S`) : l'état
     **Modifications non enregistrées** devient **Enregistrée**. Au besoin, donnez un titre à la note dans le champ
     **Titre de la note** (chapitre [8](#8-modifier-une-note)).
 
@@ -207,9 +207,11 @@ continuer. Ardoise n'y peut rien : il faut demander une autorisation au service 
 ### Le fichier de réglages
 
 Vos réglages sont dans `ardoise.toml`, *à côté de `ardoise.exe`* : le fichier voyage avec le programme. Si ce
-dossier n'est pas accessible en écriture, Ardoise utilise `%APPDATA%\Ardoise\ardoise.toml`. Le chemin exact est
-rappelé en bas de **Réglages**. Le fichier est du texte simple, mais il n'est pas nécessaire de le modifier à la
-main.
+dossier n'est pas accessible en écriture (clé USB protégée, partage en lecture seule), Ardoise utilise
+`%APPDATA%\Ardoise\ardoise.toml`, en partant des réglages du fichier d'à côté s'il y en a un. Dès que
+l'écriture y est de nouveau possible, ce que vous avez changé entre-temps rejoint le fichier d'à côté, et l'autre est
+rangé sous le nom `ardoise-old.toml`, qui n'est plus jamais lu. Le chemin exact est rappelé en bas de **Réglages**. Le
+fichier est du texte simple, mais il n'est pas nécessaire de le modifier à la main.
 
 ### Lancer Ardoise deux fois
 
@@ -250,10 +252,12 @@ fenêtre d'Ardoise est ouverte.
 
 Ces dossiers sont propres à chaque ordinateur et ne sont jamais dans votre bibliothèque ni dans Nextcloud, sous
 `%LOCALAPPDATA%\Ardoise` : le dossier de WebView2 (`webview`), les miniatures (`thumbnails`), le texte reconnu pour la
-recherche (`handwriting`), l'encodeur OpenH264 si vous l'avez téléchargé (`codecs`), et trois dossiers de *copies de
+recherche (`handwriting`), l'encodeur OpenH264 si vous l'avez téléchargé (`codecs`), et quatre dossiers de *copies de
 secours* (`drafts` pour les modifications d'une note pas encore enregistrées, voir le chapitre 8, `live-backup` pour
-des pages du direct qui n'ont pas pu être écrites, `narration-backup` pour une narration qui n'a pas pu être ajoutée à
-sa note). Le dossier de WebView2, les miniatures et le texte reconnu se reconstruisent tout seuls ; ne supprimez les
+des pages du direct qui n'ont pas pu être écrites, `narration-backup` pour le son d'un enregistrement en cours, ou qui
+n'a pas pu être ajouté à sa note, voir le chapitre 9, `blackboard-rescue` pour des pages du Xiaomi quand le dossier
+`_ardoise` de la bibliothèque ne peut pas être écrit). Le dossier de WebView2, les miniatures et le texte reconnu se
+reconstruisent tout seuls ; ne supprimez les
 copies de secours qu'après avoir vérifié que vous n'en avez plus besoin.
 
 ## 3. Premier démarrage
@@ -434,7 +438,8 @@ toutes vos tablettes, et l'écran le dit quand vous en connaissez deux.
   son fichier a été écrit dans la bibliothèque et vérifié ; si quelque chose échoue, elle reste sur la tablette.
   **Attention** : la Bamboo Slate ne livre que sa page la plus ancienne. Sans cette option, les autres pages restent
   illisibles tant que la première n'est pas effacée, et le panneau le dit (« N pages attendent sur la tablette… »).
-  Gardez donc l'option cochée sauf raison particulière.
+  Gardez donc l'option cochée sauf raison particulière. Décochée pendant une synchronisation, elle l'arrête après la page
+  en cours : les pages qui n'ont pas encore été lues restent sur la tablette.
 - Pour la tablette Xiaomi, cette option change ce que fait **Synchroniser** (voir « Les pages de la tablette
   Xiaomi », plus bas) : désactivée, ses pages ne sont importées qu'à la demande, après confirmation, et sont effacées de
   la tablette quand même.
@@ -510,6 +515,11 @@ et que la nouvelle page la contient en entier. Son titre, ses mots-clés, son fa
 comme des modifications : ils sont gardés, comme son fichier et sa date de création. Dans les autres cas (l'encre, les
 calques, le papier ou le fond de la note ont été modifiés, elle est à la corbeille ou a été supprimée, ou la nouvelle
 page ne la contient pas), une nouvelle note est ajoutée, comme pour n'importe quelle page.
+
+C'est pareil si vous avez enregistré l'écran **plusieurs fois loin du PC** : la tablette ne garde que le dernier
+enregistrement, et Ardoise retrouve la note de cet écran par ce qui y est écrit. Au moindre doute, il ajoute une nouvelle
+note : la bibliothèque et sa corbeille contiennent plusieurs notes de cet écran, la note ne contient presque rien (un
+point, un petit trait), ou rien n'a été écrit depuis.
 
 #### Les limites de la tablette Xiaomi
 
@@ -696,14 +706,19 @@ pendant le direct**, plus bas).
   d'outils restent, pour les avoir sous la main.
 - **Position de la tablette** : quatre boutons qui changent aussitôt la position ; la page en cours tourne avec ce
   qui y est déjà dessiné. Avec la tablette Xiaomi, ce sont ses quatre positions, avec ses dessins (voir « Le mode
-  direct avec la tablette Xiaomi »).
+  direct avec la tablette Xiaomi »). Ce que vous avez écrit sur l'ordinateur avant que la tablette se connecte reste à
+  l'endroit : la page prend la forme de celle de la tablette, et cette écriture n'est déplacée ou réduite que si elle
+  n'y tient pas.
 - L'aperçu montre la page entière ; un *rectangle bleu* indique la zone projetée. Faites-le glisser pour déplacer la
   zone, la molette zoome. **Agrandir**, **Réduire**, **Page entière** et **Largeur** (la page sur toute la largeur de la
   zone projetée) sont aussi proposés, dans l'onglet **Projection**, bloc **Zone projetée**.
 - **Latence** : le temps entre la réception du point par l'ordinateur et son dessin, mesuré et affiché (objectif :
   moins de 30 ms).
 - **Enregistrer la narration** (onglet **Son**) : raconter pendant la séance ; le son est découpé page par page et
-  enregistré avec chaque note, la relecture de la note le rejoue (chapitre 9).
+  enregistré avec chaque note, la relecture de la note le rejoue (chapitre 9). Après une longue leçon, le son met une à
+  deux minutes à rejoindre ses notes : **Terminer** et la croix de la fenêtre l'attendent, et Ardoise le dit. Si vous êtes
+  pressé, **Fermer maintenant** ferme Ardoise tout de suite : le son reste dans son fichier (chapitre 9). Si le micro ne
+  donne plus aucun son, un avis l'annonce, quel que soit l'onglet ouvert.
 
 Le *bouton de la tablette* fait, pendant le direct, ce que l'option **Bouton de la tablette en mode direct** indique
 (nouvelle page ou nouveau calque). Un nouveau calque est créé en haut et reçoit aussitôt l'écriture de la tablette ;
@@ -730,8 +745,8 @@ Ardoise retient l'onglet ouvert et l'état replié de cette fenêtre, sur ce PC,
 
 **Les pastilles** se voient aussi panneau replié : le *nombre de calques* sur **Calques** ; un *point orange* quand le
 calque de la tablette, ou le calque choisi, est masqué (l'avertissement de la zone **Calques** dit lequel) ; un *point
-rouge* sur **Son** pendant un enregistrement ; un *point bleu* sur **Projection** tant qu'une projection ou un partage
-est en cours.
+rouge* sur **Son** pendant un enregistrement (orange quand aucun son ne vient du micro) ; un *point bleu* sur
+**Projection** tant qu'une projection ou un partage est en cours.
 
 **Au-dessus de l'onglet ouvert**, quel qu'il soit, s'affichent la barre de la sélection (« Traits sélectionnés : 3 »,
 **Supprimer**, **Désélectionner**) et, tant qu'un outil **Sélection** ou **Stylo** est actif, son aide en une phrase.
@@ -1090,7 +1105,11 @@ l'adresse *et* le code.
 - Les deux ordinateurs sont-ils sur le *même réseau* (même Wi-Fi ou même prise réseau, pas un réseau « invités »
   isolé) ?
 - L'adresse est-elle tapée avec `http://` et le port (`:8765`) ? Prenez celle que le panneau affiche, pas celle d'un
-  autre jour : le port peut avoir changé si un autre programme tenait le 8765.
+  autre jour : le port peut avoir changé si un autre programme tenait le 8765, et l'adresse change quand le PC change de
+  réseau. Le partage continue alors avec le même code, et le panneau ouvert affiche la nouvelle adresse au bout de
+  quelques secondes.
+- La page dit que l'écran partagé ne s'affiche pas encore : le réseau est lent (toute une classe qui se connecte en même
+  temps, par exemple). Patientez un peu, puis rechargez la page. Si le message revient, le navigateur est trop ancien.
 - Le pare-feu a-t-il été autorisé pour ce type de réseau (voir plus haut) ? C'est la cause la plus fréquente.
 - La page dit que le code est incorrect : relisez le code du panneau (il n'y a ni `0`, ni `O`, ni `1`, ni `I`, ni `L`).
 - La page demande d'attendre alors que cet ordinateur n'a tapé aucun code faux : à l'école, les ordinateurs passent
@@ -1149,7 +1168,8 @@ brutal d'Ardoise, la liste des modifications non enregistrées que l'on peut ré
 ### Classeurs
 
 Un classeur est un simple *sous-dossier* de la bibliothèque. Cliquez sur l'icône **Nouveau classeur** (ou sur
-**Nouveau sous-classeur dans…** à côté d'un classeur), tapez le **Nom du classeur** et cliquez sur **Créer**. Pour
+**Nouveau sous-classeur dans…** à côté d'un classeur), tapez le **Nom du classeur** et cliquez sur **Créer**. Si un
+classeur (ou un fichier) porte déjà ce nom à cet endroit, Ardoise le dit sous la case et attend un autre nom. Pour
 ranger des notes, glissez-les sur un classeur de la barre latérale, ou faites un clic droit sur une note (sur l'une des notes
 sélectionnées, pour en déplacer plusieurs) puis choisissez **Déplacer vers…** (**Bibliothèque (racine)** ramène à la racine).
 Pour les déposer dans un sous-classeur caché, gardez-les un instant au-dessus de son classeur : il se déplie, et ses
@@ -1185,7 +1205,7 @@ nom dans la barre latérale, ou faites un **clic droit** sur son nom :
   **Supprimer le classeur** envoie ses notes à la **Corbeille**, puis supprime le dossier. Rien n'est détruit : chaque
   note restaurée depuis la corbeille retrouve son classeur. Un dossier qui contient encore des fichiers qui ne sont pas
   des notes est gardé, et le message le dit. Un message **Annuler** reste affiché quelques secondes (voir « La
-  corbeille » plus bas) : il rétablit le classeur avec ses notes.
+  corbeille » plus bas) : il rétablit le classeur avec ses notes, dans l'ordre où vous les aviez rangées.
 
 ### Ranger les notes d'un classeur dans l'ordre voulu
 
@@ -1305,14 +1325,14 @@ corbeille, `Ctrl + P` les imprime.
 ![Toutes les notes sélectionnées : cartes entourées de bleu, et leur menu ouvert avec « 3 notes sélectionnées » puis Déplacer vers…, Étiquettes…, Ajouter aux favoris, Exporter…, Imprimer…, Assembler…, Dupliquer, Tourner à gauche, Tourner à droite, Désélectionner, Mettre à la corbeille](images/fr/selection.webp)
 
 **Tourner à gauche** et **Tourner à droite** font pivoter *toutes* les notes sélectionnées d'un quart de tour, d'un coup. La feuille, l'écriture et l'image de fond tournent ensemble, exactement comme
-**Tourner la feuille avec l'écriture** dans l'éditeur (chapitre 8). Une barre indique l'avancement (« Rotation des notes :
+**Gauche** et **Droite** sous **Tourner et recadrer** dans l'éditeur (chapitre 8). Une barre indique l'avancement (« Rotation des notes :
 2 sur 5 »), **Arrêter** interrompt l'opération entre deux notes, et les notes qui n'ont pas pu être tournées sont
 listées avec la raison. Le message **Annuler** remet les notes dans leur sens (voir « La corbeille »).
 
 **Assembler** (au moins deux notes) crée une nouvelle note, sans modifier les originales : **Superposer sur une page**
 (toutes les notes sur une seule page, chacune sur ses propres calques) ou **Mettre bout à bout (page longue)** (les
 notes l'une sous l'autre). Donnez un **Titre de la nouvelle note** et cliquez sur **Assembler**. Seule l'image de fond
-de la première note est gardée.
+de la première note est gardée. Les narrations ne sont pas reprises : elles restent dans les notes d'origine.
 
 ### Créer une note
 
@@ -1335,7 +1355,7 @@ de la première note est gardée.
 
 ### Chercher une note
 
-Tapez dans **Rechercher une note** : Ardoise cherche dans les *titres*, les *étiquettes*, les *signets*, les *textes tapés* (outil
+Tapez dans **Rechercher une note** : Ardoise cherche dans les *titres*, les *étiquettes*, les *noms des classeurs*, les *signets*, les *textes tapés* (outil
 **Texte**, et le code des équations, sur les calques affichés) et l'*écriture manuscrite*, sans tenir compte des accents ni des majuscules. Les notes trouvées grâce à l'écriture sont regroupées
 sous **Trouvé dans l'écriture manuscrite**. `Ctrl + F` place le curseur dans le champ, `Échap` l'efface.
 
@@ -1354,7 +1374,7 @@ difficile.
 ### La corbeille
 
 **Mettre à la corbeille** ne détruit rien tout de suite. Dans **Corbeille**, chaque note a un bouton **Restaurer**
-(elle revient où elle était) ou **Supprimer définitivement**. **Vider la corbeille** supprime tout, après confirmation.
+(elle revient où elle était) ou **Supprimer définitivement** ; une note sans titre y porte sa date. **Vider la corbeille** supprime tout, après confirmation.
 Les notes de la corbeille sont supprimées définitivement après 30 jours.
 
 *Se reprendre tout de suite.* Après **Mettre à la corbeille** (l'entrée du menu ou la touche `Suppr`), un message s'affiche en
@@ -1363,7 +1383,9 @@ quelques secondes (8), et tant que la souris ou le clavier est dessus. `Ctrl + Z
 bibliothèque (hors d'un champ de texte, et pas dans l'éditeur, qui a son propre **Annuler**). Les messages **Annuler**
 de **Tourner**, de **Dupliquer**, de **Changer la date…** et de la suppression d'un classeur marchent de la même façon, et
 `Ctrl + Z` annule la plus récente de ces actions ; le rangement des cartes d'un classeur et le déplacement de notes vers un autre
-classeur (ou sur **Favoris** ou une étiquette) s'annulent aussi (voir « Ordre du classeur » et « Classeurs »).
+classeur (ou sur **Favoris** ou une étiquette) s'annulent aussi (voir « Ordre du classeur » et « Classeurs »). Plusieurs
+`Ctrl + Z` de suite remontent d'une action à l'autre, même quand elles touchent la même note ; une note modifiée entre-temps
+par un autre PC ou un autre programme est laissée telle quelle, et le message le dit.
 **Chaque annulation est suivie d'un message qui dit ce qui a été annulé** (« Mise à la corbeille annulée : « Liste de courses »
 est de retour dans son classeur. », « Copie annulée : « Cours (copie) » est à la corbeille. », « Changement de date annulé : … »),
 lu à voix haute par un lecteur d'écran et qui disparaît seul au bout de quelques secondes. Si une note ne peut pas aller à la corbeille (elle a été supprimée entre-temps sur un autre ordinateur,
@@ -1383,7 +1405,8 @@ sont pas modifiés. Les fichiers temporaires `.part` laissés par un arrêt brut
 
 Cliquez sur une carte pour ouvrir la note. En haut : **Bibliothèque** (retour), le **Titre de la note**, l'état
 (**Enregistrée** ou **Modifications non enregistrées**), **Annuler (Ctrl+Z)**, **Rétablir (Ctrl+Y)** et
-**Enregistrer** (`Ctrl + S`). *Rien n'est enregistré tant que vous ne cliquez pas sur Enregistrer* ; en quittant avec des
+**Enregistrer** (`Ctrl + S`). *Rien n'est enregistré tant que vous ne cliquez pas sur Enregistrer*, sauf le **titre** : il
+est écrit (et le fichier renommé) dès que vous quittez son champ, et **Revenir sans enregistrer** ne le rétablit pas. En quittant avec des
 modifications, Ardoise demande : **Enregistrer et revenir**, **Revenir sans enregistrer** ou **Rester**. Annuler et
 rétablir n'ont pas de limite pendant que la note est ouverte.
 
@@ -1462,8 +1485,8 @@ Ardoise retient l'onglet ouvert et l'état replié de l'éditeur, sur ce PC, et 
 note ou rouvrez l'éditeur. Les modifications de l'onglet **Page** s'annulent avec `Ctrl + Z`, comme avant.
 
 **Les pastilles** se voient aussi panneau replié : le *nombre de calques* sur **Calques** ; un *point orange* quand le
-calque choisi est masqué ; un *point rouge* sur **Son** pendant un enregistrement ; un *point bleu* sur **Projection**
-pendant une projection ou un partage.
+calque choisi est masqué ; un *point rouge* sur **Son** pendant un enregistrement (orange quand aucun son ne vient du micro) ;
+un *point bleu* sur **Projection** pendant une projection ou un partage.
 
 **Au-dessus de l'onglet ouvert**, quel qu'il soit, s'affichent la découpe (quand elle est ouverte) et la sélection :
 « Traits sélectionnés : 3 », **Copier**, **Couper**, **Coller**, **Dupliquer**, **Redresser les formes**,
@@ -1751,8 +1774,8 @@ L'onglet **Page** du panneau de côté règle la feuille :
 - **Format de la feuille** : **A4**, **A5**, **Letter**, **Tablette** (216 × 297 mm, la page de la Bamboo Slate) ou
   **Personnalisé** (largeur et hauteur en millimètres, puis **Appliquer**). **Adapter l'écriture à la feuille** réduit ou
   agrandit l'écriture et l'image de fond avec la feuille, sans déformation.
-- **Tourner la feuille avec l'écriture** (**Gauche** ou **Droite**) : un quart de tour de tout ensemble, comme tourner
-  une feuille de papier.
+- **Tourner et recadrer**, **Gauche** ou **Droite** : un quart de tour de tout ensemble (la feuille avec l'écriture),
+  comme tourner une feuille de papier.
 - **Recadrer autour du contenu** (automatique) et **Recadrer à la main** (tracez le rectangle à garder).
 
 ### Image ou PDF de fond
@@ -1834,11 +1857,12 @@ ce que vous écrivez au stylet, à la souris ou au doigt apparaît pendant que v
 **Découper** détache une partie de la note dans une nouvelle note, au choix :
 
 - **À un instant** : faites glisser l'**Instant de la découpe** sur la ligne du temps ; tout ce qui a été écrit à partir
-  de là passe dans la nouvelle note (titre proposé : « … (suite) »). Les traits concernés sont en couleur.
+  de là passe dans la nouvelle note (titre proposé : « … (suite) »). Ce qui part est en couleur.
 - **Selon une zone** : tracez sur la page, comme avec le lasso, la zone à détacher (titre proposé : « … (extrait) »).
 
-Ardoise indique combien de traits restent et combien partent, et vous laisse changer le **Titre de la nouvelle note**.
-Chaque note doit garder au moins un trait.
+Ardoise indique combien d'éléments (traits, textes, équations) restent et combien partent, et vous laisse changer le
+**Titre de la nouvelle note**. Chaque note doit garder au moins un trait, un texte ou une équation ; un signet va avec son
+côté mais ne suffit pas. Si la note a une narration, elle y reste en entier : la nouvelle note n'en a pas.
 
 ### Revenir à l'original
 
@@ -1913,10 +1937,11 @@ que la note contient déjà.
    remplacer par ce nouvel enregistrement ? » avec **Remplacer** ou **Garder l'ancienne** (rien n'est alors enregistré).
    La même question est posée dans le mode **Pendant une relecture** (qui remplaçait jusqu'ici en le disant seulement).
 3. Parlez et écrivez : « Écrivez : vos traits suivent le son. » Un point rouge marque l'onglet **Son**.
+   Il devient *orange* quand aucun son ne vient du micro (débranché, bloqué par Windows), et un message dit pourquoi.
 4. **Arrêter et enregistrer** : la note est *enregistrée aussitôt*, avec le son et ce que vous avez écrit (« Son enregistré
    (…) avec vos traits. »). **Annuler** jette le son et *garde les traits*. Si l'enregistrement de la note échoue (elle a
-   changé sur un autre PC), le son reste en mémoire (« Le son est gardé en mémoire… »), le bandeau habituel propose de
-   recharger ou d'**Enregistrer comme copie**, et la copie reçoit le son aussi. Recharger la note, ou choisir de ne pas
+   changé sur un autre PC), le son reste en mémoire (« Le son est gardé en mémoire… »), le bandeau habituel propose
+   d'**Enregistrer comme copie**, et la copie reçoit le son aussi. Recharger la note, ou choisir de ne pas
    l'enregistrer, abandonne ce son.
 
 Ce qui se passe pendant l'enregistrement :
@@ -1941,13 +1966,31 @@ vous laisse raconter pendant que le tracé défile. La narration suit la vitesse
 où vous la démarrez. **Lancer la relecture** (dans l'onglet **Son**, hors relecture) la démarre. *Enregistrez la note
 (`Ctrl + S`) avant* : le son est ajouté à la note telle qu'elle est sur le disque.
 
+Si ce son ne peut pas être ajouté à la note (elle a changé sur un autre PC, par exemple), il n'est pas perdu :
+**Enregistrement en attente** dit dans quelle note il a été fait et propose **Réessayer** ou **Abandonner
+l'enregistrement**. **Réessayer** l'ajoute à la note *ouverte à ce moment-là* ; si elle a déjà une narration, Ardoise
+demande d'abord s'il faut la remplacer.
+
 Dans les deux modes, **Lire avec la narration** rejoue tracé et son ensemble, et **Supprimer la narration** l'enlève.
 
 Si Windows bloque le micro, vous obtenez du silence et Ardoise le détecte : ouvrez *Paramètres > Confidentialité et
 sécurité > Microphone* et activez *Autoriser les applications de bureau à accéder à votre microphone* (un interrupteur
 de coupure du micro, sur certains PC, donne le même résultat).
 
-En mode direct, **Enregistrer la narration** enregistre le son pendant la séance, découpé page par page.
+En mode direct, **Enregistrer la narration** enregistre le son pendant la séance, découpé page par page. Le son dit devant
+une page où vous n'avez rien tracé n'a pas de note où aller : au-delà de quelques secondes, Ardoise garde alors
+l'enregistrement entier dans un fichier (voir ci-dessous) et le dit à la fin.
+
+*Si l'enregistrement est interrompu* (Ardoise fermé trop tôt, panne de batterie, arrêt de Windows), le son n'est pas perdu.
+Pendant tout enregistrement, Ardoise en écrit une copie toutes les quelques secondes, sur cet ordinateur, dans le dossier
+`%LOCALAPPDATA%\Ardoise\narration-backup` (jamais dans votre bibliothèque ni dans Nextcloud). Elle occupe environ 350 Mo
+par heure et disparaît toute seule dès que le son est dans sa note, ou que vous annulez l'enregistrement. Si elle reste,
+la bibliothèque l'annonce : « Enregistrements du micro qui n'ont pas entièrement rejoint leurs notes : N », avec la date, la durée et le
+fichier, un son au format WAV ou Opus. Pour chacun : **Afficher dans l'Explorateur**, **Ne plus signaler** (le fichier
+reste où il est) ou **Supprimer** (Ardoise demande confirmation). S'il reste moins de 500 Mo sur le disque,
+l'enregistrement continue, mais sans cette copie : la place est laissée à vos notes. À la fin de l'enregistrement, le
+fichier est complété avec la place dont vos notes n'ont pas besoin ; si tout n'y tient pas et qu'une partie du son n'a rejoint aucune note,
+Ardoise dit combien le fichier en a gardé.
 
 Un enregistrement dure au plus 4 heures (s'il est resté lancé à la fin d'un cours, par exemple) : il s'arrête alors de
 lui-même et est enregistré comme avec **Arrêter et enregistrer**, et Ardoise le dit (« L'enregistrement s'est arrêté de
@@ -2010,11 +2053,13 @@ PDF** (**Taille réelle de la page** ou **A4 (note ajustée et centrée)**), **I
 exporté). Ardoise vous demande ensuite le fichier à créer (ou le dossier, pour un export à un fichier par note : aucun
 fichier existant n'est alors écrasé). Les résolutions qui donneraient une image de plus de 16 384 pixels de côté ne
 sont pas proposées ; utilisez alors le PDF ou le SVG. Le SVG garde l'épaisseur du trait selon la pression. Tous les
-formats dessinent les traits exactement comme l'écran. Pour les calques de la note, voir juste en dessous.
+formats dessinent les traits exactement comme l'écran. Une encre claire écrite sur un papier sombre (la craie du tableau noir)
+ne se voit pas sans son papier : quand **Inclure le fond** est décoché, la fenêtre vous en avertit et dit combien de notes sont
+concernées. Pour les calques de la note, voir juste en dessous.
 
 ### Les calques à l'export
 
-Quand une note a au moins deux calques affichés qui portent de l'encre, la fenêtre **Exporter** montre, pour le **SVG**
+Quand une note a au moins deux calques affichés qui portent de l'encre, du texte tapé ou une équation, la fenêtre **Exporter** montre, pour le **SVG**
 et le **PDF**, le choix **Calques** :
 
 - **Séparés** : un calque du fichier par calque de la note. Dans un SVG, ce sont des calques Inkscape, à afficher ou
@@ -2030,7 +2075,7 @@ formats.
 - **Une image** (PNG, JPG, WebP) n'a pas de calques : ils sont toujours fusionnés. La fenêtre le dit quand une note a
   plusieurs calques.
 - **Un calque masqué n'est jamais exporté**, même en **Séparés** : il peut contenir les réponses. La fenêtre le rappelle
-  quand une note a un calque masqué qui porte de l'encre.
+  quand une note a un calque masqué qui n'est pas vide.
 - L'export automatique pour le téléphone, **Imprimer…** et **Copier l'image** n'ont pas ce choix : leurs
   calques sont fusionnés, comme avant.
 
@@ -2071,7 +2116,8 @@ moins juste. *Relisez toujours le texte* : la reconnaissance peut se tromper.
   être déformée (deux notes en hauteur côte à côte sur une feuille en largeur, deux notes en largeur l'une sous l'autre ;
   quatre notes en deux fois deux) ; ce réglage est celui d'Ardoise, pas celui du pilote de l'imprimante (qui n'agirait que
   sur des feuilles déjà faites). Dans la fenêtre de Windows, les *pages* sont alors les feuilles : cinq notes à deux par feuille
-  font trois pages.
+  font trois pages. Comme à l'export, la fenêtre vous avertit quand **Imprimer le fond** est décoché et qu'une note au papier
+  sombre a une encre claire, qui ne se verrait pas sur la feuille blanche.
 
   ![La fenêtre Imprimer d'Ardoise : Imprimer le fond, Taille sur la feuille (Taille réelle ou Ajustée à la feuille) et Notes par feuille (1, 2 par feuille ou 4 par feuille)](images/fr/imprimer.webp)
 
@@ -2165,7 +2211,12 @@ notes trouvées. Le compte rendu, en français, se termine par « N/N notes impo
 - Inkspace ne garde pas la *pression* mais l'épaisseur du trait : Ardoise estime la pression à partir de l'épaisseur.
   L'aspect est très proche, mais pas identique.
 - Inkspace ne garde pas toujours le *minutage* de l'écriture : quand il manque, Ardoise l'invente (colonne
-  « synthétisé » du compte rendu de la ligne de commande), et la relecture de ces notes n'est qu'indicative.
+  « synthétisé » du compte rendu de la ligne de commande), et la relecture de ces notes n'est qu'indicative. Quand le
+  minutage est là, une interruption de plus d'une heure (une page reprise des mois plus tard) ne dure qu'une heure dans la
+  note importée.
+- Une note dont les données sont *abîmées* chez Inkspace n'est jamais importée à moitié : le compte rendu la signale
+  (sauf si elle est déjà dans la bibliothèque), et un
+  nouvel import la prendra si vous lui donnez une copie saine du dossier.
 - Les notes importées sont écrites à l'*outil stylo à bille*, sur fond blanc, sans titre ni papier ; vous pouvez les
   retoucher comme les autres.
 - Le nuage de Wacom et la collaboration d'Inkspace n'existent pas dans Ardoise : seules les notes présentes sur le PC
@@ -2267,7 +2318,8 @@ le fichier `guide\assistant.fr.html`, et `guide\assistant.en.html` en anglais).
 ## 15. Vie privée
 
 - Vos notes restent dans *votre* dossier, sur vos ordinateurs. Ardoise n'a pas de compte et n'envoie rien nulle part.
-- Seule connexion sortante : le téléchargement d'OpenH264 chez Cisco, *seulement si vous le demandez*. Ardoise
+- Seule connexion sortante : le téléchargement d'OpenH264 chez Cisco, *seulement si vous le demandez* (sans le dossier
+  `guide`, `F1` ouvre en plus le guide sur GitHub, dans votre navigateur). Ardoise
   n'écoute sur aucun port réseau, sauf pendant un partage sur le réseau que *vous* avez lancé (chapitre 6), qui ne
   montre que la feuille partagée et s'arrête avec Ardoise.
 - La reconnaissance d'écriture est celle de Windows, hors connexion, et le texte reconnu reste dans un cache local à
@@ -2324,7 +2376,8 @@ de tous les composants utilisés avec leur licence.
 | Des pages du direct n'ont pas pu être enregistrées | Elles restent en mémoire. Vérifiez le dossier de la bibliothèque (place, droits, synchronisation) ; une copie de secours est écrite dans `%LOCALAPPDATA%\Ardoise\live-backup`. |
 | « Ardoise s'est fermé sans enregistrer des modifications » (bandeau de la bibliothèque), ou fenêtre « Modifications récupérées » | Ardoise s'est arrêté avant que vous enregistriez. Rouvrez la note et récupérez les modifications (chapitre 8). |
 | « Fichiers illisibles : N » | Ardoise ne sait pas lire ces fichiers et ne les a pas modifiés ; la raison est écrite à côté de chacun (chapitres 2 et 7). |
-| Windows dit qu'« Ardoise empêche l'arrêt » | Le mode direct est en cours : ce qui est écrit est enregistré, et vous pouvez arrêter ; ou bien une note a des modifications non enregistrées : revenez dans Ardoise et enregistrez, ou arrêtez quand même (la copie de secours est déjà écrite, chapitre 8). |
+| La bibliothèque annonce des « Enregistrements du micro qui n'ont pas entièrement rejoint leurs notes » | Ardoise a été interrompu pendant un enregistrement, ou une partie du son n'avait pas de note où aller : il est dans le fichier indiqué, voir le chapitre 9 (Narration). |
+| Windows dit qu'« Ardoise empêche l'arrêt » | Le mode direct est en cours : ce qui est écrit est enregistré, et vous pouvez arrêter ; ou bien un son est en cours d'enregistrement : arrêtez-le dans Ardoise, ou arrêtez quand même (le son reste dans un fichier, chapitre 9) ; ou bien une note a des modifications non enregistrées : revenez dans Ardoise et enregistrez, ou arrêtez quand même (la copie de secours est déjà écrite, chapitre 8). |
 | « Ardoise n'a pas trouvé Wacom Inkspace sur cet ordinateur » | Cliquez sur **Choisir un dossier…** et indiquez le dossier `LocalState` d'Inkspace ou une copie (chapitre 11). Si Ardoise dit de fermer Inkspace, fermez-le et réessayez. |
 | L'autre ordinateur n'arrive pas à se connecter au partage | Même réseau ? Adresse tapée avec `http://` et le port ? Pare-feu de Windows autorisé pour ce réseau (**Réseaux privés**, ou réseau passé en **Privé**) ? Voir « Montrer la feuille sur un autre ordinateur du réseau », chapitre 6. |
 | « Ce site ne peut pas fournir de connexion sécurisée » sur l'autre ordinateur ou le téléphone | Le navigateur a ouvert l'adresse en `https://`, souvent en la complétant tout seul. Le partage d'Ardoise est en `http://` (il reste sur le réseau local, protégé par le code) : corrigez l'adresse en `http://…`. |
@@ -2336,8 +2389,8 @@ permet de comprendre ce qui s'est passé.
 
 ## 17. Raccourcis clavier
 
-`F1` ouvre ce guide, partout dans la fenêtre principale. Ces raccourcis n'agissent pas quand vous tapez dans un champ de texte, sauf `F1` et ceux de **Fermer et quitter**. Chaque fenêtre
-montre aussi sa liste dans l'onglet **Aide** de son panneau de côté : c'est la même liste, que les tests de l'application
+`F1` ouvre ce guide, partout dans la fenêtre principale. Ces raccourcis n'agissent pas quand vous tapez dans un champ de texte, sauf `F1` et ceux de **Fermer et quitter**. L'éditeur et le mode
+direct montrent aussi leur liste dans l'onglet **Aide** de leur panneau de côté : c'est la même liste, que les tests de l'application
 comparent aux touches que la fenêtre traite vraiment.
 
 ### Les touches d'un navigateur
@@ -2435,5 +2488,5 @@ projection ; la fenêtre n'a pas d'autre touche.
 
 | Touches | Action |
 |---|---|
-| `Échap` | Fermer la fenêtre ouverte (export, impression, assemblage, import d'Inkspace…), où que soit le focus ; pas pendant une opération en cours, qu'il faut d'abord arrêter ou laisser finir |
+| `Échap` | Fermer la fenêtre ouverte (export, impression, assemblage, import d'Inkspace…), où que soit le focus. Pendant un export (images, PDF, texte ou vidéo), l'arrêter ; pendant une autre opération, rien : il faut d'abord l'arrêter ou la laisser finir |
 | `Échap` | Fermer le panneau **Réglages**, **Tablette** ou **Diagnostic** ; pas pendant un test de la tablette, qui s'arrête par son bouton |

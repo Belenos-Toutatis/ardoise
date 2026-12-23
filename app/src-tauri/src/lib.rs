@@ -228,7 +228,14 @@ pub fn run() {
         .flatten();
     let _instance_guard = match instance.as_ref().map(instance::claim) {
         Some(instance::Launch::AlreadyRunning) => std::process::exit(0),
-        Some(instance::Launch::First(guard)) => guard,
+        Some(instance::Launch::First(guard)) => {
+            // Settings changed while the program folder could not be written: a failure leaves them
+            // where they are, still the ones that count.
+            if let Ok(store) = &context.store {
+                let _ = store.settle();
+            }
+            guard
+        }
         None => None,
     };
     let window_class = instance.map(|names| names.class);
@@ -328,6 +335,7 @@ pub fn run() {
             organize::tag_colors,
             organize::set_tag_color,
             notes::open_note,
+            notes::note_export_facts,
             notes::save_note,
             notes::render_background,
             notes::template_snap_grid,
@@ -403,6 +411,9 @@ pub fn run() {
             narration::narration_retry,
             narration::narration_discard,
             narration::narration_drop_staged,
+            narration::kept_recordings,
+            narration::kept_recording_settle,
+            narration::kept_recording_show,
             narration::narration_info,
             narration::narration_audio,
             narration::delete_narration,
@@ -464,6 +475,8 @@ pub fn run() {
                     .title("Ardoise")
                     .inner_size(1200.0, 800.0)
                     .min_inner_size(800.0, 560.0)
+                    // No taller or wider than the screen without its taskbar (a small laptop, or 150 %).
+                    .prevent_overflow()
                     .center()
                     // The page handles its own drags (a note dragged onto a binder): with the window's
                     // file-drop handler on, WebView2 refuses every drag started in the page (the

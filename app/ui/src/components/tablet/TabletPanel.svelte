@@ -9,6 +9,7 @@
    * Follows the window's shared status (`tablet-state.svelte.ts`).
    */
   import { onMount } from 'svelte';
+  import { panelFocus } from '../../lib/focus';
   import { t, tn } from '../../lib/i18n.svelte';
   import { pagesOnTablet, tablet } from '../../lib/tablet-state.svelte';
   import KnownTablets from './KnownTablets.svelte';
@@ -48,14 +49,14 @@
   {/if}
 {/snippet}
 
-<aside class="tablet-panel" aria-label={t('tablet.title')} data-connection={connection} data-tab={tab}>
+<aside class="tablet-panel" aria-label={t('tablet.title')} data-connection={connection} data-tab={tab} use:panelFocus>
   {#if status !== null}
     <TabletRail {tabs} selected={tab} label={t('tablet.tablist')} onselect={(id) => (tab = id)} />
   {/if}
   <div class="tp-pane">
     <header class="tp-head">
       <h2 class="tp-title" data-slot="tablet-title">{status === null ? t('tablet.title') : t(`tablet.tabs.${tab}`)}</h2>
-      <button type="button" class="button ghost" onclick={onclose}>{t('common.close')}</button>
+      <button type="button" class="button ghost" data-panel-close onclick={onclose}>{t('common.close')}</button>
     </header>
 
     {#if tablet.error}

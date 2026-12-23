@@ -4,7 +4,8 @@
    * deletion, which says how many notes go to the trash with it.
    */
   import { onMount, tick } from 'svelte';
-  import { errorMessage } from '../../lib/api';
+  import { errorMessage, sentence } from '../../lib/api';
+  import { question } from '../../lib/focus';
   import { t, tn } from '../../lib/i18n.svelte';
   import { flattenTree, type BinderNode } from '../../lib/library-logic';
   import type { LibraryState } from '../../lib/library-state.svelte';
@@ -32,7 +33,6 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let input = $state<HTMLInputElement | null>(null);
-  let cancelButton = $state<HTMLButtonElement | null>(null);
 
   const subBinders = $derived(flattenTree(node.children).length);
 
@@ -42,9 +42,6 @@
     if (mode === 'rename') {
       input?.focus();
       input?.select();
-    } else {
-      // The harmless choice first: Enter does not delete.
-      cancelButton?.focus();
     }
   });
 
@@ -62,7 +59,7 @@
       const renamed = await lib.renameBinder(node.path, wanted);
       onrenamed(node.path, renamed);
     } catch (e) {
-      error = errorMessage(e);
+      error = sentence(errorMessage(e));
       busy = false;
     }
   }
@@ -102,7 +99,12 @@
       <p class="error small binder-error" role="alert">{error}</p>
     {/if}
   {:else}
-    <div class="confirm binder-confirm" role="alertdialog" aria-label={t('library.binder.deleteTitle', { name: node.name })}>
+    <div
+      class="confirm binder-confirm"
+      role="alertdialog"
+      aria-label={t('library.binder.deleteTitle', { name: node.name })}
+      use:question={{ oncancel: onclose }}
+    >
       <p>
         {node.count === 0
           ? t('library.binder.confirmEmpty', { name: node.name })
@@ -114,7 +116,7 @@
         <button type="button" class="button primary danger-fill" disabled={busy} onclick={remove}>
           {t('library.binder.deleteDo')}
         </button>
-        <button bind:this={cancelButton} type="button" class="button" disabled={busy} onclick={onclose}>{t('library.cancel')}</button>
+        <button data-cancel type="button" class="button" disabled={busy} onclick={onclose}>{t('library.cancel')}</button>
       </div>
     </div>
   {/if}

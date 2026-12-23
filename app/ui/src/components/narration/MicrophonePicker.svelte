@@ -28,6 +28,7 @@
   import { api, errorMessage } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
   import type { Microphone, NarrationStatus } from '../../lib/video';
+  import { captureTrouble } from './format';
   import LevelMeter from './LevelMeter.svelte';
 
   let {
@@ -38,7 +39,7 @@
   }: {
     /** Chosen microphone id; null for the system's default. */
     device: string | null;
-    onchange: (device: string | null) => void;
+    onchange: (device: string | null) => unknown;
     /** Show a live level meter (starts a level-only capture while mounted). */
     monitor?: boolean;
     /** The choice is frozen (a recording is under way). */
@@ -66,13 +67,9 @@
         case 'receiving':
           return { key: 'narration.status.receiving', capture: 'receiving' };
         case 'noData':
-          return { key: 'narration.status.noData', capture: 'noData' };
         case 'silent':
-          return { key: 'narration.status.silent', capture: 'silent' };
         case 'failed':
-          return status!.failure
-            ? { key: 'narration.status.failed', capture: 'failed', params: { detail: status!.failure } }
-            : { key: 'narration.status.failedUnknown', capture: 'failed' };
+          return { ...captureTrouble(status)!, capture: status!.capture };
         case 'full':
           return { key: 'narration.status.full', capture: 'full' };
         default:
@@ -141,9 +138,10 @@
     };
   });
 
-  function choose(e: Event) {
-    const value = (e.currentTarget as HTMLSelectElement).value;
-    onchange(value === '' ? null : value);
+  async function choose(e: Event) {
+    const select = e.currentTarget as HTMLSelectElement;
+    // False: the choice was refused, and the list must show the microphone in force again.
+    if ((await onchange(select.value === '' ? null : select.value)) === false) select.value = device ?? '';
   }
 </script>
 
@@ -231,11 +229,6 @@
 
   .refresh {
     padding: 0.35rem 0.55rem;
-  }
-
-  .refresh:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
 
   .note {

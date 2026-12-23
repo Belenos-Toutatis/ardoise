@@ -119,7 +119,7 @@ Pure functions on `Note` (no I/O); ids, titles and dates of new notes come from 
   `nothingToMerge`, `pageTooLarge`, `invalidFolder`, `imageTooLarge` (an image side above 16 384 px: lower the
   resolution or use PDF/SVG), `cancelled` (the user stopped an export), plus the existing library codes.
 - `cancel_export` (no arguments, returns nothing) sets a shared flag; `export_notes` resets it when it starts and
-  checks it between notes and before each write. A cancelled export writes nothing more (a single file or a PDF
+  checks it before each note it reads or draws (each page of a PDF) and before each write. A cancelled export writes nothing more (a single file or a PDF
   is not written at all; the files of a folder already written stay) and fails with `cancelled`.
 - Settings: `[auto_export]` in `ardoise.toml` (`format = "off"|"pdf"|"png"`, `folder = "Exports"`), shared by
   every PC (the library is shared). The folder is relative to the library root (no `..`, not `_ardoise`); it is
@@ -297,10 +297,16 @@ PDF "merged" already, and a hidden layer is in neither: its strokes are not in t
   `p[data-slot="export-layers-flat"]` (`export.layers.flat`); under either, `p[data-slot="export-layers-hidden"]`
   (`export.layers.hiddenNever`). The request carries `layers: choice.layers[format]` for SVG and PDF, nothing for images.
 - Shown only when it matters: the fieldset and the image sentence when at least one exported note has two or more
-  visible layers holding ink, the hidden sentence when one has a hidden layer holding ink. The dialog reads the notes
-  already, for their page sizes (`onMount`: `source.note`, or `api.openNote`): the same read gives their layers; until
-  it answers, nothing is shown. Most notes have one layer: for them the dialog does not change. (The mockup showed the
+  visible layers holding ink, typed text or an equation, the hidden sentence when one has a hidden layer holding some.
+  `note_export_facts` (`api.exportFacts(paths)`) tells, for each note, its page size, `visibleLayers` and `hiddenContent`
+  (and `darkPaper` and `lightInk`: ink lost on a white page), `null` for a note that cannot be read: Rust reads the notes
+  one at a time and the notes themselves never reach the interface. For the editor's note, in memory, `exportFacts` of
+  `lib/export-options.ts` says the same. Until it answers, nothing is shown. Most notes have one layer: for them the dialog does not change. (The mockup showed the
   block on a note of two layers; this is our reading of it, easy to turn into "always".)
+- **Light ink left without its dark paper** (`lib/light-ink.ts`, both dialogs): when the paper is left out and a note has
+  `darkPaper` and `lightInk`, `p[data-slot="light-ink"]` says how many notes lose ink (`export.lightInk`,
+  `print.lightInk`). Nothing is recoloured. For a binder, and in the print dialog, the notes are read only once the box is
+  unticked.
 - `lib/mock-export.ts` accepts `layers` and refuses another value, as Rust's serde would.
 
 ### Translations (added by package 0)

@@ -6,7 +6,7 @@ use ardoise_core::note::{
     Background, BackgroundImage, Layer, Note, PageObject, PageSize, Template,
 };
 use ardoise_ink::Stroke;
-use ardoise_share::NoteUpdate;
+use ardoise_share::{NoteChange, NoteUpdate};
 use serde::Serialize;
 
 /// Longer side of the paper sent to the viewers, pixels (a 4K screen showing the whole page
@@ -145,8 +145,8 @@ struct NoteStrokes<'a> {
 #[derive(Default)]
 pub struct NoteSharer {
     last: Option<SharedPage>,
-    /// The paper last seen and its picture as JSON (`"data:image/png;base64,…"` or `null`),
-    /// rendered and encoded once.
+    /// The paper last seen and its picture as JSON (`"data:image/png;base64,…"`, or `null` for
+    /// plain paper), rendered and encoded once. `None` when it could not be made.
     paper: Option<(Paper, String)>,
 }
 
@@ -159,10 +159,10 @@ impl NoteSharer {
 
     /// The messages for `note`: `None` when the viewers already show exactly this. `render`
     /// makes the paper's picture (a PNG data URL) when the paper is not plain and changed;
-    /// `None` from it leaves the paper colour.
+    /// `None` from it leaves the paper colour, and it is asked again at the next update.
     ///
     /// `full` is the whole page with its paper (for a viewer that joins, or that showed something
-    /// else). For the viewers already showing the previous note, `append` is the strokes added
+    /// else). For the viewers already showing the previous note, `change` is the strokes added
     /// when that is all that changed, else the whole page *without* its paper when the paper did
     /// not change (an erased stroke, an undo, a colour: the picture, which may weigh megabytes,
     /// is not sent again), else nothing (`full` goes).
@@ -185,8 +185,9 @@ impl NoteSharer {
             } else {
                 render(&paper)
             };
+            let made = picture.is_some() || paper.is_plain();
             let json = serde_json::to_string(&picture).ok()?;
-            self.paper = Some((paper, json));
+            self.paper = made.then_some((paper, json));
         }
         let picture = self
             .paper
@@ -206,17 +207,19 @@ impl NoteSharer {
         }
         let page_json = serde_json::to_string(&page).ok()?;
         let full = format!(r#"{{"type":"note","page":{page_json},"background":{picture}}}"#);
-        let append = match added {
-            Some(known) => Some(
+        let change = match added {
+            Some(known) => Some(NoteChange::Strokes(
                 serde_json::to_string(&NoteStrokes {
                     strokes: &page.strokes[known..],
                 })
                 .ok()?,
-            ),
-            None if previous.is_some() => Some(format!(r#"{{"type":"note","page":{page_json}}}"#)),
+            )),
+            None if previous.is_some() => Some(NoteChange::Page(format!(
+                r#"{{"type":"note","page":{page_json}}}"#
+            ))),
             None => None,
         };
         self.last = Some(page);
-        Some(NoteUpdate { full, append })
+        Some(NoteUpdate { full, change })
     }
 }

@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
 /// <reference types="node" />
 /**
- * The live control window and the share on the network (M11): the live view says « live » while
- * it is open, its Projection tab has « Partager sur le réseau » (the toolbar has none since M16), and its keys leave
- * the share panel alone.
+ * The live control window and the share on the network (M11): the live view says « waiting », then « live » once its
+ * session started, its Projection tab has « Partager sur le réseau » (the toolbar has none since M16), and its keys
+ * leave the share panel alone.
  */
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppState } from '../../lib/api';
+import { api, type AppState } from '../../lib/api';
 import { setLocale } from '../../lib/i18n.svelte';
 import { FakeContext } from '../../lib/live-fake-canvas';
 import { resetMockLibrary } from '../../lib/mock-data';
-import { mockLiveConfig, resetMockLive } from '../../lib/mock-live';
+import { mockLiveConfig, mockLiveRefuse, resetMockLive } from '../../lib/mock-live';
 import { resetMockNarration } from '../../lib/mock-narration';
 import { mockShareSetViewers, mockShareShown, resetMockShare } from '../../lib/mock-share';
 import { resetMockTablet } from '../../lib/mock-tablet';
@@ -83,13 +83,48 @@ function render() {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 describe('live view and the share on the network', () => {
-  it('says « live » to a share that runs when it opens', async () => {
+  it('says « live » to a share that runs once its session is there, « waiting » until then', async () => {
     share.follow();
     expect(await share.start()).toBe(true);
     mockShareShown.length = 0;
+    let begin!: () => void;
+    const started = new Promise<void>((resolve) => (begin = resolve));
+    const { liveStart } = api;
+    vi.spyOn(api, 'liveStart').mockImplementation(async () => {
+      await started;
+      return liveStart();
+    });
     render();
-    await vi.waitFor(() => expect(mockShareShown).toEqual([{ kind: 'live' }]));
+    await settle();
+    // Rust still has the last lesson, stopped: the screens must not see it.
+    expect(mockShareShown).toEqual([{ kind: 'waiting' }]);
+    begin();
+    await vi.waitFor(() => expect(mockShareShown).toEqual([{ kind: 'waiting' }, { kind: 'live' }]));
     expect(share.status.shown).toBe('live');
+  });
+
+  it('stays on « waiting » while live mode is refused, and says « live » when it starts at last', async () => {
+    share.follow();
+    expect(await share.start()).toBe(true);
+    mockShareShown.length = 0;
+    vi.spyOn(api, 'liveStart').mockRejectedValueOnce({ code: 'tabletBusy', message: 'busy' });
+    const view = render();
+    await vi.waitFor(() => expect(view.target.querySelector('[data-slot="start-failed"]')).not.toBeNull());
+    await settle();
+    expect(mockShareShown).toEqual([{ kind: 'waiting' }]);
+    view.target.querySelector<HTMLButtonElement>('[data-slot="start-failed"] button')!.click();
+    await vi.waitFor(() => expect(mockShareShown).toEqual([{ kind: 'waiting' }, { kind: 'live' }]));
+  });
+
+  it('leaves the last page on the screens when the session ends by itself', async () => {
+    share.follow();
+    expect(await share.start()).toBe(true);
+    render();
+    await vi.waitFor(() => expect(share.status.shown).toBe('live'));
+    mockShareShown.length = 0;
+    mockLiveRefuse('sheetOtherTablet', 'the tablet cannot write on this sheet');
+    await settle();
+    expect(mockShareShown).toEqual([]);
   });
 
   it('keeps « live » for a share started later', async () => {

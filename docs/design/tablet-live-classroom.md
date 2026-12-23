@@ -95,9 +95,9 @@ Behaviour:
 | `device` | last information read: `name, firmware, batteryPercent, charging, width, height, storedPages, model, readAt` (unix ms) or null |
 | `registerStep` | `holdButton`, `searching`, `connecting`, `pressButton`, `done`, or null |
 | `sync` | `{ current, total, saved }` while syncing, else null |
-| `lastSync` | `{ at, saved: string[], deleted, error, exportFailed }` (paths of the notes written; `error`: `{ code, message }` when the sync failed, else null; `exportFailed`: `{ notes, path, reason }` when automatic exports could not be written, else null, Q28) or null |
+| `lastSync` | `{ at, saved: string[], deleted, error, exportFailed }` (paths of the notes written; `error`: `{ code, message }` when the sync failed, else null; `exportFailed`: `{ notes, path, reason }` when automatic exports could not be written, those of a sync this one resumes or follows at once included, else null, Q28) or null |
 | `pending` | `sync`, `slateSync` (a sync waiting for the Bamboo Slate alone, both tablets known: docs/design/blackboard.md §2.6), `live` or null: what waits for the tablet to connect |
-| `error` | `{ code, message }` of the last failure (translated by `errorCodes.*`), cleared by the next success |
+| `error` | `{ code, message }` of the last failure (translated by `errorCodes.*`), cleared by the next success; `device.json` that cannot be read keeps the tablet known and is said until it is read |
 | `simulated` | started with `--simulated-tablet` |
 | `options` | the `TabletOptions` in use (`autoSync`, `deleteAfterImport`, `hand`, `button`) |
 
@@ -376,7 +376,8 @@ Review fixes (after the independent review of M4):
 - After `live_stop`, `clearPage`, `newLayer` (also through the button) and the blackboard are refused
   (`liveNotRunning`): they would rewrite notes already saved. Paging, view and style stay allowed.
 - While the tablet stays connected and idle, its page count is read again every 30 s (status up to date, automatic
-  sync when it grew; assumed harmless for the tablet, to check at H2).
+  sync when it grew; assumed harmless for the tablet, to check at H2), and at once when live mode stops: the count puts
+  the Slate back in paper mode, the only one supposed to store pages while it is connected (device-stack.md, H1).
 - `TabletRuntime` keeps the service in an `Arc` and never holds its lock while a request waits; tablet subscribers are
   keyed by window label; the interrupt flag stays up while an interrupting request waits (`Interrupts` counter);
   a long live log is written by a detached thread.
@@ -463,6 +464,18 @@ bottom left, button at the bottom right); to be confirmed with the real tablet (
   are removed when the page index, the page size or the orientation changes (a switch keeps the index). The Xiaomi
   blackboard has its own switch on the same path (`tablet_set_board_position`, `Reoriented` after its `Started`;
   docs/design/blackboard.md §10 and §11, `docs/questions.md` Q19).
+- **Ink from before the tablet.** The computer's pen writes as soon as the session runs, before any tablet streams.
+  A session starts with the page of the tablet it waits for (`first_page` in `live.rs`: the one connected, else the
+  blackboard when it is the only one known, else the Slate; size and position of the same tablet), but another may come,
+  or be held another way. A page written on so far (`Page.before_tablet`) shows its ink upright already: it is **never
+  turned**, by the `Started` nor by a switch; it takes the tablet's page (`Page::fit`), so that everything the tablet can
+  write lands on it. The ink stays where it is when it has room there, else it is moved by the least and, only when it
+  is wider or higher than the page, reduced (`StrokeTransform::onto`; the widths too). What an undo or a redo can give
+  back goes with it (`History::transform`), and the page has a new revision. What the ink went through is kept, so that
+  a switch and back gives it back as it was written. The other pages follow when they are shown again (`follow`), while the
+  session runs: looked at after the stop, a page stays as it was saved. From
+  the tablet's first stroke on a page, the page turns with all its ink, as above. `Page::fit` also gives the tablet's
+  size to a page of the session whose image was removed.
 - **Relation to `device.json`'s `orientation`**: `identity.rs` only has a test keeping an `"orientation": "left-handed"`
   field "from a newer version" in the record's `extra`; it is not a field of the record and nothing reads it. The
   setting lives in `ardoise.toml` ([tablet]), shared by the PCs, not with the tablet's registration.
@@ -555,9 +568,11 @@ and the stroke in progress are lost.
   teacher looks, in time with its ink, and synced. If the library cannot be written, an `.opus` copy in `narration-backup`
   (`narration.rs`). Typed errors (`LiveError::NarrationKeptApart`, `NarrationLost`) and sentences saying where the sound is:
   `narrationTooLong`, `narrationUnreadable` (`message` = the path), `narrationNotKept`. They come back through `narration_stop`, which
-  `LiveView` shows, and `LiveStopped.narration` for a recording stopped by `live_stop`. Other pages of the recording still get
-  their pieces (`give_to_hub`), and pieces of one page too far apart for a track stay apart (`merge_by_page`). `live_start` and
-  `live_resume` have no way to say it (a recording still running there is a race): `live-backup.log` only.
+  `LiveView` shows, `LiveStopped.narration` for a recording stopped by `live_stop`, and `LiveStarted.previousNarration` for one
+  that a new session (`live_start`, `live_resume`) found still running or being encoded. Other pages of the recording still get
+  their pieces (`give_to_hub`), and pieces of one page too far apart for a track stay apart (`merge_by_page`). A sound that no
+  note could take stays in the file of the recording, announced in the library (`media.md`, "A recording is on the disk while it
+  runs").
 - **Layers.** New ink goes on the last visible layer. Every layer hidden: the page gets a new visible layer (named like any
   new one) when it is seeded, which is no change until something is written on it; none is shown (one may hold the answers).
 - **Blackboard.** Each page keeps the paper to give back (`paper_before_board`). A slate sheet has slate as its own paper: turning
@@ -567,8 +582,10 @@ and the stroke in progress are lost.
   and gives back the ink it replaced. On a resumed sheet the page in memory shows slate while the file keeps its paper: slate is
   written only once ink was added under the blackboard (`Resumed.ink_on_board`, also on a sheet it was not turned on over), for
   white chalk, and until that ink is gone. A blackboard left on at « Finish » or turned off on another page changes nothing in the
-  file; shown again with it off, the sheet has its paper back in memory too (`settle_paper`). Ordinary pages are only ever white or
-  slate: same behaviour as before.
+  file; shown again with it off, the sheet has its paper back in memory too (`settle_paper`). An ordinary page
+  that was not on screen when the blackboard was turned on is slate from the first ink written on it under the blackboard, for
+  the same chalk (`Page::finish`); turning the blackboard off on it gives its own paper back, as on any page, and a stroke
+  lifted only after that leaves it.
 - **Editor.** Never mounted with live (Home.svelte): the editor saves and closes first (package 4). A draft left for the note (a
   crash) keeps the older stamp: once live mode wrote the note, `recoveryOf` (`lib/editor/drafts.ts`) offers it only as a new
   note. Nothing to change; tested on the Rust side.
@@ -587,13 +604,19 @@ window calls `exit(0)` on `WM_ENDSESSION`, so the unattached narration and up to
   `SESSION_END_BUDGET` (4 s; Windows allows about 5, assumed, not measured). Tao's window is subclassed too, by class name
   (`Tao Thread Event Target`, tao 0.37.2): nothing says the main window hears first, and the subclass runs before tao's procedure.
 - **Order** (`close_at_session_end`), what loses least if the process ends halfway: the pages (stroke in progress included, a backup
-  copy for what the library refuses), then a WAV copy of the recording under way (a plain write, 345 MB per hour: encoding hours of
-  sound takes far longer than the budget), then its pages as usual, written again, and the copy removed. Last the tablet.
+  copy for what the library refuses), then the file of the recording under way completed (it is written as the recording goes, so
+  only its last seconds are missing: `media.md`, "A recording is on the disk while it runs"; encoding hours of sound takes far longer
+  than the budget), then its pages as usual, written again, and the file removed. Last the tablet. The main window closing takes the
+  same order (`main_window_closed`), with 10 s. A library that has not taken the pages after 1 s (`LIBRARY_PATIENCE`: a network or
+  USB drive that stalls) is not waited for: they are copied to `live-backup` meanwhile, and the copies removed if it takes them in
+  the end. Closing the window waits for that past its 10 s (`INK_BUDGET`, 60 s): the ink is in one place or the other before Ardoise
+  ends, while the sound has its file. A recording of the editor has its file completed, and blocks the shutdown like
+  live mode does.
 - **Tested** without a shutdown: the order, the copy, the budget (`run_within`), and the window procedure on real hidden windows with
   messages sent as Windows sends them (answers, critical, the end called off, once for two windows). **Not tested**: a real shutdown,
   how long Windows really waits, in which order it tells the windows, and that the class name still matches after an upgrade of tao
-  (the main window's route remains, should tao's window be told second). A WAV copy left by an end that came too soon is named in
-  `live-backup.log`; nothing offers it at the next start.
+  (the main window's route remains, should tao's window be told second). The sound left in its file by an end that came too soon is
+  announced in the library at the next start.
 
 **Paper, as built.** Ordinary pages are plain paper and pay nothing: the same `render_background` as before, no key, no
 message, no thread.

@@ -178,6 +178,7 @@ Dans le panneau, section **Réglages de la tablette** (la tablette doit être «
    Si Ardoise reconnaît le bouton, il fait ce que l'option indique. Sinon, les notifications reçues de la tablette sont notées dans le journal de diagnostic avec la mention `unclassified during live mode`, ce qui donnera la vraie signature du bouton ; mais ce journal n'est pas réservé aux erreurs : une session de mode direct qui a reçu une notification inconnue est écrite dans `_ardoise\diagnostics\` **à l'arrêt du mode direct** (étape 6, bouton **Terminer**), ou à la perte de la liaison. Il faut donc terminer proprement le mode direct après cet essai. Noter quand même **à la main** ce qui a été observé.
 6. Fermer le mode direct (bouton **Terminer**). Vérifier que la session est devenue une **note** de la bibliothèque (une par page dessinée), dont le contenu est celui qu'on a vu à l'écran.
 7. **Reprise après coupure** : relancer le mode direct et dessiner, puis éloigner la tablette de l'ordinateur (autre pièce) pendant 10 secondes, puis la rapprocher. L'état « reconnexion » apparaît-il, puis le tracé reprend-il sans qu'il faille tout relancer ? Noter ce qui se passe.
+8. **Une page aussitôt après le mode direct** *(hypothèse à vérifier : après un direct, la tablette n'enregistre rien tant qu'on ne l'a pas remise en mode papier ; Ardoise le fait maintenant tout de suite)*. **Synchroniser automatiquement** coché, tablette « Connectée » et sans page en attente : ouvrir le mode direct, tracer quelques traits, cliquer sur **Terminer** puis, **dans les 5 secondes et sans éteindre la tablette**, dessiner un autre motif et appuyer brièvement sur le bouton. En moins d'une minute, ce second motif doit arriver en note, **entier** (avec ses premiers traits). Noter s'il n'arrive pas, s'il est incomplet, et si les traits du direct arrivent aussi en note par la tablette.
 
 #### E. Projecteur (bureau étendu)
 
@@ -225,6 +226,7 @@ Ce qui ne revient pas tout seul :
 | **Ce qui se passe à l'appui sur le bouton de la tablette pendant le mode direct** (rien / nouvelle page / nouveau calque / déconnexion / couleur du voyant), appui bref et appui de 2 secondes | D5 |
 | L'impression de latence (*instantané*, *léger retard*, *retard gênant*), la latence médiane affichée, les sauts ou points manquants | D2 |
 | Ce qui arrive à la coupure puis à la reprise de la liaison en mode direct | D7 |
+| Si la page dessinée aussitôt après le mode direct arrive en note, entière | D8 |
 | Si le service de la tablette reprend seul après « Tester la tablette… » ; le temps de reprise | F |
 | Si le projecteur affiche la présentation sans interface ; sa résolution ; les bandes noires | E3 |
 | Si le pointeur laser, le tableau noir, le zoom et les pages (clavier et bouton) fonctionnent à la projection | E4 à E8 |
@@ -862,6 +864,27 @@ Ce qui ne revient pas tout seul :
 | Le texte exact du refus quand la tablette ne convient pas à la feuille, et s'il arrive tout de suite ou à la connexion | D bis 2 |
 | Ce que fait Ardoise quand la **Bamboo Slate** s'allume alors que la Xiaomi est connectée (hors direct, puis pendant un direct) | E2, E3 |
 | Toute phrase incompréhensible, tout message d'erreur nouveau | tout le test |
+
+---
+
+## H9 — Après le second audit (2026-12-23)
+
+**Durée** : 30 à 40 minutes. **Matériel** : le PC d'Ardoise avec son **vrai micro**, les tablettes, un téléphone sur le même réseau. À la maison ou au travail, avec une bibliothèque où l'on peut faire des essais.
+
+Ces corrections n'ont été vérifiées qu'avec des simulateurs et des tests automatiques. Chaque point se fait seul ; ceux marqués **important** protègent des données.
+
+1. **Important — le son survit à un arrêt brutal.** Mode direct, commencer une narration, parler et écrire deux minutes, puis arrêter `ardoise.exe` dans le Gestionnaire des tâches (onglet Détails, **Fin de tâche**). Relancer Ardoise : la bibliothèque doit signaler un enregistrement du micro, avec sa durée. **Afficher dans l'Explorateur**, écouter le fichier (il peut manquer les trois dernières secondes), puis **Supprimer**.
+2. **Important — « Terminer » pendant une narration.** Parler et écrire au moins dix minutes, cliquer sur **Terminer** sans arrêter la narration : Ardoise dit que le son rejoint ses notes. Noter combien de temps cela prend. Ouvrir la note et l'écouter ; la bibliothèque ne doit rien signaler.
+3. **Parler devant une page blanche.** Écrire sur une page, passer à la suivante, parler vingt secondes sans écrire, arrêter : le message doit dire que l'enregistrement entier est gardé dans un fichier.
+4. **Micro coupé.** Pendant un enregistrement, couper le micro (bouton du casque, ou débrancher) : un point orange apparaît sur l'onglet **Son**, et un message dit pourquoi, en direct comme dans l'éditeur.
+5. **Bamboo Slate, page aussitôt après le direct** : H2, étape D8 (**important**).
+6. **Xiaomi, écriture d'avant la connexion.** Tablette éteinte, ouvrir le mode direct, écrire un mot avec le stylet de l'ordinateur, puis allumer la tablette. Le mot reste à l'endroit. À refaire dans les quatre positions.
+7. **Xiaomi, deux enregistrements sans PC.** Importer un écran sans l'effacer ; loin du PC, ajouter quelque chose et enregistrer, ajouter encore et enregistrer ; revenir et synchroniser : la note est mise à jour, il n'y en a pas une seconde.
+8. **Stylet, paume et bouton du stylet** (PC tactile). Poser la paume puis écrire : le trait part. Tracer un lasso avec le bouton du stylet, lever la pointe avant de lâcher le bouton : la sélection reste.
+9. **Téléphone de la classe.** Partager, ouvrir la page sur un téléphone, le mettre en veille une minute, changer de page sur le PC, réveiller le téléphone : la page à jour arrive en quelques secondes. Changer le PC de réseau : le panneau de partage affiche la nouvelle adresse.
+10. **Petit écran** (ou échelle à 150 %) : la fenêtre d'Ardoise s'ouvre entière, sans passer sous la barre des tâches.
+
+À me signaler : le numéro du point, ce qui était attendu et ce qui s'est passé, et le fichier du dossier `_ardoise\diagnostics\` pour les points 5 à 7.
 
 ---
 

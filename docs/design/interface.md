@@ -133,15 +133,19 @@ when `buttons & 32` (or `button === 5`); anything else is a mouse (its behaviour
   removes), and the tool does not change. A mouse's right button is
   not the barrel. Pressing the barrel button of a pen that is not drawing may arrive as a `pointermove` whose `buttons`
   changed, with no `pointerdown` (this is what WebView2 does with the DevTools protocol): it starts the lasso too, and
-  releasing the button ends it. The DevTools protocol cannot send the eraser button (it drops bit 32), so the eraser
+  releasing the button ends it. One press of the button makes one lasso: once it was dropped by Escape, or ended by
+  lifting the pen before the button, the moves that follow with the button still held start no other. The DevTools protocol cannot send the eraser button (it drops bit 32), so the eraser
   end is checked by unit tests and by hand only. The canvas shows no context menu for a pen (Windows turns the barrel button into a right click).
 - **Palm rejection** (`PenPresence`): while a pen is in contact or has been seen hovering less than 1.2 s ago (or until
-  `pointerleave`), touch is ignored on the page; a pen arriving drops the fingers being tracked.
+  `pointerleave`), touch is ignored on the page; a pen arriving (touching or hovering) drops the fingers being tracked and what one had
+  begun (a grab of the selection, a stroke with "Draw with a finger"), nothing of it kept.
 
 **Touch** (`TouchGestures`): by default a finger never draws.
 
 - One finger pans (after an 8 px slop that is not lost as a jump), two fingers pinch (zoom around their centre and
-  pan together, `pinchView`), a double tap (two quick still taps within 40 px) fits the page.
+  pan together, `pinchView`), a double tap (two quick still taps within 40 px) fits the page (the double click the
+  browser makes of it opens nothing). With the text, equation and bookmark tools a finger's tap puts one down, unless a
+  second finger joined or the pen came.
 - **Draw with a finger** (`touchPrefs.drawWithFinger`, `lib/touch-prefs.svelte.ts`): a finger then acts like the
   mouse with the current tool (drawing, lasso, crop…); the two-finger pinch still works, and a second finger
   dropping while the first one draws **drops the stroke without reporting it**. It is an interface preference kept in
@@ -214,7 +218,7 @@ Tests build an archive from a fake exe and a throwaway guide.
 - **Live mode.** Space is always « next page » (buttons do not keep it; `keyup` is cancelled too so that a focused button is not clicked); Esc closes the projection when open, otherwise asks (a `Modal`, « Continuer » focused); « Clear the page » offers « Annuler l'effacement » for 8 s (the clearing is a step of the page's history in Rust: command `live_restore_cleared`, only while that page is on screen; the ink kept turns with the page); « Fermer quand même » stops the projection and the session; « Terminer » waits for `live_start`. M14: the toolbar's style group is the tablet's (« Tablette ») and the « Ordinateur » group holds Select, Pen (P), the computer's ink and Undo/Redo; the layers zone is the first block of the side panel and replaces the « Nouveau calque » button (`tablet-live-classroom.md`, "M14").
 - **Errors.** `genericError()` (api.ts) composes « Une erreur est survenue. » with the coded phrase made a sentence; `saveFailed` events carry the library error's `code`.
 - **Long PDF.** `cancel_create_notes` sets a flag that `notes_from_file_cancellable` checks before and after each rendered page; the notes already made are removed and the call fails with the code `cancelled`. The dialog shows a progress bar and a « Cancel » button while notes are made.
-- **Selection with the pen or a finger.** After a lasso made with the pen's barrel button (the tool is still the pen), the tip and a finger move and resize the selection instead of drawing (`barrelPicked` in `Canvas.svelte`; handles are shown); with the selection tool, a finger that would navigate takes hold of the selection when pressed on a handle or inside the frame. A `lostpointercapture` coming from a child (implicit capture of a finger pressed on ink) no longer cancels the gesture.
+- **Selection with the pen or a finger.** After a lasso made with the pen's barrel button (the tool is still the pen), the tip and a finger move and resize the selection instead of drawing (`barrelPicked` in `Canvas.svelte`; handles are shown); with the selection tool, a finger that would navigate takes hold of the selection when pressed on a handle or inside the frame. The rules of the grab are those of the live control window (`lib/selection-grab.ts`): a press that goes less than `CLICK_PX` changes nothing (a tap that trembles), nor does a selection brought back to its place, and a resize stops at 20 times the size. A `lostpointercapture` coming from a child (implicit capture of a finger pressed on ink) no longer cancels the gesture.
 - **The selection tool's two ways** (docs/questions.md Q22). The way (`SelectWay`: `'rectangle'` or `'lasso'`, `nextSelectWay` in `lib/editor/state.ts`) is one preference of the computer for the editor and for live mode, `selectPrefs` (`lib/select-prefs.svelte.ts`): the rectangle the very first time, then the way used last, kept in the browser storage (`ardoise.select.way`, like « Draw with a finger »: it survives a restart and is never in a note) and followed across windows by the `storage` event. It is not part of the `Doc`, of `ToolSettings` or of the history. `Editor.chooseMode` (the toolbar's button and the V key, one turn per press: a held key does not go round) calls `selectPrefs.turn()` when the tool is already the select tool; any other way of choosing the tool just selects it, in the way remembered, and the toolbar's button shows that way meanwhile (what a click will give). In `Canvas` the rectangle is the same `lasso` drag with `box` set (its `points` are the two corners): it is drawn as `rect.lasso.marquee` (the lasso's dashed look, the danger colour with Ctrl) and ends by asking `selectInLasso` and `objectsInLasso` about the rectangle's four corners, so both ways take the same strokes (half of their samples inside) and the same objects (box centre inside) for the same area; a click and the Shift/Ctrl/frame rules are the lasso's. The pen's barrel button always starts the free lasso (`startBarrelLasso`). Nothing of it reaches the projection, the replay (its tool is the pan) or the exports. The button's visible label stays « Sélection » / « Select » (the longer name made it wrap and grow taller at some widths); its title and accessible name say the way (`editor.modes.selectRectangle`, `selectLasso`), its drawn icon (`data-way`) shows it, and the help line (`editor.selectHelpRectangle`, `selectHelpLasso`) says it and how to turn it. The tool buttons' row stretches them to the tallest, so the way never changes a height. Live mode: see "Live: the same two ways" in docs/design/tablet-live-classroom.md.
 
 ## M10: library features
@@ -246,14 +250,15 @@ format stays 1.2.
   silently takes the place of another). **Ctrl+Z** in the library undoes the latest one (not in a text field, not
   while an editor is open), so that the keyboard need not reach it in time (WCAG 2.2.1). It sits at the bottom of the
   library's scrolling area, after the content (sticky), so it never pushes the cards under the pointer; the progress
-  and the failures appear there too. `trash_notes` trashes every note it can and returns the failures; the notes that
+  and the failures appear there too. The library's own error and notice stick to the top of that area
+  (`.library-banners`): in view wherever the grid is scrolled. `trash_notes` trashes every note it can and returns the failures; the notes that
   stayed stay selected.
 - **Tag colours**: `_ardoise/tags.json` (format in `docs/file-format.md` §6), loaded by the sidebar
   (`lib/tag-colors.svelte.ts`) and on every `library-changed`. Eight palette ids (`lib/tag-colors.ts`); `tag-colors.css`
   gives each a dot, a chip background and a chip text colour for the light and the dark theme (text contrast 6.2:1 at
   least). Shown on the cards' chips, the sidebar's tags and the tags panel; chosen with `TagColorPicker` (sidebar row,
   tags panel), a menu of `menuitemradio` (arrow keys, one Tab stop on the current colour). The watcher only reports
-  notes: the colours are read again at every change of the library, when the window comes back to the front, and every
+  notes, binders and orders: the colours are read again at every change of the library, when the window comes back to the front, and every
   minute (a colour changed on another PC arrives through Nextcloud in `tags.json`).
 - **Binders**: menu « ⋯ » on each binder row (`BinderEditor.svelte`). Rename: the folder is renamed in place
   (`rename_no_replace`; a change of case only works on Windows), the view and the open branches follow. Delete:
@@ -330,8 +335,8 @@ is not handled (Windows is told yes), and `WM_ENDSESSION` ends the process at on
   `session-ending` (from another thread, after the procedure returns), on which the editor writes its draft at once,
   and answers FALSE while work is unsaved unless `ENDSESSION_CRITICAL` (Windows then shows "Ardoise is preventing
   shutdown" with the reason; "Shut down anyway" sends `WM_ENDSESSION`, which tao turns into `exit(0)`, the draft
-  being on disk by then). A forced end (`EWX_FORCE`, critical) or a crash keeps the last periodic draft. Live mode counts as
-  unsaved work too, and is closed on `WM_ENDSESSION` (M12: `tablet-live-classroom.md`, "Session end").
+  being on disk by then). A forced end (`EWX_FORCE`, critical) or a crash keeps the last periodic draft. Live mode and a recording
+  of the microphone count as unsaved work too; live mode is closed on `WM_ENDSESSION` (M12: `tablet-live-classroom.md`, "Session end").
 
 ## M10: one window per copy (agent `m10-fix-hard`)
 
@@ -341,8 +346,9 @@ window carries on as a second app), a named mutex and a window class:
 
 - The windowed launches (`guarded`: no argument, `--diagnostic`, `--simulated-tablet`) claim
   `Local\ardoise-instance-<user SID>-<copy hash>` (`CreateMutexW`, owned by the main thread for the life of the
-  process); the copy hash is the bridge pipe's `settings_hash(settings_key(settings file))`, so two folders with their
-  own `ardoise.toml` run side by side, and a copy whose settings live in `%APPDATA%` (unwritable folder) is one copy.
+  process); the copy hash is the bridge pipe's `settings_hash(settings_key(SettingsStore::copy()))`, the place of the
+  `ardoise.toml` next to the executable whether or not it is the file in use, so two folders run side by side, and a copy
+  keeps its names while its settings go to `%APPDATA%` and come back (unwritable folder).
   `--mcp [--read-only]`, `--self-test`, `--create-demo-library`, `--import-inkspace` and `--diagnostic --simulated`
   never claim it.
 - The main window's class is `Ardoise-<copy hash>` (`window_classname`). A second launch whose mutex already exists
@@ -367,6 +373,11 @@ checked: a real shutdown or logoff (Windows' own "apps preventing shutdown" scre
 
 ## M10: the library with a thousand notes
 
+- Watching: Windows ends a watch without a word when the folder watched goes (a network drive, a folder renamed or made
+  again by a synchronisation). `watcher.rs` looks every 5 s whether the folder at the library's path is still the one
+  watched (two questions about the folder itself, nothing is listed), starts the watch again when it is not, and tells the interface that the
+  library changed. A library that is not there yet is waited for the same way. A file system that never answers about an
+  open folder (WebDAV, virtual drives) is only asked about the path.
 - Listing: `Library::list_with(&mut HeaderCache)` reuses the header of every note whose file kept its stamp (the app
   keeps one cache, `library::HEADERS`; `listed_note_id` gives the thumbnails the id without opening the note), and the
   walk takes each note's stamp from the directory entry (no extra open on Windows). `Listing.binders` comes from the
@@ -420,6 +431,10 @@ What the table in `lib/editor/shortcuts.ts` calls `escape` is this key (the entr
 
 **Ctrl + Z undoes the newest thing there is** (`nextUndoId`): a notice still on display, or a step the activity keeps beyond its notice (`show(…, { keep: true })`, at most 50). Only the free order uses the second: one rearranges, then steps back several times, long after the notice went. The notice of a move is a `group` (`order`): a new move replaces the notice before it, the older steps stay reachable by `Ctrl + Z`. It is not a live region (`silent`): the grid's own `announcement` already tells a screen reader « Beta déplacée en position 1 sur 3 ».
 
+**Undos of the same note follow each other.** A step holds the stamps its notes had when it wrote them, and an undo refuses a note whose file has another one (changed elsewhere). An undo writes too: it hands the stamp it wrote over to the steps that held the one it replaced (`UndoneVersions`, `lib/undone-versions.ts`), so « turn, turn, undo, undo » works on one note. Only the undos of the library hand stamps over: a change made by the editor, another PC or an assistant between two undos is still refused. Undos run one after the other, and every write on notes waits its turn behind the one under way on the same library (`LibraryState.inOrder`): a move, a deletion or a retitle asked during a turn acts on the file as the turn leaves it. A note that is no longer at its path then is found by its id, but only if a single file had that id when the action was asked: a conflict copy carries the id of its original, which must never get what was asked on the copy. The error and the failures on display go when an action is asked, never when its turn comes (they may be those of the action before it).
+
+**A binder deleted and brought back keeps its free order**: the order files of the binder and of its sub-binders are read before the deletion and written again after the notes are back, unless a file is there again (`orderChanged`: it is kept). When they cannot be written, the failures say so (`library.binder.orderLost`).
+
 **Rules of the free order's undo** (`LibraryState.undoOrder`, `library-order.md` §2):
 
 - Each move is a step (`before`, `after`, the titles). The undo goes **through the queue of the order writes** (`#orderChain`), after the moves still being written, then the listing is read again.
@@ -433,7 +448,7 @@ What the table in `lib/editor/shortcuts.ts` calls `escape` is this key (the entr
 - **Reachable after the card left the view, and not tied to the view.** « Annuler » sits in the banner and `Ctrl + Z` in the window, neither depends on the grid. The step is **not** dropped when the view or the sort changes (unlike a rearrangement): the user often goes to look at the target binder before seeing the mistake. It is forgotten when it is undone, when fifty newer kept steps push it out, or with the library screen itself. A late `Ctrl + Z` is safe: each note is checked (below). `Ctrl + Z` still undoes the most recent thing there is (`nextUndoId`), whatever the kind.
 - **Files.** `move_notes_back` takes, for each note, where it is now, **the stamp its file had when it was moved** (a move does not rewrite the file, and `move_notes` answers it) and its original path. `Library::move_back` refuses a note whose file has another stamp (`noteConflict`: changed since: a tag, a retitle, an edit, a sync) or that is not there (`noteNotFound`: moved again, renamed, trashed, deleted), puts back under the **original file name** (a ` (n)` suffix if taken, never over another note) and **makes the original binder again if it is gone** (refusing would leave the note where the user did not want it with no way back by `Ctrl + Z`; a renamed binder shows as a deleted one, and the notice says « Le classeur « Perso » n'existait plus : il a été recréé. »). The notes of one step that can go back do, the others are listed with the reason (« Une note n'a pas pu être remise dans son classeur : », « « Titre » : elle a été modifiée depuis ; elle reste où elle est. ») and the notice says how many went back; a name taken says « Son nom de fichier étant déjà pris dans ce classeur, elle s'appelle maintenant « … ». ». Nothing is overwritten and no note is lost.
 - **The place in the free order.** A move does not write the order files: the note leaves its binder's view but its id stays in that binder's file, and lands in the target among the notes the order does not list (after the listed ones, oldest first). So the place is, as a rule, still in the source's file when the undo comes, and nothing is written. When a rearrangement of the source binder dropped the id meanwhile, the undo (`placeBack`) puts the note after the neighbour it had **if the other notes kept their relative order** (then the place is not a guess), and writes the order over the order read (`set_binder_order` with `expected`); otherwise the note goes to the **end** and the notice adds « L'ordre du classeur a changé depuis : elle a été placée à la fin. ». It goes through the **same queue** as the rearrangements (`#orderChain`), after the writes under way, and an order that changes again under the write is never overwritten (`orderChanged`: the note then simply comes back unlisted, after the listed ones). The note's id is also removed from the target binder's file when it lists it (an order refused there is left: a stale id is harmless, the order ignores it). Known quirk, not changed: a note moved into a binder whose file still lists its id (it was there before) lands at that old place, not at the end.
-- **Dropping on « Favoris » or on a tag** (`dropOnFavorites` / `dropOnTag`, `takeBack`): the notice says « « Titre » ajoutée aux favoris. » / « Étiquette « maths » ajoutée à 3 notes. », the step is kept too, and the undo reads the library as it is now, finds each note **by its id** (a retitle renamed the file) and takes the star or the tag off only the notes **that this drop changed** (a note that was already a favourite or had the tag is not in the step), writing with the stamp it has now. A note that left the library is listed; one that already lost it counts as done. `Ctrl + Z` then says « Ajout aux favoris annulé : … » / « Étiquette annulée : … ». The star of a card, « Ajouter aux favoris » and « Étiquettes… » of a card's menu are **not** undoable (outside this request).
+- **Dropping on « Favoris » or on a tag** (`dropOnFavorites` / `dropOnTag`, `takeBack`): the notice says « « Titre » ajoutée aux favoris. » / « Étiquette « maths » ajoutée à 3 notes. », the step is kept too, and the undo reads the library as it is now, finds each note **by its id** (a retitle renamed the file; a note whose id another file had too is only looked for at its path) and takes the star or the tag off only the notes **that this drop changed** (a note that was already a favourite or had the tag is not in the step), writing with the stamp it has now. A note that left the library is listed; one that already lost it counts as done. `Ctrl + Z` then says « Ajout aux favoris annulé : … » / « Étiquette annulée : … ». The star of a card, « Ajouter aux favoris » and « Étiquettes… » of a card's menu are **not** undoable (outside this request).
 
 ## The card's menu is where the actions on notes are
 
@@ -443,7 +458,8 @@ User request of 2026-11-15 (`docs/questions.md` Q23): no bar of buttons above th
 - **Entries, in groups** (a rule above the first entry of each): open (Renommer, Reprendre en mode direct) · organise (Déplacer vers…, Étiquettes…, favourite, Changer la date…) · produce (Exporter…, Imprimer…, Assembler…, Dupliquer, Tourner à gauche, Tourner à droite) · Désélectionner (when `lib.selected` is not empty) · Mettre à la corbeille (`danger`). Each entry calls the function the bar's button called (`lib.openDialog(kind, notes)`, `lib.duplicateNotes`, `lib.turnNotes`, `lib.setFavorite` / `toggleFavorite`, `lib.trashNotes`, `lib.clearSelection`): the same dialogs, notices, undo steps and error handling. « Déplacer vers… » and « Étiquettes… » open `MoveDialog` and `TagsDialog` (`lib.moveDialog` / `lib.tagDialog`, the paths of the notes; modal, Escape closes), which replace the bar's two panels.
 - **Ways to open it**: a right click, a pen's barrel button or a finger's long press (the `contextmenu` event: at the pointer), the keyboard's Menu key and Shift + F10 (no position: under the card's « ⋯ » button), and the « ⋯ » button itself. `Menu` has a `floating` mode (used by the cards): its button opens the same `ContextMenu` as the right click, just under the button, so a long menu stays inside the window and scrolls (`max-height`, `overflow-y`). A press on the button that closes the open menu does not open it again with the click that ends the gesture (`ContextMenu`'s `onclose(onTrigger)`). The binders' menus in the sidebar keep the list under their button.
 - **What stays above the grid**: `.selection-count`, next to the title: « 3 notes sélectionnées » (plural message `library.selection.count`), a polite `role="status"` region that is always in the page (empty with no selection) so that a change is announced. The bar's two help lines (Ctrl + click…, the drag handle) are gone from the screen: the guides say them, and the handle's tooltip says what it does.
-- **Kept**: `Delete`, `Ctrl + A`, `Escape`, `Ctrl + P`, `F2`, `Alt + arrows` (the cards' own keys, `Home.svelte` for the window's).
+- **Kept**: `Delete`, `Ctrl + A`, `Escape`, `Ctrl + P`, `F2`, `Alt + arrows` (the cards' own keys, `Home.svelte` for the window's). `Delete`, `Escape` and `Ctrl + Z` act wherever the focus is but in a text field (a ticked box or the empty page is not one); from a card's box, `Delete` is for the ticked notes only, and a held `Delete` trashes once.
+- **An assistant opens a note** only when no dialog is over the library (`dialogOpen()` in `Home.svelte`, the test of `Ctrl + P` too) and the tablet test is closed: otherwise the app answers that it is busy.
 
 ## Closing and quitting
 

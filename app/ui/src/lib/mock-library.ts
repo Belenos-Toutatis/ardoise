@@ -244,6 +244,8 @@ export function mockLibraryInvoke(command: string, args: Record<string, unknown>
 
     case 'create_binder': {
       const binder = cleanBinder(args.binder as string);
+      const taken = [...mockLibrary().binders].some((b) => b.toLowerCase() === binder.toLowerCase());
+      if (taken) failure('binderExists', binder);
       addBinder(mockLibrary(), binder);
       notifyLibraryChanged();
       return undefined;

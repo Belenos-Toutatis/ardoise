@@ -183,6 +183,7 @@
     background: var(--surface);
   }
 
+  /* In a low window the tabs scroll in their own column: the page does not. */
   .side-rail {
     display: flex;
     flex: none;
@@ -190,6 +191,9 @@
     align-items: center;
     gap: 4px;
     width: 48px;
+    min-height: 0;
+    overflow: hidden auto;
+    scrollbar-width: thin;
     padding: 6px 0;
     border-left: 1px solid var(--border);
     background: var(--surface);
@@ -271,7 +275,8 @@
     border-radius: 50%;
   }
 
-  .side-tab-dot[data-kind='warn'] {
+  .side-tab-dot[data-kind='warn'],
+  .side-tab-dot[data-kind='fault'] {
     background: var(--warn);
   }
 

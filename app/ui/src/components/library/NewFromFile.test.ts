@@ -6,6 +6,7 @@ import { setLocale } from '../../lib/i18n.svelte';
 import { LibraryState } from '../../lib/library-state.svelte';
 import { mockLibrary, resetMockLibrary } from '../../lib/mock-data';
 import { openPdfPreviews } from '../../lib/mock-background';
+import { resetMockNarration, setMockNarration } from '../../lib/mock-narration';
 import type { NoteSummary } from '../../lib/note';
 import AssembleDialog from './AssembleDialog.svelte';
 import NewFromFileDialog from './NewFromFileDialog.svelte';
@@ -15,6 +16,7 @@ let cleanup: (() => void) | null = null;
 
 beforeEach(() => {
   resetMockLibrary();
+  resetMockNarration();
   setLocale('fr');
 });
 
@@ -231,6 +233,29 @@ describe('new notes from a PDF or an image', () => {
     place(NewFromFileDialog, { binder: '', onclose: vi.fn(), oncreated: vi.fn() });
     await vi.waitFor(() => expect(document.querySelector('[role="alert"]')).toBeTruthy());
     expect(document.body.textContent).toContain("ce fichier n'est ni un PDF ni une image PNG ou JPEG");
+  });
+});
+
+describe('assembling notes with a narration', () => {
+  const said = () => document.querySelector('[data-slot="assemble-narrations"]')?.textContent;
+
+  it('says that the new note does not get it, and that the original notes keep it', async () => {
+    const lib = new LibraryState();
+    const { notes } = await api.libraryList();
+    const last = [...notes].sort((a, b) => b.created - a.created)[0];
+    setMockNarration(last.path, { durationMs: 2000, base: 'note', speed: 1, maxPauseMs: null, startMs: 0 });
+    place(AssembleDialog, { lib, notes, onclose: vi.fn() });
+    await vi.waitFor(() =>
+      expect(said()).toBe("Les narrations ne sont pas reprises dans la nouvelle note : elles restent dans les notes d'origine."),
+    );
+    cleanup?.();
+
+    setMockNarration(last.path, null);
+    const read = vi.spyOn(api, 'narrationInfo');
+    place(AssembleDialog, { lib, notes, onclose: vi.fn() });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(notes.length));
+    await tick();
+    expect(said()).toBeUndefined();
   });
 });
 

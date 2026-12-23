@@ -60,6 +60,23 @@ export function blackboardNeedsConfirmation(status: TabletStatus | null): boolea
   return status !== null && status.active === 'blackboard' && !status.options.deleteAfterImport;
 }
 
+/** Failures whose sentence says how to wake the tablet. */
+const WAKE_CODES = ['tabletNotConnected', 'tabletTimeout'];
+
+/**
+ * A failure of the tablet, translated. What wakes a tablet depends on which one it is: the Slate's button, or switching
+ * the Xiaomi on (its two buttons store or erase its screen). With both known, the sentence says both, as the failure
+ * does not name its tablet.
+ */
+export function tabletErrorMessage(error: unknown, known: KnownTablet[]): string {
+  const { code } = (error ?? {}) as { code?: unknown };
+  if (typeof code === 'string' && WAKE_CODES.includes(code) && known.some((tablet) => tablet.kind === 'blackboard')) {
+    const which = known.some((tablet) => tablet.kind === 'slate') ? 'Both' : 'Board';
+    return errorMessage({ ...(error as { message: string }), code: `${code}${which}` });
+  }
+  return errorMessage(error);
+}
+
 /**
  * Pages that wait on the connected tablet: what it reported at its last reading, while it is connected or syncing (0
  * when no tablet is linked, in live mode, or when the last reading is of another tablet). The number on the sync button
@@ -103,7 +120,7 @@ export class TabletState {
    */
   readonly statusError = $derived(
     this.status?.error && !this.confirmDeleteAsked && this.status.error.code !== 'pagePartial'
-      ? errorMessage(this.status.error)
+      ? tabletErrorMessage(this.status.error, this.status.known)
       : null,
   );
   /** What to show as the failure: the last action's, else the service's. */
@@ -169,7 +186,7 @@ export class TabletState {
     try {
       return { value: await action() };
     } catch (error) {
-      this.actionError = errorMessage(error);
+      this.actionError = tabletErrorMessage(error, this.known);
       const code = (error as { code?: unknown } | null)?.code;
       this.actionCode = typeof code === 'string' ? code : null;
       return undefined;

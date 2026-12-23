@@ -40,7 +40,7 @@ mod webp;
 use ardoise_core::note::{Note, PageSize};
 use tiny_skia::Pixmap;
 
-pub use background::{Lattice, Ruling, SnapGrid, paper_color, ruling, snap_grid};
+pub use background::{Lattice, Ruling, SnapGrid, is_dark, paper_color, ruling, snap_grid};
 pub use canvas::{Backdrop, PageCanvas, PixelRect, PreparedObject, PreparedStroke, image_size};
 pub use clipboard::{ClipboardImage, clipboard_image, clipboard_image_at};
 pub use labels::{LABEL_HEIGHT_PX, LabelSpot, draw_labels};
@@ -136,6 +136,9 @@ pub enum RenderError {
     /// A page written into a frame buffer that cannot hold it ([`PageCanvas::write_rgba`]).
     #[error("cannot place the page in the frame: {0}")]
     Frame(String),
+    /// The caller asked to stop ([`notes_to_pdf_page_by_page`]).
+    #[error("the rendering was stopped")]
+    Stopped,
 }
 
 /// Renders a note (`&Note`, or a [`NoteView`] with its background image's pixels) to an image

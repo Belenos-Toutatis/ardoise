@@ -182,6 +182,7 @@ where
         options,
         outline,
         summary,
+        &|| false,
     )
 }
 
@@ -190,12 +191,15 @@ where
 /// in the order of the pages, and they are let go before the next page asks for its own. A PDF of many notes made
 /// from the pages of a PDF (about 35 MB of pixels each) then holds one decoded image at a time, not all of them;
 /// the document is the one [`notes_to_pdf_with_summary`] writes with the same pixels.
+/// `stop` is asked before each page: once it says yes, the rest is not written and the error is
+/// [`RenderError::Stopped`].
 pub fn notes_to_pdf_page_by_page<P>(
     notes: &[&Note],
     mut picture: impl FnMut(usize) -> Option<P>,
     options: &PdfOptions,
     outline: &[OutlineEntry],
     summary: Option<(&Summary, &str)>,
+    stop: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, RenderError>
 where
     P: Deref<Target = Picture>,
@@ -293,6 +297,9 @@ where
     let mut groups = Groups::default();
     let mut fonts = TextFonts::default();
     for (index, (&note, &page)) in all.iter().zip(&pages).enumerate() {
+        if stop() {
+            return Err(RenderError::Stopped);
+        }
         // The pixels of this page alone, let go once it is written (a summary page has none).
         let pixels = match index.checked_sub(front_count) {
             Some(index) => picture(index),

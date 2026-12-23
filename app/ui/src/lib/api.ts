@@ -17,6 +17,7 @@ import type {
   LiveMark,
   LivePageImageOp,
   LiveSnapshot,
+  LiveStarted,
   LiveStopped,
   LiveStrokesEdit,
   LiveStyle,
@@ -35,6 +36,7 @@ import type { BridgeAnswer, BridgeEvent } from './app-bridge.svelte';
 import type { BoardPosition, TabletEvent, TabletOptions, TabletStatus } from './tablet';
 import type {
   DownloadProgress,
+  KeptRecording,
   Microphone,
   NarrationInfo,
   NarrationSaved,
@@ -65,6 +67,7 @@ import type {
   AutoExportSettings,
   Background,
   BackgroundImage,
+  ExportFacts,
   ExportFormat,
   ExportOptions,
   ExportSource,
@@ -227,6 +230,7 @@ export const api = {
   noteThumbnail: (path: string, stamp: FileStamp) => call<string | null>('note_thumbnail', { path, stamp }),
   /** A new blank note (A4 landscape, white) in `binder`; returns its summary. */
   createNote: (binder: string, title: string) => call<NoteSummary>('create_note', { binder, title }),
+  /** Creates a binder (`a/b`), its parents too if needed. Refused (`binderExists`) when a folder or a file has this name. */
   createBinder: (binder: string) => call<void>('create_binder', { binder }),
   /** Moves each note it can into `binder` (`''` is the root); says which went (with their new paths) and which failed. */
   moveNotes: (paths: string[], binder: string) => call<MovedNotes>('move_notes', { paths, binder }),
@@ -283,6 +287,8 @@ export const api = {
   // --- Editor -------------------------------------------------------------------------------
 
   openNote: (path: string) => call<OpenedNote>('open_note', { path }),
+  /** What an export or a print needs to know of the notes at `paths`, in that order; null for one that cannot be read. */
+  exportFacts: (paths: string[]) => call<(ExportFacts | null)[]>('note_export_facts', { paths }),
   /**
    * Saves an edited note (thumbnail regenerated, tablet original and other members kept);
    * rejects with code `noteConflict` if the file changed since `stamp`. `imageKey`: the staged
@@ -468,13 +474,14 @@ export const api = {
     channel.onmessage = onBatch;
     return invoke<LiveSnapshot>('live_subscribe', { onEvent: channel });
   },
-  liveStart: () => call<LiveSnapshot>('live_start'),
+  /** Starts live mode, once the sound of the session before is in its notes. */
+  liveStart: () => call<LiveStarted>('live_start'),
   /**
    * Resumes live mode on an existing sheet of the library (M12): like `liveStart`, with that note
    * as the first page. Refused with `noteNotFound`, `notInLibrary`, `noteDamaged` or
    * `noteNewerVersion` (a running session then goes on).
    */
-  liveResume: (path: string) => call<LiveSnapshot>('live_resume', { path }),
+  liveResume: (path: string) => call<LiveStarted>('live_resume', { path }),
   /** Leaves live mode; says which notes were saved, and what became of the sheets and the sound. */
   liveStop: () => call<LiveStopped>('live_stop'),
   liveSetStyle: (style: LiveStyle) => call<void>('live_set_style', { style }),
@@ -649,6 +656,15 @@ export const api = {
    * copy: « Ne pas enregistrer » or a reload (M17).
    */
   narrationDropStaged: (key: string) => call<void>('narration_drop_staged', { key }),
+  /**
+   * The recordings whose sound did not reach its notes (Ardoise was closed or killed, the battery died, or the notes
+   * could not take it), each in a file of this PC.
+   */
+  keptRecordings: () => call<KeptRecording[]>('kept_recordings'),
+  /** `delete` removes the file; `keep` leaves it, and does not announce it any more. */
+  keptRecordingSettle: (file: string, action: 'delete' | 'keep') => call<void>('kept_recording_settle', { file, action }),
+  /** Shows the file in the Explorer. */
+  keptRecordingShow: (file: string) => call<void>('kept_recording_show', { file }),
   /** The narration stored in a note, or null. */
   narrationInfo: (path: string) => call<NarrationInfo | null>('narration_info', { path }),
   /** The narration as stored, an Ogg Opus stream (a WAV file in the browser stand-in), to play during the replay. */

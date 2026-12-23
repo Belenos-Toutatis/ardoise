@@ -121,14 +121,17 @@
     },
     "tagsDialog": {
       "title": "Étiquettes",
-      "ofNotes": "Étiquettes de ces notes"
+      "ofNotes": {
+        "one": "Étiquettes de cette note",
+        "other": "Étiquettes de ces notes"
+      }
     },
     "summary": {
       "button": "Sommaire",
       "hint": "Sommaire du classeur : ses sous-classeurs, ses notes et ses signets, au choix, dans l'ordre du classeur",
       "title": "Sommaire du classeur « {name} »",
       "intro": {
-        "one": "1 ligne, dans l'ordre du classeur. Choisissez-la pour ouvrir la note (à l'endroit du signet, pour un signet).",
+        "one": "{count} ligne, dans l'ordre du classeur. Choisissez-la pour ouvrir la note (à l'endroit du signet, pour un signet).",
         "other": "{count} lignes, dans l'ordre du classeur. Choisissez-en une pour ouvrir la note (à l'endroit du signet, pour un signet)."
       },
       "empty": "Ce classeur n'a aucun signet. Dans l'éditeur, l'outil Signet pose un mot ou une courte phrase à un endroit de la page ; ou choisissez d'afficher les notes.",
@@ -160,7 +163,6 @@
       "from": "Emplacement d'origine",
       "deleted": "Supprimée le",
       "actions": "Actions",
-      "untitled": "(sans titre)",
       "restore": "Restaurer",
       "purge": "Supprimer définitivement",
       "confirmPurge": "Supprimer définitivement « {title} » ?",
@@ -185,7 +187,8 @@
       "running": "Assemblage…",
       "error": "Impossible d'assembler les notes : {message}",
       "done": "Nouvelle note créée : {title}",
-      "progress": "Assemblage de {count} notes…"
+      "progress": "Assemblage de {count} notes…",
+      "narrations": "Les narrations ne sont pas reprises dans la nouvelle note : elles restent dans les notes d'origine."
     },
     "duplicate": {
       "word": "copie",
@@ -416,7 +419,8 @@
         "one": "Suppression du classeur annulée : « {name} » est rétabli avec sa note.",
         "other": "Suppression du classeur annulée : « {name} » est rétabli avec ses {count} notes."
       },
-      "restoredEmpty": "Suppression du classeur annulée : « {name} » est rétabli."
+      "restoredEmpty": "Suppression du classeur annulée : « {name} » est rétabli.",
+      "orderLost": "« {name} » est rétabli, mais l'ordre que vous aviez donné à ses notes n'a pas pu être remis : {message}"
     },
     "printNone": "Sélectionnez des notes à imprimer, ou ouvrez un classeur."
   },
@@ -668,7 +672,8 @@
       "progressLabel": "Progression de la synchronisation",
       "last": "Dernière synchronisation : {date}",
       "failed": "La dernière synchronisation ({date}) a échoué : {reason}",
-      "failedKept": "Les pages non reçues restent sur la tablette ; Ardoise réessaiera à la prochaine connexion (appui bref sur le bouton de la tablette).",
+      "failedKept": "Les pages non reçues restent sur la tablette ; Ardoise réessaiera à la prochaine connexion.",
+      "failedKeptAsk": "Les pages non reçues restent sur la tablette : pour les recevoir, cliquez de nouveau sur « Synchroniser ».",
       "savedNone": "Aucune nouvelle page.",
       "savedOne": "1 note enregistrée.",
       "savedMany": "{count} notes enregistrées.",
@@ -803,7 +808,8 @@
       },
       "added": {
         "title": "Tablette Xiaomi ajoutée",
-        "text": "Ardoise se connecte à la tablette dès qu'elle est allumée et que rien d'autre ne l'occupe. Ses pages deviennent des notes ; chacune est effacée de la tablette une fois sa note écrite."
+        "text": "Ardoise se connecte à la tablette dès qu'elle est allumée et que rien d'autre ne l'occupe. Ses pages deviennent des notes ; chacune est effacée de la tablette une fois sa note écrite.",
+        "textOnRequest": "Ardoise se connecte à la tablette dès qu'elle est allumée et que rien d'autre ne l'occupe. Ses pages ne sont importées qu'à votre demande, avec « Synchroniser » ; chacune est effacée de la tablette une fois sa note écrite."
       },
       "error": {
         "title": "La tablette Xiaomi n'a pas été ajoutée"
@@ -955,12 +961,17 @@
     "invalidFolder": "ce dossier n'est pas utilisable : indiquez un dossier à l'intérieur de la bibliothèque, par exemple « Exports » (sans « .. », sans lettre de lecteur, et pas le dossier _ardoise)",
     "imageTooLarge": "l'image dépasserait 16 384 pixels de côté ; choisissez une résolution plus basse, ou exportez en PDF ou en SVG",
     "cancelled": "l'export a été annulé",
+    "notesLeft": "la création s'est arrêtée avant la fin, et des notes déjà créées sont restées dans la bibliothèque, parce qu'elles ont changé entre-temps ou qu'un autre logiciel les utilise ({detail})",
     "tabletNotConnected": "La tablette n'est pas connectée : appuyez brièvement sur son bouton pour la connecter.",
+    "tabletNotConnectedBoard": "La tablette Xiaomi n'est pas connectée : allumez-la, gardez-la près de l'ordinateur et fermez Mi Home (ou coupez le Bluetooth du téléphone).",
+    "tabletNotConnectedBoth": "La tablette n'est pas connectée : allumez la tablette Xiaomi (Mi Home fermé), ou appuyez brièvement sur le bouton de la Bamboo Slate.",
     "tabletBusy": "La tablette est occupée (synchronisation ou mode direct en cours). Réessayez quand c'est terminé.",
     "tabletNotRegistered": "Aucune tablette n'est enregistrée : lancez l'assistant d'enregistrement.",
     "bluetoothOff": "Le Bluetooth est désactivé : activez-le dans les paramètres de Windows.",
     "bluetoothMissing": "Aucun adaptateur Bluetooth trouvé : branchez le dongle Bluetooth, puis réessayez.",
     "tabletTimeout": "La tablette ne répond pas : rapprochez-la de l'ordinateur et appuyez brièvement sur son bouton.",
+    "tabletTimeoutBoard": "La tablette Xiaomi ne répond pas : allumez-la, rapprochez-la de l'ordinateur et fermez Mi Home (ou coupez le Bluetooth du téléphone).",
+    "tabletTimeoutBoth": "La tablette ne répond pas : rapprochez-la de l'ordinateur, puis allumez la tablette Xiaomi (Mi Home fermé) ou appuyez brièvement sur le bouton de la Bamboo Slate.",
     "tabletRefused": "La tablette refuse la commande ({detail}). Si l'appli du téléphone ou Inkspace l'a enregistrée, enregistrez-la de nouveau dans Ardoise.",
     "syncRefused": "la tablette a refusé la synchronisation ({detail}) ; si cela se répète, lancez « Tester la tablette »",
     "liveNotRunning": "Le mode direct n'est pas lancé.",
@@ -984,13 +995,18 @@
     "narrationTooLong": "La narration de la page et le nouveau son dépasseraient 4 heures : la narration reste telle quelle, et le nouveau son est gardé à part, dans {detail}",
     "narrationUnreadable": "La narration de la page ne peut pas être lue : elle reste telle quelle, et le nouveau son est gardé à part, dans {detail}",
     "narrationNotKept": "Le nouveau son n'a pas pu rejoindre la narration de la page, ni être gardé à part ({detail}).",
+    "narrationNoPage": "Aucune page de la séance ne contient de tracé : le son n'a rejoint aucune note, il est gardé dans {detail}",
+    "narrationPartlyKept": "Le son des pages sans tracé n'a rejoint aucune note : l'enregistrement entier est gardé dans {detail}",
+    "narrationKeptInPart": "Une partie du son n'a rejoint aucune note, et le disque n'a pu prendre que le début de l'enregistrement, gardé dans {detail}",
+    "narrationSessionGone": "Une autre séance de mode direct a remplacé celle de cet enregistrement. Son fichier est signalé dans la bibliothèque.",
+    "keptRecordingFailed": "le fichier de l'enregistrement ne peut pas être affiché ou supprimé ({detail})",
     "openh264DownloadFailed": "le téléchargement d'OpenH264 a échoué ({detail}) ; vérifiez la connexion à internet puis réessayez",
     "noNarration": "Cette note n'a pas de narration.",
     "emptyRecording": "Le micro n'a rien enregistré.",
     "noPendingNarration": "Aucun enregistrement n'est en attente.",
     "openh264RemoveFailed": "Windows utilise encore OpenH264 : fermez puis relancez Ardoise, puis supprimez-le.",
     "handwritingUnsupported": "la reconnaissance d'écriture n'est disponible que sous Windows",
-    "handwritingNoRecognizer": "aucun module de reconnaissance d'écriture de Windows n'est installé pour cette langue (voir les paramètres)",
+    "handwritingNoRecognizer": "aucun module de reconnaissance d'écriture de Windows n'est installé pour cette langue (voir les Réglages d'Ardoise)",
     "handwritingFailed": "la reconnaissance d'écriture a échoué ({detail})",
     "backgroundUnsupported": "ce fichier n'est ni un PDF ni une image PNG ou JPEG",
     "backgroundTooLarge": "ce fichier est trop grand (une image : au plus 50 millions de pixels et 256 Mo ; un PDF : au plus 512 Mo et 10 000 pages) ({detail})",
@@ -1059,7 +1075,8 @@
     "unsaved": "Modifications non enregistrées",
     "saveError": "Impossible d'enregistrer la note : {message}",
     "conflictTitle": "Vos modifications n'ont pas été enregistrées",
-    "conflictHint": "Vos modifications sont toujours affichées ici, mais les enregistrer écraserait l'autre version. Enregistrez-les comme une copie pour ne rien perdre, ou revenez à la bibliothèque et rouvrez la note pour voir sa dernière version.",
+    "conflictChanged": "Cette note a été modifiée ailleurs, sans doute sur un autre ordinateur : l'enregistrer écraserait l'autre version. Vos modifications sont toujours affichées ici ; enregistrez-les comme une copie pour ne rien perdre.",
+    "conflictMissing": "Cette note n'est plus dans la bibliothèque : elle a peut-être été supprimée ou déplacée sur un autre ordinateur. Vos modifications sont toujours affichées ici ; enregistrez-les comme une copie pour ne rien perdre.",
     "dismiss": "Fermer",
     "saveCopy": "Enregistrer comme copie",
     "copyTitle": "{title} (copie)",
@@ -1532,18 +1549,19 @@
       "mode": "Mode de découpe",
       "modeTime": "À un instant",
       "modeZone": "Selon une zone",
-      "timeHint": "Tout ce qui a été écrit à partir de cet instant passe dans une nouvelle note. Les traits concernés sont en couleur sur la page.",
+      "timeHint": "Tout ce qui a été écrit à partir de cet instant passe dans une nouvelle note. Ce qui part est en couleur sur la page.",
       "instant": "Instant de la découpe",
       "instantAt": "Instant : {time} sur {total}",
-      "zoneHint": "Tracez sur la page, comme avec le lasso, la zone à détacher : les traits qui s'y trouvent en grande partie passeront dans la nouvelle note.",
-      "zoneTraced": "Les traits en couleur passeront dans la nouvelle note. Tracez de nouveau pour changer la zone.",
+      "zoneHint": "Tracez sur la page, comme avec le lasso, la zone à détacher : les traits, les textes et les équations qui s'y trouvent en grande partie passeront dans la nouvelle note.",
+      "zoneTraced": "Ce qui est en couleur passera dans la nouvelle note. Tracez de nouveau pour changer la zone.",
       "retrace": "Effacer la zone",
-      "counts": "Traits qui restent ici : {kept} · traits qui partent : {moved}",
-      "nothing": "Rien à découper ainsi : chaque note doit garder au moins un trait.",
+      "counts": "Éléments qui restent ici : {kept} · éléments qui partent : {moved}",
+      "nothing": "Rien à découper ainsi : chaque note doit garder au moins un trait, un texte ou une équation.",
       "newTitle": "Titre de la nouvelle note",
       "titleTime": "{title} (suite)",
       "titleZone": "{title} (extrait)",
       "dirtyHint": "Vos modifications non enregistrées seront enregistrées avec la découpe.",
+      "narration": "La narration reste ici en entier : la nouvelle note n'en aura pas.",
       "error": "Impossible de découper la note : {message}",
       "confirm": "Découper",
       "running": "Découpe…",
@@ -1649,6 +1667,7 @@
     "dot": {
       "warn": "un calque utilisé est masqué",
       "rec": "enregistrement en cours",
+      "fault": "enregistrement en cours, mais aucun son ne vient du micro",
       "live": "projection ou partage en cours"
     },
     "help": {
@@ -1771,6 +1790,8 @@
     },
     "pending": {
       "title": "Enregistrement en attente",
+      "from": "Il a été fait dans la note « {name} ».",
+      "replaceQuestion": "Cette note a déjà une narration ({duration}). La remplacer par l'enregistrement en attente ?",
       "message": "La narration n'a pas pu être ajoutée à la note, mais elle est conservée. Réglez le problème (par exemple en rouvrant la note ou en enregistrant une copie), puis réessayez.",
       "messageElsewhere": "Un enregistrement n'a pas pu être ajouté à sa note, mais il est conservé. Ouvrez une note dans l'éditeur pour le réessayer (Relecture, puis Enregistrer une narration), ou abandonnez-le.",
       "retry": "Réessayer",
@@ -1789,6 +1810,22 @@
       "deleteNo": "Non, la garder",
       "deleted": "Narration supprimée.",
       "deleteFailed": "La narration n'a pas pu être supprimée : {message}"
+    },
+    "kept": {
+      "title": "Enregistrements du micro qui n'ont pas entièrement rejoint leurs notes : {count}",
+      "message": "Le son est gardé sur ce PC, dans un fichier que vous pouvez écouter ou copier ailleurs. Ardoise s'est fermé trop tôt, ou une partie du son n'avait pas de note où aller (une page sans tracé, par exemple).",
+      "live": "Mode direct",
+      "note": "Note « {title} »",
+      "date": "{date}",
+      "dateLength": "{date}, durée {duration}",
+      "cut": "Ce fichier n'a que le début de l'enregistrement : le disque n'avait plus assez de place.",
+      "show": "Afficher dans l'Explorateur",
+      "keep": "Ne plus signaler",
+      "keepHint": "Le fichier reste où il est ; Ardoise n'en parle plus.",
+      "delete": "Supprimer",
+      "deleteConfirm": "Supprimer définitivement cet enregistrement ?",
+      "deleteYes": "Oui, supprimer",
+      "deleteNo": "Non, le garder"
     }
   },
   "summaryChoices": {
@@ -1917,6 +1954,10 @@
       "svg": "Décoché : seul le tracé est exporté, sans papier.",
       "pdf": "Décoché : seul le tracé est exporté, sans papier."
     },
+    "lightInk": {
+      "one": "L'encre claire d'une note au papier sombre ne se verra pas sur un fond blanc. Cochez « Inclure le fond » pour la garder visible.",
+      "other": "L'encre claire de {count} notes au papier sombre ne se verra pas sur un fond blanc. Cochez « Inclure le fond » pour la garder visible."
+    },
     "layers": {
       "legend": "Calques",
       "separate": "Séparés",
@@ -1956,6 +1997,10 @@
     "options": "Réglages",
     "background": "Imprimer le fond (papier, lignes, texture, image de fond)",
     "backgroundHint": "Décoché : seule l'écriture est imprimée, sur papier blanc.",
+    "lightInk": {
+      "one": "L'encre claire d'une note au papier sombre ne se verra pas sur la feuille blanche. Cochez « Imprimer le fond » pour la garder visible.",
+      "other": "L'encre claire de {count} notes au papier sombre ne se verra pas sur la feuille blanche. Cochez « Imprimer le fond » pour la garder visible."
+    },
     "fit": "Taille sur la feuille",
     "fitActual": "Taille réelle (réduite seulement si la note dépasse la feuille)",
     "fitFit": "Ajustée à la feuille",
@@ -2081,11 +2126,11 @@
       "speed": "Vitesse de la relecture : {speed}×",
       "narration": "Narration : {duration}",
       "time": "Export estimé : environ {time}",
+      "timeUnderSecond": "Export estimé : moins d'une seconde",
       "long": "Cet export sera long. Pour aller plus vite, choisissez une taille d'image plus petite, moins d'images par seconde ou un autre format (le WebM est le plus lent).",
       "failed": "Impossible d'estimer l'export : {message}"
     },
     "time": {
-      "lessThanSecond": "moins d'une seconde",
       "seconds": "{seconds} s",
       "minutes": "{minutes} min",
       "minutesSeconds": "{minutes} min {seconds} s"
@@ -2174,13 +2219,22 @@
     "retry": "Réessayer",
     "stop": "Terminer",
     "stopping": "Enregistrement…",
+    "savingSound": {
+      "stopping": "Le son de la séance rejoint ses notes. Pour une longue leçon, cela peut prendre une à deux minutes.",
+      "before": "Le son de la séance précédente rejoint ses notes, le mode direct démarre juste après.",
+      "closing": "Le son de la séance rejoint ses notes, puis Ardoise se ferme.",
+      "closingPages": "Les pages de la séance s'enregistrent, puis Ardoise se ferme.",
+      "closeNow": "Fermer maintenant",
+      "closeNowHint": "Le son reste dans un fichier de ce PC, signalé dans la bibliothèque au prochain démarrage."
+    },
     "stopHint": "Termine le mode direct : chaque page est enregistrée comme une note de la bibliothèque.",
     "stopFailed": "Le mode direct ne s'est pas arrêté correctement.",
     "closeAnyway": "Fermer quand même",
     "stopped": {
       "narration": "La narration n'a pas pu être ajoutée aux pages"
     },
-    "recordingLost": "La narration en cours d'enregistrement n'a pas pu être conservée : {message}",
+    "previousNarration": "La narration de la séance précédente n'a pas pu être ajoutée à ses pages",
+    "recordingLost": "La narration n'a pas pu rejoindre ses notes : {message}",
     "saved": {
       "none": "Aucune note enregistrée pour l'instant",
       "one": "1 note enregistrée",
@@ -2340,7 +2394,13 @@
       "hint": "Le son est découpé page par page et enregistré avec chaque note ; la relecture de la note le rejoue.",
       "savedOne": "Narration enregistrée sur 1 page.",
       "savedMany": "Narration enregistrée sur {count} pages.",
-      "savedNone": "Aucune page de la séance ne contient de tracé : la narration n'a pas été conservée."
+      "savedNone": "Aucune page de la séance ne contient de tracé : la narration n'a pas été conservée.",
+      "savedNoneKept": "Aucune page de la séance ne contient de tracé : la narration n'a rejoint aucune note.",
+      "leftOutKept": "Le son des pages sans tracé ({duration}) n'a rejoint aucune note.",
+      "leftOut": "Le son des pages sans tracé ({duration}) n'a rejoint aucune note et n'a pas pu être gardé.",
+      "keptWhole": "L'enregistrement entier est gardé dans un fichier, signalé dans la bibliothèque.",
+      "keptPart": "Le disque n'a pu prendre que le début de l'enregistrement ({duration}) : il est gardé dans un fichier, signalé dans la bibliothèque.",
+      "noSound": "La narration n'enregistre aucun son."
     },
     "clearDone": "Page effacée.",
     "clearUndo": "Annuler l'effacement",
@@ -2406,12 +2466,12 @@
     "button": "Partager sur le réseau",
     "buttonHint": "Montrer cet écran dans le navigateur d'un autre ordinateur du réseau local",
     "buttonActive": {
-      "one": "Partage en cours : 1 écran connecté. Ouvrir le partage.",
+      "one": "Partage en cours : {count} écran connecté. Ouvrir le partage.",
       "other": "Partage en cours : {count} écrans connectés. Ouvrir le partage."
     },
     "indicator": "Partage réseau",
     "indicatorHint": {
-      "one": "Partage sur le réseau : 1 écran connecté. Cliquez pour ouvrir le partage.",
+      "one": "Partage sur le réseau : {count} écran connecté. Cliquez pour ouvrir le partage.",
       "other": "Partage sur le réseau : {count} écrans connectés. Cliquez pour ouvrir le partage."
     },
     "panel": {
@@ -2422,7 +2482,7 @@
     },
     "open": "Sur l'autre ordinateur, ouvrez un navigateur et tapez :",
     "httpHint": "L'adresse en entier, avec http:// (pas https://) : si le navigateur la change en https://, retirez le « s ».",
-    "noAddress": "Ardoise ne trouve aucune adresse réseau sur ce PC : vérifiez qu'il est bien connecté au Wi-Fi ou au réseau de l'établissement, puis arrêtez et relancez le partage.",
+    "noAddress": "Ardoise ne trouve aucune adresse réseau sur ce PC : vérifiez qu'il est bien connecté au Wi-Fi ou au réseau de l'établissement. L'adresse s'affichera ici dès que le réseau sera là ; le code ne change pas.",
     "otherAddresses": "Autres adresses possibles :",
     "copy": "Copier",
     "copied": "Adresse copiée",
@@ -2470,8 +2530,8 @@
       "open": "Ouvrir « {title} »",
       "indexing": "La lecture de l'écriture manuscrite est en cours (notes lues : {done} sur {total}) : d'autres résultats peuvent encore apparaître.",
       "paused": "La lecture de l'écriture manuscrite est en pause pendant le mode direct ou la présentation (notes lues : {done} sur {total}) : la recherche ne voit pas encore toutes les notes.",
-      "stopped": "La lecture de l'écriture manuscrite est arrêtée (notes lues : {done} sur {total}) : reprenez-la dans les paramètres pour chercher dans toutes les notes.",
-      "noRecognizer": "L'écriture manuscrite n'est pas recherchée : aucun module de reconnaissance d'écriture de Windows n'est installé pour cette langue (voir les paramètres).",
+      "stopped": "La lecture de l'écriture manuscrite est arrêtée (notes lues : {done} sur {total}) : reprenez-la dans les Réglages d'Ardoise pour chercher dans toutes les notes.",
+      "noRecognizer": "L'écriture manuscrite n'est pas recherchée : aucun module de reconnaissance d'écriture de Windows n'est installé pour cette langue (voir les Réglages d'Ardoise).",
       "unsupported": "La recherche dans l'écriture manuscrite n'est possible que sous Windows."
     },
     "settings": {
@@ -2556,6 +2616,8 @@
       "remove": "Retirer l'image",
       "importing": "Import en cours…",
       "failed": "Impossible de mettre ce fichier en fond : {message}",
+      "otherPage": "« {name} » n'a pas été mis en fond : une autre page a été ouverte pendant sa préparation. Choisissez-le de nouveau sur la page voulue.",
+      "pageLocked": "« {name} » n'a pas été mis en fond : la relecture ou la découpe a été ouverte pendant sa préparation. Fermez-la, puis choisissez-le de nouveau.",
       "orientationOffer": "Cette image est en {image} et la note en {note}. Passer la note en {image} ?",
       "switchOrientation": "Passer la note en {orientation}",
       "keepOrientation": "Garder en {orientation}",

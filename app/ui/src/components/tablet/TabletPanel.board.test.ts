@@ -385,6 +385,42 @@ describe('tablet panel: syncing the blackboard', () => {
     expect(q('[data-slot="board-waiting"]')).toBeNull();
   });
 
+  // Its two buttons store or erase its screen.
+  it.each([
+    ['fr', true, /allumez-la/],
+    ['en', true, /switch it on/],
+    ['fr', false, /allumez la tablette Xiaomi .*le bouton de la Bamboo Slate/],
+    ['en', false, /switch on the Xiaomi tablet .*the Bamboo Slate's button/],
+  ] as const)('never tells to press a button to connect the Xiaomi, which has none for that (%s, alone: %s)', async (locale, boardOnly, how) => {
+    const { q } = await render({ locale, boardOnly });
+    for (const code of ['tabletNotConnected', 'tabletTimeout']) {
+      const error = { code, message: 'x' };
+      mockTabletPatch({ connection: 'searching', pending: 'sync', lastSync: { at: Date.now(), saved: [], deleted: 0, error }, error });
+      await settle();
+      for (const slot of ['last-sync', 'tablet-error']) {
+        const text = q(`[data-slot="${slot}"]`)!.textContent!;
+        expect(text, `${code} ${slot}`).toMatch(how);
+        expect(text).toContain('Mi Home');
+        // Said of the Slate only, by its name.
+        expect(text).not.toMatch(/son bouton|bouton de la tablette|its button|tablet's button/);
+      }
+    }
+  });
+
+  it('promises another try of the Xiaomi\'s sync only when its pages may be deleted', async () => {
+    const { q } = await render({ boardOnly: true });
+    const kept = () => q('[data-slot="last-sync"]')!.textContent!.replaceAll('\u00a0', ' ');
+    const error = { code: 'libraryAccess', message: 'disk full' };
+    const lastSync = { at: Date.now(), saved: [], deleted: 0, error };
+    mockTabletPatch({ options: { ...OPTIONS, autoSync: true }, lastSync });
+    await settle();
+    expect(kept()).toContain('Ardoise réessaiera');
+    mockTabletPatch({ options: { ...OPTIONS, autoSync: true, deleteAfterImport: false }, lastSync });
+    await settle();
+    expect(kept()).not.toContain('réessaiera');
+    expect(kept()).toContain('cliquez de nouveau sur « Synchroniser »');
+  });
+
   it('shows the refusal of the service in words', async () => {
     const { q, action, click } = await render();
     vi.spyOn(api, 'tabletSync').mockRejectedValue({ code: 'transferIncomplete', message: '' });

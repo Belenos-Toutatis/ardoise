@@ -1,8 +1,9 @@
 <script lang="ts">
   /** The trash: restore a note, delete it for good, or empty the trash (both ask to confirm). */
   import { menuPoint, type MenuItem, type Point } from '../../lib/context-menu';
+  import { question } from '../../lib/focus';
   import { currentLocale, t, tn } from '../../lib/i18n.svelte';
-  import { formatDate, originalBinder } from '../../lib/library-logic';
+  import { formatDate, originalBinder, trashedName } from '../../lib/library-logic';
   import type { LibraryState } from '../../lib/library-state.svelte';
   import type { TrashEntry } from '../../lib/note';
   import ContextMenu from '../ContextMenu.svelte';
@@ -15,12 +16,13 @@
   let confirming = $state<string | null>(null);
   /** The entries shown when "empty the trash" was asked: only those are deleted. */
   let confirmed = $state<string[]>([]);
+  let section = $state<HTMLElement>();
 
   const locale = $derived(currentLocale());
   const entries = $derived(lib.trash);
 
   function titleOf(entry: TrashEntry): string {
-    return entry.title?.trim() || t('library.trashView.untitled');
+    return trashedName(entry, locale);
   }
 
   function placeOf(entry: TrashEntry): string {
@@ -62,12 +64,12 @@
   }
 </script>
 
-<section class="library-section" aria-labelledby="trash-heading">
+<section bind:this={section} class="library-section" aria-labelledby="trash-heading">
   <header class="section-header">
     <h2 id="trash-heading">{t('library.trashView.title')}</h2>
     <span class="muted count">{entries.length}</span>
     {#if entries.length > 0 && confirming !== 'all'}
-      <button type="button" class="button danger push" onclick={askEmpty}>
+      <button type="button" class="button danger push" data-action="empty-trash" onclick={askEmpty}>
         {t('library.trashView.emptyAll')}
       </button>
     {/if}
@@ -76,13 +78,18 @@
   <p class="muted small">{t('library.trashView.intro')}</p>
 
   {#if confirming === 'all'}
-    <div class="confirm" role="alertdialog" aria-label={t('library.trashView.emptyAll')}>
+    <div
+      class="confirm"
+      role="alertdialog"
+      aria-label={t('library.trashView.emptyAll')}
+      use:question={{ oncancel: () => (confirming = null), back: () => section?.querySelector<HTMLElement>('[data-action="empty-trash"]') }}
+    >
       <p>{tn('library.trashView.confirmEmpty', confirmed.length)}</p>
       <div class="actions">
         <button type="button" class="button primary danger-fill" onclick={emptyAll}>
           {t('library.trashView.confirm')}
         </button>
-        <button type="button" class="button" onclick={() => (confirming = null)}>{t('library.cancel')}</button>
+        <button type="button" class="button" data-cancel onclick={() => (confirming = null)}>{t('library.cancel')}</button>
       </div>
     </div>
   {/if}
@@ -107,18 +114,26 @@
             <td>{formatDate(entry.deleted, locale)}</td>
             <td class="row-actions">
               {#if confirming === entry.id}
-                <span class="muted small">{t('library.trashView.confirmPurge', { title: titleOf(entry) })}</span>
-                <button type="button" class="button danger" onclick={() => purge(entry.id)}>
-                  {t('library.trashView.confirm')}
-                </button>
-                <button type="button" class="button ghost" onclick={() => (confirming = null)}>
-                  {t('library.cancel')}
-                </button>
+                <span
+                  class="row-question"
+                  use:question={{
+                    oncancel: () => (confirming = null),
+                    back: () => section?.querySelector<HTMLElement>(`tr[data-id="${entry.id}"] [data-action="purge"]`),
+                  }}
+                >
+                  <span class="muted small">{t('library.trashView.confirmPurge', { title: titleOf(entry) })}</span>
+                  <button type="button" class="button danger" onclick={() => purge(entry.id)}>
+                    {t('library.trashView.confirm')}
+                  </button>
+                  <button type="button" class="button ghost" data-cancel onclick={() => (confirming = null)}>
+                    {t('library.cancel')}
+                  </button>
+                </span>
               {:else}
                 <button type="button" class="button" onclick={() => lib.restore(entry.id)}>
                   {t('library.trashView.restore')}
                 </button>
-                <button type="button" class="button danger" onclick={() => (confirming = entry.id)}>
+                <button type="button" class="button danger" data-action="purge" onclick={() => (confirming = entry.id)}>
                   {t('library.trashView.purge')}
                 </button>
               {/if}

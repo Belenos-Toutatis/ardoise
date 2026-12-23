@@ -30,8 +30,10 @@ use tauri::State;
 
 use crate::AppContext;
 use crate::background::{self, Staged, StagedBackground};
-use crate::commands::{CommandError, CommandResult, current_state};
-use crate::library::{NoteSummary, library_error, library_of, now_ms, slash_path, summary_of};
+use crate::commands::{CommandError, CommandResult};
+use crate::library::{
+    NoteSummary, library_error, library_folder, library_of, now_ms, slash_path, summary_of,
+};
 use crate::notes::blocking;
 use crate::thumbnails::thumbnail_view;
 
@@ -357,7 +359,7 @@ impl DraftRuntime {
             .store
             .as_ref()
             .ok()
-            .map(|store| settings_hash(&settings_key(store.path())));
+            .map(|store| settings_hash(&settings_key(store.copy())));
         DraftRuntime {
             store: DraftStore::for_copy(&local, copy.as_deref()),
             session: uuid::Uuid::new_v4().to_string(),
@@ -369,12 +371,9 @@ fn failed(error: impl ToString) -> CommandError {
     CommandError::new(DRAFT_FAILED, error)
 }
 
-/// The configured library, as text (`noLibrary` when none).
+/// The configured library, as text (the errors of [`library_folder`]).
 fn library_text(context: &AppContext) -> CommandResult<String> {
-    current_state(context)
-        .library()
-        .map(str::to_owned)
-        .ok_or_else(|| CommandError::new("noLibrary", "no library is chosen on this computer"))
+    library_folder(context).map(|folder| folder.display().to_string())
 }
 
 /// The draft of `note`, edited from the file at `path` whose id is `note_id`.

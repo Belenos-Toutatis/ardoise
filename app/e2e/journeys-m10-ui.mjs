@@ -186,10 +186,16 @@ export const uiJourneys = [
       });
 
       await check('faire défiler la liste, ouvrir une note', async () => {
-        scroll = await app.evaluate(`(() => { const s = document.querySelector('.library-scroll'); s.scrollTop = 40; return s.scrollTop; })()`);
+        // The scroll at the moment of the click: aiming at the card may move the list, on a tall window.
+        await app.evaluate(`(() => {
+          const s = document.querySelector('.library-scroll');
+          s.scrollTop = 40;
+          window.addEventListener('click', () => (window.__scroll = s.scrollTop), { capture: true, once: true });
+        })()`);
         await app.evaluate(`window.__panel = document.querySelector('aside.panel')`);
         await app.click('.note-card .card-open');
         await app.waitFor(`document.querySelector('.editor') !== null`, 'the editor');
+        scroll = await app.evaluate('window.__scroll');
       });
 
       await check('revenir : le même panneau, le même défilement, le focus sur la carte', async () => {

@@ -121,14 +121,17 @@
     },
     "tagsDialog": {
       "title": "Tags",
-      "ofNotes": "Tags of these notes"
+      "ofNotes": {
+        "one": "Tags of this note",
+        "other": "Tags of these notes"
+      }
     },
     "summary": {
       "button": "Summary",
       "hint": "Binder summary: its sub-binders, notes and bookmarks, as you choose, in the binder's order",
       "title": "Summary of the binder \"{name}\"",
       "intro": {
-        "one": "1 line, in the binder's order. Choose it to open the note (at the bookmark's spot, for a bookmark).",
+        "one": "{count} line, in the binder's order. Choose it to open the note (at the bookmark's spot, for a bookmark).",
         "other": "{count} lines, in the binder's order. Choose one to open the note (at the bookmark's spot, for a bookmark)."
       },
       "empty": "This binder has no bookmark. In the editor, the Bookmark tool puts a word or a short phrase at a spot of the page; or choose to show the notes.",
@@ -160,7 +163,6 @@
       "from": "Original location",
       "deleted": "Deleted on",
       "actions": "Actions",
-      "untitled": "(untitled)",
       "restore": "Restore",
       "purge": "Delete for good",
       "confirmPurge": "Delete “{title}” for good?",
@@ -185,7 +187,8 @@
       "running": "Assembling…",
       "error": "Couldn't assemble the notes: {message}",
       "done": "New note created: {title}",
-      "progress": "Assembling {count} notes…"
+      "progress": "Assembling {count} notes…",
+      "narrations": "Narrations are not carried over to the new note: they stay in the original notes."
     },
     "duplicate": {
       "word": "copy",
@@ -416,7 +419,8 @@
         "one": "Binder deletion undone: \"{name}\" is back with its note.",
         "other": "Binder deletion undone: \"{name}\" is back with its {count} notes."
       },
-      "restoredEmpty": "Binder deletion undone: \"{name}\" is back."
+      "restoredEmpty": "Binder deletion undone: \"{name}\" is back.",
+      "orderLost": "“{name}” is back, but the order you had given its notes could not be put back: {message}"
     },
     "printNone": "Select the notes to print, or open a binder."
   },
@@ -668,7 +672,8 @@
       "progressLabel": "Sync progress",
       "last": "Last sync: {date}",
       "failed": "The last sync ({date}) failed: {reason}",
-      "failedKept": "The pages not received stay on the tablet; Ardoise will try again at the next connection (press the tablet's button briefly).",
+      "failedKept": "The pages not received stay on the tablet; Ardoise will try again at the next connection.",
+      "failedKeptAsk": "The pages not received stay on the tablet: to receive them, click \"Sync\" again.",
       "savedNone": "No new pages.",
       "savedOne": "1 note saved.",
       "savedMany": "{count} notes saved.",
@@ -803,7 +808,8 @@
       },
       "added": {
         "title": "Xiaomi tablet added",
-        "text": "Ardoise connects to the tablet as soon as it is switched on and nothing else is using it. Its pages become notes; each one is deleted from the tablet once its note is written."
+        "text": "Ardoise connects to the tablet as soon as it is switched on and nothing else is using it. Its pages become notes; each one is deleted from the tablet once its note is written.",
+        "textOnRequest": "Ardoise connects to the tablet as soon as it is switched on and nothing else is using it. Its pages are imported only on request, with \"Sync\"; each one is deleted from the tablet once its note is written."
       },
       "error": {
         "title": "The Xiaomi tablet was not added"
@@ -955,12 +961,17 @@
     "invalidFolder": "this folder can't be used: enter a folder inside the library, for example \"Exports\" (no \"..\", no drive letter, and not the _ardoise folder)",
     "imageTooLarge": "the image would be larger than 16,384 pixels on a side; choose a lower resolution, or export as PDF or SVG",
     "cancelled": "the export was cancelled",
+    "notesLeft": "the creation stopped before the end, and some notes already made are still in the library, because they changed meanwhile or another program is using them ({detail})",
     "tabletNotConnected": "The tablet is not connected: press its button briefly to connect it.",
+    "tabletNotConnectedBoard": "The Xiaomi tablet is not connected: switch it on, keep it close to the computer and close Mi Home (or turn off the phone's Bluetooth).",
+    "tabletNotConnectedBoth": "The tablet is not connected: switch on the Xiaomi tablet (with Mi Home closed), or press the Bamboo Slate's button briefly.",
     "tabletBusy": "The tablet is busy (sync or live mode under way). Try again when it is finished.",
     "tabletNotRegistered": "No tablet is registered: start the registration wizard.",
     "bluetoothOff": "Bluetooth is switched off: switch it on in Windows settings.",
     "bluetoothMissing": "No Bluetooth adapter found: plug in the Bluetooth dongle, then try again.",
     "tabletTimeout": "The tablet does not answer: bring it closer to the computer and press its button briefly.",
+    "tabletTimeoutBoard": "The Xiaomi tablet does not answer: switch it on, bring it closer to the computer and close Mi Home (or turn off the phone's Bluetooth).",
+    "tabletTimeoutBoth": "The tablet does not answer: bring it closer to the computer, then switch on the Xiaomi tablet (with Mi Home closed) or press the Bamboo Slate's button briefly.",
     "tabletRefused": "The tablet refused the command ({detail}). If the phone app or Inkspace registered it, register it again in Ardoise.",
     "syncRefused": "the tablet refused the sync ({detail}); if it keeps happening, run \"Test the tablet\"",
     "liveNotRunning": "Live mode is not running.",
@@ -984,6 +995,11 @@
     "narrationTooLong": "The page's narration and the new sound would run over 4 hours: the narration stays as it is, and the new sound is kept apart, in {detail}",
     "narrationUnreadable": "The page's narration cannot be read: it stays as it is, and the new sound is kept apart, in {detail}",
     "narrationNotKept": "The new sound could not join the page's narration, nor be kept apart ({detail}).",
+    "narrationNoPage": "No page of the session has any strokes: the sound reached no note, it is kept in {detail}",
+    "narrationPartlyKept": "The sound of the pages without strokes reached no note: the whole recording is kept in {detail}",
+    "narrationKeptInPart": "Part of the sound reached no note, and the disk could only take the beginning of the recording, kept in {detail}",
+    "narrationSessionGone": "Another live session took the place of the one this recording belongs to. Its file is mentioned in the library.",
+    "keptRecordingFailed": "the recording's file cannot be shown or deleted ({detail})",
     "openh264DownloadFailed": "the OpenH264 download failed ({detail}); check the internet connection, then try again",
     "noNarration": "This note has no narration.",
     "emptyRecording": "The microphone recorded nothing.",
@@ -1059,7 +1075,8 @@
     "unsaved": "Unsaved changes",
     "saveError": "Cannot save the note: {message}",
     "conflictTitle": "Your changes were not saved",
-    "conflictHint": "Your changes are still shown here, but saving them would overwrite the other version. Save them as a copy to keep them, or go back to the library and reopen the note to see the latest version.",
+    "conflictChanged": "This note was changed elsewhere, probably on another computer: saving it would overwrite the other version. Your changes are still shown here; save them as a copy to lose nothing.",
+    "conflictMissing": "This note is no longer in the library: it may have been deleted or moved on another computer. Your changes are still shown here; save them as a copy to lose nothing.",
     "dismiss": "Dismiss",
     "saveCopy": "Save as a copy",
     "copyTitle": "{title} (copy)",
@@ -1532,18 +1549,19 @@
       "mode": "How to split",
       "modeTime": "At an instant",
       "modeZone": "By zone",
-      "timeHint": "Everything written from this instant on moves to a new note. The strokes concerned are coloured on the page.",
+      "timeHint": "Everything written from this instant on moves to a new note. What leaves is coloured on the page.",
       "instant": "Instant of the split",
       "instantAt": "Instant: {time} of {total}",
-      "zoneHint": "Trace the zone to cut out on the page, like with the lasso: the strokes that are mostly inside it move to the new note.",
-      "zoneTraced": "The coloured strokes move to the new note. Trace again to change the zone.",
+      "zoneHint": "Trace the zone to cut out on the page, like with the lasso: the strokes, texts and equations that are mostly inside it move to the new note.",
+      "zoneTraced": "What is coloured moves to the new note. Trace again to change the zone.",
       "retrace": "Clear the zone",
-      "counts": "Strokes staying here: {kept} · strokes leaving: {moved}",
-      "nothing": "Nothing to split this way: each note must keep at least one stroke.",
+      "counts": "Items staying here: {kept} · items leaving: {moved}",
+      "nothing": "Nothing to split this way: each note must keep at least one stroke, text or equation.",
       "newTitle": "Title of the new note",
       "titleTime": "{title} (continued)",
       "titleZone": "{title} (excerpt)",
       "dirtyHint": "Your unsaved changes will be saved along with the split.",
+      "narration": "The narration stays here in full: the new note will have none.",
       "error": "Couldn't split the note: {message}",
       "confirm": "Split",
       "running": "Splitting…",
@@ -1649,6 +1667,7 @@
     "dot": {
       "warn": "a layer in use is hidden",
       "rec": "recording",
+      "fault": "recording, but no sound comes from the microphone",
       "live": "projecting or sharing"
     },
     "help": {
@@ -1771,6 +1790,8 @@
     },
     "pending": {
       "title": "Recording on hold",
+      "from": "It was made in the note “{name}”.",
+      "replaceQuestion": "This note already has a narration ({duration}). Replace it with the recording on hold?",
       "message": "The narration could not be added to the note, but it is kept. Fix the problem (for example by reopening the note or saving a copy), then try again.",
       "messageElsewhere": "A recording could not be added to its note, but it is kept. Open a note in the editor to try again (Replay, then Record a narration), or discard it.",
       "retry": "Try again",
@@ -1789,6 +1810,22 @@
       "deleteNo": "No, keep it",
       "deleted": "Narration deleted.",
       "deleteFailed": "The narration could not be deleted: {message}"
+    },
+    "kept": {
+      "title": "Microphone recordings that did not fully reach their notes: {count}",
+      "message": "The sound is kept on this PC, in a file that you can listen to or copy elsewhere. Ardoise closed too early, or part of the sound had no note to go to (a page without strokes, for example).",
+      "live": "Live mode",
+      "note": "Note “{title}”",
+      "date": "{date}",
+      "dateLength": "{date}, length {duration}",
+      "cut": "This file has only the beginning of the recording: there was not enough room left on the disk.",
+      "show": "Show in File Explorer",
+      "keep": "Stop mentioning it",
+      "keepHint": "The file stays where it is; Ardoise no longer mentions it.",
+      "delete": "Delete",
+      "deleteConfirm": "Permanently delete this recording?",
+      "deleteYes": "Yes, delete it",
+      "deleteNo": "No, keep it"
     }
   },
   "summaryChoices": {
@@ -1917,6 +1954,10 @@
       "svg": "Unchecked: only the ink is exported, without paper.",
       "pdf": "Unchecked: only the ink is exported, without paper."
     },
+    "lightInk": {
+      "one": "The light ink of a note on dark paper will not be visible on a white background. Tick “Include the background” to keep it visible.",
+      "other": "The light ink of {count} notes on dark paper will not be visible on a white background. Tick “Include the background” to keep it visible."
+    },
     "layers": {
       "legend": "Layers",
       "separate": "Separate",
@@ -1956,6 +1997,10 @@
     "options": "Settings",
     "background": "Print the background (paper, lines, texture, background image)",
     "backgroundHint": "Unchecked: only the writing is printed, on white paper.",
+    "lightInk": {
+      "one": "The light ink of a note on dark paper will not be visible on the white sheet. Tick “Print the background” to keep it visible.",
+      "other": "The light ink of {count} notes on dark paper will not be visible on the white sheet. Tick “Print the background” to keep it visible."
+    },
     "fit": "Size on the sheet",
     "fitActual": "Real size (reduced only if the note is larger than the sheet)",
     "fitFit": "Fitted to the sheet",
@@ -2081,11 +2126,11 @@
       "speed": "Replay speed: {speed}×",
       "narration": "Narration: {duration}",
       "time": "Estimated export time: about {time}",
+      "timeUnderSecond": "Estimated export time: less than a second",
       "long": "This export will take a while. To go faster, choose a smaller image size, fewer frames per second or another format (WebM is the slowest).",
       "failed": "Cannot estimate the export: {message}"
     },
     "time": {
-      "lessThanSecond": "less than a second",
       "seconds": "{seconds} s",
       "minutes": "{minutes} min",
       "minutesSeconds": "{minutes} min {seconds} s"
@@ -2174,13 +2219,22 @@
     "retry": "Try again",
     "stop": "Finish",
     "stopping": "Saving…",
+    "savingSound": {
+      "stopping": "The session's sound is being put into its notes. For a long lesson, this can take a minute or two.",
+      "before": "The previous session's sound is being put into its notes; live mode starts right after.",
+      "closing": "The session's sound is being put into its notes, then Ardoise closes.",
+      "closingPages": "The session's pages are being saved, then Ardoise closes.",
+      "closeNow": "Close now",
+      "closeNowHint": "The sound stays in a file on this PC, mentioned in the library the next time Ardoise starts."
+    },
     "stopHint": "Ends live mode: each page is saved as a note of the library.",
     "stopFailed": "Live mode did not stop properly.",
     "closeAnyway": "Close anyway",
     "stopped": {
       "narration": "The narration could not be added to the pages"
     },
-    "recordingLost": "The narration being recorded could not be kept: {message}",
+    "previousNarration": "The previous session's narration could not be added to its pages",
+    "recordingLost": "The narration could not reach its notes: {message}",
     "saved": {
       "none": "No note saved yet",
       "one": "1 note saved",
@@ -2340,7 +2394,13 @@
       "hint": "The sound is cut page by page and saved with each note; the note's replay plays it back.",
       "savedOne": "Narration saved on 1 page.",
       "savedMany": "Narration saved on {count} pages.",
-      "savedNone": "No page of the session has any strokes: the narration was not kept."
+      "savedNone": "No page of the session has any strokes: the narration was not kept.",
+      "savedNoneKept": "No page of the session has any strokes: the narration reached no note.",
+      "leftOutKept": "The sound of the pages without strokes ({duration}) reached no note.",
+      "leftOut": "The sound of the pages without strokes ({duration}) reached no note and could not be kept.",
+      "keptWhole": "The whole recording is kept in a file, mentioned in the library.",
+      "keptPart": "The disk could only take the beginning of the recording ({duration}): it is kept in a file, mentioned in the library.",
+      "noSound": "The narration is not recording any sound."
     },
     "clearDone": "Page cleared.",
     "clearUndo": "Undo clearing",
@@ -2406,12 +2466,12 @@
     "button": "Share on the network",
     "buttonHint": "Show this screen in the browser of another computer on the local network",
     "buttonActive": {
-      "one": "Sharing: 1 screen connected. Open the share.",
+      "one": "Sharing: {count} screen connected. Open the share.",
       "other": "Sharing: {count} screens connected. Open the share."
     },
     "indicator": "Network share",
     "indicatorHint": {
-      "one": "Sharing on the network: 1 screen connected. Click to open the share.",
+      "one": "Sharing on the network: {count} screen connected. Click to open the share.",
       "other": "Sharing on the network: {count} screens connected. Click to open the share."
     },
     "panel": {
@@ -2422,7 +2482,7 @@
     },
     "open": "On the other computer, open a browser and type:",
     "httpHint": "The whole address, with http:// (not https://): if the browser changes it to https://, remove the \"s\".",
-    "noAddress": "Ardoise finds no network address on this PC: check that it is connected to the Wi-Fi or the school's network, then stop and start the share again.",
+    "noAddress": "Ardoise finds no network address on this PC: check that it is connected to the Wi-Fi or the school's network. The address will appear here as soon as the network is back; the code stays the same.",
     "otherAddresses": "Other possible addresses:",
     "copy": "Copy",
     "copied": "Address copied",
@@ -2556,6 +2616,8 @@
       "remove": "Remove the image",
       "importing": "Importing…",
       "failed": "This file cannot be put in the background: {message}",
+      "otherPage": "“{name}” was not put in the background: another page was opened while it was being prepared. Choose it again on the page you want.",
+      "pageLocked": "“{name}” was not put in the background: the replay or the split was opened while it was being prepared. Close it, then choose it again.",
       "orientationOffer": "This image is {image} and the note is {note}. Switch the note to {image}?",
       "switchOrientation": "Switch the note to {orientation}",
       "keepOrientation": "Keep {orientation}",

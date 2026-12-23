@@ -15,7 +15,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use ardoise_core::fsutil::write_atomic;
-use ardoise_core::library::META_DIR;
+use ardoise_core::library::{META_DIR, make_dir_in};
 
 /// File name inside `_ardoise/`.
 pub const DEVICE_FILE: &str = "device.json";
@@ -149,7 +149,7 @@ pub fn load(library: &Path) -> Result<Option<DeviceRecord>, IdentityError> {
 
 /// Saves the registration (atomic write).
 pub fn save(library: &Path, record: &DeviceRecord) -> Result<(), IdentityError> {
-    save_json(&device_file(library), record)
+    save_json(library, &device_file(library), record)
 }
 
 /// Path of `blackboard.json` in a library.
@@ -164,7 +164,7 @@ pub fn load_blackboard(library: &Path) -> Result<Option<BlackboardRecord>, Ident
 
 /// Saves the known blackboard (atomic write).
 pub fn save_blackboard(library: &Path, record: &BlackboardRecord) -> Result<(), IdentityError> {
-    save_json(&blackboard_file(library), record)
+    save_json(library, &blackboard_file(library), record)
 }
 
 /// Forgets the blackboard. Not an error if none was added.
@@ -191,13 +191,19 @@ fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, I
         })
 }
 
-fn save_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), IdentityError> {
+/// Writes `value` at `path`, a file of the library at `library`, whose `_ardoise/` is made if
+/// needed (never the library itself).
+fn save_json<T: serde::Serialize>(
+    library: &Path,
+    path: &Path,
+    value: &T,
+) -> Result<(), IdentityError> {
     let io_error = |source| IdentityError::Io {
         path: path.to_path_buf(),
         source,
     };
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(io_error)?;
+        make_dir_in(library, dir).map_err(io_error)?;
     }
     let mut text = serde_json::to_string_pretty(value).map_err(|e| IdentityError::Parse {
         path: path.to_path_buf(),
@@ -358,5 +364,29 @@ mod tests {
             load(library.path()),
             Err(IdentityError::Parse { .. })
         ));
+    }
+
+    /// Its folder renamed, or its drive unplugged: a registration saved then would leave a library
+    /// without a note under its name.
+    #[test]
+    fn a_library_that_is_gone_is_not_made_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().join("Notes");
+        for result in [
+            save(&library, &record()),
+            save_blackboard(&library, &blackboard()),
+        ] {
+            assert!(
+                matches!(&result, Err(IdentityError::Io { source, .. })
+                    if source.kind() == io::ErrorKind::NotFound),
+                "{result:?}"
+            );
+            assert!(!library.exists());
+        }
+        // Its `_ardoise` is still made when only that one is missing.
+        fs::create_dir(&library).unwrap();
+        save(&library, &record()).unwrap();
+        save_blackboard(&library, &blackboard()).unwrap();
+        assert_eq!(load(&library).unwrap(), Some(record()));
     }
 }

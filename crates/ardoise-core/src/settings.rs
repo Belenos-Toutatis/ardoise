@@ -1,9 +1,16 @@
 //! Portable settings stored in `ardoise.toml`.
 //!
-//! The file lives next to the executable so it travels with the app, falling back to
-//! `%APPDATA%\Ardoise` when that folder is read-only. Settings that depend on the computer
-//! (such as the library folder, which differs per Nextcloud install) are stored in a
-//! `[machines."<NAME>"]` section so several PCs can share one file.
+//! The file lives next to the executable so it travels with the app. While it cannot be written
+//! there (a write-protected stick, a read-only share), a file under `%APPDATA%\Ardoise` stands in
+//! for it: it starts from the settings next to the executable and says so (`[stands_in_for]`).
+//! As long as it is there it is the one that counts on this computer, so the last choice made
+//! here always does. Once the folder can be written, what was changed in it joins the file next
+//! to the executable, and it is put away under a name that is never read
+//! ([`SettingsStore::update`], [`SettingsStore::settle`]). Which file counts is looked up at
+//! each reading: the app and the assistant's server, two processes, always agree.
+//!
+//! Settings that depend on the computer (such as the library folder, which differs per Nextcloud
+//! install) are stored in a `[machines."<NAME>"]` section so several PCs can share one file.
 //!
 //! Unknown keys are preserved on every write, so a newer or older version of the app on another
 //! PC never loses data it does not understand.
@@ -12,11 +19,14 @@ use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use ardoise_ink::ShapeTuning;
 use serde::{Deserialize, Serialize};
 
-use crate::fsutil::write_atomic;
+use crate::fsutil::{remove_file_with_retry, rename_with_retry, write_atomic};
 
 /// Interface language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -927,37 +937,91 @@ pub enum SettingsError {
     Serialize(String),
 }
 
-/// Handle on the settings file of the current computer.
+impl SettingsError {
+    /// The file that cannot be read or written, when the failure is about one.
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            SettingsError::Io { path, .. } | SettingsError::Parse { path, .. } => Some(path),
+            SettingsError::Serialize(_) => None,
+        }
+    }
+}
+
+/// Handle on the settings of the current computer.
 #[derive(Debug, Clone)]
 pub struct SettingsStore {
-    path: PathBuf,
+    /// The file next to the executable.
+    portable: PathBuf,
+    /// The files that may stand in for it under `%APPDATA%`: the usual one, then the one of this
+    /// copy of Ardoise alone, for when the first is taken by a copy in another folder.
+    stand_ins: [PathBuf; 2],
     machine: String,
 }
+
+/// In a file under `%APPDATA%`: the one next to an executable that it stands in for.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StandsInFor {
+    /// Where that file is.
+    file: String,
+    /// What was in it (nothing without a file): what differs from it was changed since, on this
+    /// computer.
+    content: String,
+}
+
+impl StandsInFor {
+    /// Its table in the file.
+    const KEY: &'static str = "stands_in_for";
+}
+
+/// The settings file that counts for this copy on this computer.
+struct Counting {
+    path: PathBuf,
+    /// Its content; `None` when there is no file yet.
+    text: Option<String>,
+    place: Place,
+}
+
+/// Where the settings file that counts is.
+enum Place {
+    NextToExe,
+    /// Under `%APPDATA%`, for the file next to the executable (not said by a file that is
+    /// damaged, or still to be made).
+    StandIn(Option<StandsInFor>),
+    /// Under `%APPDATA%`, of nobody or of a copy in another folder: it serves this one until its
+    /// first change, as long as there is no file next to the executable.
+    Shared,
+}
+
+/// Held while the settings are read, changed and written, so that two changes made at the same
+/// time by this process are both kept.
+static UPDATING: Mutex<()> = Mutex::new(());
+
+/// How many times a settings file held by another program is tried, and how long apart.
+const READ_ATTEMPTS: u32 = 5;
+const READ_RETRY_DELAY: Duration = Duration::from_millis(40);
 
 impl SettingsStore {
     /// Name of the settings file.
     pub const FILE_NAME: &'static str = "ardoise.toml";
 
-    /// Chooses where the settings file lives. Rules, in order:
+    /// The settings of the copy of Ardoise in `exe_dir`, for the computer `machine`. The file that
+    /// counts is looked up each time they are read or changed. In order:
     ///
-    /// 1. `exe_dir/ardoise.toml` if it exists;
-    /// 2. `appdata_dir/Ardoise/ardoise.toml` if it exists;
-    /// 3. `exe_dir/ardoise.toml` if `exe_dir` is writable;
-    /// 4. `appdata_dir/Ardoise/ardoise.toml`.
-    ///
-    /// Nothing is created: the file only appears on the first [`update`](Self::update).
+    /// 1. the file under `appdata_dir/Ardoise` that stands in for the one of `exe_dir`;
+    /// 2. `exe_dir/ardoise.toml`;
+    /// 3. `appdata_dir/Ardoise/ardoise.toml`, whichever copy left it there;
+    /// 4. without any, the one [`update`](Self::update) will create: next to the executable, or
+    ///    under `appdata_dir` when `exe_dir` cannot be written.
     pub fn locate(exe_dir: &Path, appdata_dir: &Path, machine: impl Into<String>) -> SettingsStore {
         let portable = exe_dir.join(Self::FILE_NAME);
-        let roaming = appdata_dir.join("Ardoise").join(Self::FILE_NAME);
-        let path = if portable.is_file() {
-            portable
-        } else if roaming.is_file() || !is_writable_dir(exe_dir) {
-            roaming
-        } else {
-            portable
-        };
+        let roaming = appdata_dir.join("Ardoise");
+        let copy = settings_hash(&settings_key(&portable));
         SettingsStore {
-            path,
+            stand_ins: [
+                roaming.join(Self::FILE_NAME),
+                roaming.join(format!("ardoise-{copy}.toml")),
+            ],
+            portable,
             machine: machine.into(),
         }
     }
@@ -983,9 +1047,22 @@ impl SettingsStore {
         Ok(Self::locate(exe_dir, &appdata, machine_name()))
     }
 
-    /// Path of the settings file (which may not exist yet).
-    pub fn path(&self) -> &Path {
-        &self.path
+    /// Path of the settings file that counts now (it may not exist yet, or be damaged).
+    pub fn path(&self) -> PathBuf {
+        match self.counting() {
+            Ok(Counting { text: None, .. }) if !is_writable_dir_of(&self.portable) => {
+                self.stand_ins[0].clone()
+            }
+            Ok(counting) => counting.path,
+            Err(error) => error.path().unwrap_or(&self.portable).to_path_buf(),
+        }
+    }
+
+    /// The settings file next to the executable, whether or not it is the one that counts, and
+    /// even when there is none: it names this copy of Ardoise ([`settings_key`]), always the same
+    /// for every process of the copy.
+    pub fn copy(&self) -> &Path {
+        &self.portable
     }
 
     /// Name of the current computer, the key of its `[machines]` section.
@@ -993,64 +1070,403 @@ impl SettingsStore {
         &self.machine
     }
 
-    /// Reads the settings. A missing file yields the defaults; an invalid one is a
-    /// [`SettingsError::Parse`] and is never overwritten.
-    pub fn load(&self) -> Result<Settings, SettingsError> {
-        let text = match fs::read_to_string(&self.path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Settings::default()),
-            Err(source) => {
-                return Err(SettingsError::Io {
-                    path: self.path.clone(),
-                    source,
+    /// Finds the file that counts (see [`locate`](Self::locate)).
+    fn counting(&self) -> Result<Counting, SettingsError> {
+        let [usual, own] = &self.stand_ins;
+        let mut shared = None;
+        for path in [usual, own] {
+            let Some(text) = read_stand_in(path)? else {
+                continue;
+            };
+            let stands_in = self.stands_in(&text);
+            if stands_in.is_some() || path == own || self.is_named_in(&text) {
+                return Ok(Counting {
+                    path: path.clone(),
+                    text: Some(text),
+                    place: Place::StandIn(stands_in),
                 });
             }
-        };
-        toml::from_str(&text).map_err(|e| SettingsError::Parse {
-            path: self.path.clone(),
-            message: e.to_string(),
+            shared = Some(text);
+        }
+        // After the others: a stand-in goes only once this one has what it said. A failure to read
+        // it is not the same as no file, which a change would replace.
+        let text = read_text(&self.portable)?;
+        Ok(match (text, shared) {
+            (None, Some(text)) => Counting {
+                path: usual.clone(),
+                text: Some(text),
+                place: Place::Shared,
+            },
+            (text, _) => Counting {
+                path: self.portable.clone(),
+                text,
+                place: Place::NextToExe,
+            },
         })
+    }
+
+    /// Whether `stands_in` was left by the copy in this very folder.
+    fn is_here(&self, stands_in: &StandsInFor) -> bool {
+        settings_key_of(&stands_in.file) == settings_key(&self.portable)
+    }
+
+    /// Whether the file next to the executable can be written, as far as a trial tells. The
+    /// ordinary change does not ask: it writes.
+    fn is_writable(&self) -> bool {
+        !is_read_only(&self.portable) && is_writable_dir_of(&self.portable)
+    }
+
+    /// What `text`, a file under `%APPDATA%`, says when it stands in for the file next to this
+    /// executable. That one may have moved since (a stick under another letter, a folder moved):
+    /// it is then no longer where it was, and has the same content here.
+    fn stands_in(&self, text: &str) -> Option<StandsInFor> {
+        let stands_in = StandsInFor::read(text)?;
+        let has_moved = || {
+            !stands_in.content.is_empty()
+                && fs::read_to_string(&self.portable).is_ok_and(|text| text == stands_in.content)
+                && !Path::new(&stands_in.file).exists()
+        };
+        (self.is_here(&stands_in) || has_moved()).then_some(stands_in)
+    }
+
+    /// Whether `text`, a file under `%APPDATA%` that cannot be parsed, names the file next to this
+    /// executable (as TOML writes a path, with its `\` doubled or not).
+    fn is_named_in(&self, text: &str) -> bool {
+        if toml::from_str::<toml::Table>(text).is_ok() {
+            return false;
+        }
+        let flat = |text: &str| settings_key_of(text).replace(r"\\", r"\");
+        flat(text).contains(&flat(&settings_key(&self.portable)))
+    }
+
+    /// Reads the settings, the defaults while there is no file. An invalid file is a
+    /// [`SettingsError::Parse`] and is never overwritten.
+    pub fn load(&self) -> Result<Settings, SettingsError> {
+        self.counting()?.settings()
     }
 
     /// Applies `f` to the settings and saves them atomically, returning the new value.
     ///
     /// The file is re-read first, so sections written meanwhile by another PC (through
-    /// Nextcloud) are kept. The parent folder is created if needed.
+    /// Nextcloud) are kept, and one change is made at a time: `f` must not change the settings
+    /// itself. They are saved next to the executable when that is possible, with what was
+    /// changed under `%APPDATA%` while it was not; else under `%APPDATA%`. The parent folder is
+    /// created if needed.
     pub fn update(&self, f: impl FnOnce(&mut Settings)) -> Result<Settings, SettingsError> {
-        let mut settings = self.load()?;
-        f(&mut settings);
-        // Going through `toml::Table` puts plain values before sub-tables, whatever the
-        // order of the flattened fields.
-        let table = toml::Table::try_from(&settings)
-            .map_err(|e| SettingsError::Serialize(e.to_string()))?;
-        let text =
-            toml::to_string_pretty(&table).map_err(|e| SettingsError::Serialize(e.to_string()))?;
-        self.write(text.as_bytes())?;
-        Ok(settings)
+        let _updating = UPDATING.lock().unwrap_or_else(PoisonError::into_inner);
+        let counting = self.counting()?;
+        let mut settings = counting.settings()?;
+        let before = match counting.place {
+            place @ (Place::NextToExe | Place::Shared) => {
+                f(&mut settings);
+                // Written first, asked after: a passing failure is one, not another place to be.
+                if !is_read_only(&self.portable) {
+                    match self.write(&self.portable, &settings, None) {
+                        Ok(_) => return Ok(settings),
+                        Err(error) if is_writable_dir_of(&self.portable) => return Err(error),
+                        Err(_) => {}
+                    }
+                }
+                let [usual, own] = &self.stand_ins;
+                let (free, content) = match (place, counting.text.unwrap_or_default()) {
+                    // Of nobody: it becomes this copy's.
+                    (Place::Shared, text) => (StandsInFor::read(&text).is_none(), String::new()),
+                    // Something under the usual name is of another copy, or of another time.
+                    (_, text) => (!usual.exists(), text),
+                };
+                let path = if free { usual } else { own };
+                self.write(path, &settings, Some(self.stand_in_for(content)))?;
+                return Ok(settings);
+            }
+            Place::StandIn(before) => before,
+        };
+        let has_moved = before.as_ref().is_some_and(|before| !self.is_here(before));
+        let started_from = before.map(|before| before.content).unwrap_or_default();
+        let joined = if self.is_writable() {
+            self.joined(&settings, &started_from)
+        } else {
+            None
+        };
+        let Some((mut joined, theirs)) = joined else {
+            f(&mut settings);
+            // Named again, in case the folder moved; what it started from stays.
+            let stands_in = self.stand_in_for(started_from);
+            self.write(&counting.path, &settings, Some(stands_in))?;
+            return Ok(settings);
+        };
+        f(&mut joined);
+        if has_moved {
+            // The folder it was left for may only be out of reach (a share, a stick) and this one
+            // be a copy of it: it stays for that one, and says nothing here once this is written.
+            self.write(&self.portable, &joined, None)?;
+            return Ok(joined);
+        }
+        // First where it counts until the end: whatever fails after, the change is saved.
+        self.write(&counting.path, &joined, Some(self.stand_in_for(theirs)))?;
+        if let Ok(text) = self.write(&self.portable, &joined, None)
+            && put_away(&counting.path).is_err()
+        {
+            let _ = self.write(&counting.path, &joined, Some(self.stand_in_for(text)));
+        }
+        Ok(joined)
     }
 
-    fn write(&self, bytes: &[u8]) -> Result<(), SettingsError> {
+    /// Joins what was changed under `%APPDATA%` to the file next to the executable, if that one
+    /// can be written again. For the app when it starts: until then the settings are right on this
+    /// computer, but the others that share the file do not have them, nor this one theirs.
+    pub fn settle(&self) -> Result<(), SettingsError> {
+        let counting = self.counting()?;
+        if matches!(counting.place, Place::StandIn(Some(_))) && self.is_writable() {
+            self.update(|_| {})?;
+        }
+        Ok(())
+    }
+
+    /// What a file with the settings `content` next to the executable gets as its stand-in.
+    fn stand_in_for(&self, content: String) -> StandsInFor {
+        StandsInFor {
+            file: plain(&resolved(&self.portable).to_string_lossy()),
+            content,
+        }
+    }
+
+    /// The settings of the file next to the executable with what `mine` changed in its stand-in
+    /// since that one started from `started_from`, and the text of the file; `None` when it cannot
+    /// be read.
+    fn joined(&self, mine: &Settings, started_from: &str) -> Option<(Settings, String)> {
+        let Some(text) = read_text(&self.portable).ok()? else {
+            return Some((mine.clone(), String::new()));
+        };
+        let theirs = parse(&self.portable, &text).ok()?;
+        let base = parse(&self.portable, started_from).unwrap_or_default();
+        let table = |settings: &Settings| toml::Table::try_from(settings).ok();
+        let joined = joined_tables(table(mine)?, &table(&base)?, table(&theirs)?);
+        Some((joined.try_into().ok()?, text))
+    }
+
+    /// Writes `settings` to `path`; returns what was written.
+    fn write(
+        &self,
+        path: &Path,
+        settings: &Settings,
+        stands_in: Option<StandsInFor>,
+    ) -> Result<String, SettingsError> {
+        let serialize_err = |e: toml::ser::Error| SettingsError::Serialize(e.to_string());
+        // Going through `toml::Table` puts plain values before sub-tables, whatever the
+        // order of the flattened fields.
+        let mut table = toml::Table::try_from(settings).map_err(serialize_err)?;
+        if let Some(stands_in) = stands_in {
+            let stands_in = toml::Value::try_from(stands_in).map_err(serialize_err)?;
+            table.insert(StandsInFor::KEY.to_owned(), stands_in);
+        }
+        let text = toml::to_string_pretty(&table).map_err(serialize_err)?;
         let io_err = |source| SettingsError::Io {
-            path: self.path.clone(),
+            path: path.to_path_buf(),
             source,
         };
-        if let Some(parent) = self.path.parent() {
+        if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(io_err)?;
         }
-        write_atomic(&self.path, bytes).map_err(io_err)
+        write_atomic(path, text.as_bytes()).map_err(io_err)?;
+        Ok(text)
     }
 }
 
-/// Probes whether files can be created in `dir` by creating and deleting a temporary one.
-fn is_writable_dir(dir: &Path) -> bool {
-    let probe = dir.join(format!(".ardoise-write-test-{}.part", std::process::id()));
-    match OpenOptions::new().write(true).create_new(true).open(&probe) {
-        Ok(file) => {
-            drop(file);
-            let _ = fs::remove_file(&probe);
-            true
+impl StandsInFor {
+    /// Its table in the file `text`, if it has one.
+    fn read(text: &str) -> Option<StandsInFor> {
+        #[derive(Deserialize)]
+        struct File {
+            stands_in_for: Option<StandsInFor>,
         }
-        Err(_) => false,
+        toml::from_str::<File>(text).ok()?.stands_in_for
+    }
+}
+
+impl Counting {
+    fn settings(&self) -> Result<Settings, SettingsError> {
+        match &self.text {
+            Some(text) => parse(&self.path, text),
+            None => Ok(Settings::default()),
+        }
+    }
+}
+
+/// `theirs` with what differs between `base` and `mine`, table by table.
+fn joined_tables(mine: toml::Table, base: &toml::Table, theirs: toml::Table) -> toml::Table {
+    let mut joined = theirs;
+    for key in base.keys() {
+        if !mine.contains_key(key) {
+            joined.remove(key);
+        }
+    }
+    for (key, value) in mine {
+        let before = base.get(&key);
+        if before == Some(&value) {
+            continue;
+        }
+        let value = match (value, joined.remove(&key)) {
+            (toml::Value::Table(mine), Some(toml::Value::Table(theirs))) => {
+                let empty = toml::Table::new();
+                let before = before.and_then(toml::Value::as_table).unwrap_or(&empty);
+                toml::Value::Table(joined_tables(mine, before, theirs))
+            }
+            (value, _) => value,
+        };
+        joined.insert(key, value);
+    }
+    joined
+}
+
+/// Renames a file that stood in for the one next to the executable to `<name>-old.toml`, which is
+/// never read (the one before is replaced).
+fn put_away(path: &Path) -> io::Result<()> {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    match rename_with_retry(path, &path.with_file_name(format!("{name}-old.toml"))) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// The settings `text` of the file at `path`.
+fn parse(path: &Path, text: &str) -> Result<Settings, SettingsError> {
+    let mut settings: Settings = toml::from_str(text).map_err(|e| SettingsError::Parse {
+        path: path.to_path_buf(),
+        message: e.to_string(),
+    })?;
+    // About the file, not a setting.
+    settings.extra.remove(StandsInFor::KEY);
+    Ok(settings)
+}
+
+/// The text of the file at `path`, `None` when there is none. A sync client or an antivirus may
+/// hold the file for a moment: it is then tried again.
+fn read_text(path: &Path) -> Result<Option<String>, SettingsError> {
+    let io_err = |source| SettingsError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    match read_bytes(path).map_err(io_err)? {
+        Some(bytes) => match String::from_utf8(bytes) {
+            Ok(text) => Ok(Some(text)),
+            Err(error) => Err(io_err(io::Error::new(io::ErrorKind::InvalidData, error))),
+        },
+        None => Ok(None),
+    }
+}
+
+/// The text of a file under `%APPDATA%`, which most copies never use: one that is not text, or a
+/// folder out of reach, must not stop them. A file that is there but held is an error: it may be
+/// the one that counts.
+fn read_stand_in(path: &Path) -> Result<Option<String>, SettingsError> {
+    match read_bytes(path) {
+        Ok(bytes) => Ok(bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned())),
+        Err(source) if is_held(&source) => Err(SettingsError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+        Err(_) => Ok(None),
+    }
+}
+
+/// What is in the file at `path`, tried again while another program holds it.
+fn read_bytes(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    let mut attempt = 1;
+    loop {
+        match fs::read(path) {
+            Ok(bytes) => return Ok(Some(bytes)),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(e) if attempt < READ_ATTEMPTS && is_held(&e) => {
+                attempt += 1;
+                std::thread::sleep(READ_RETRY_DELAY);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Windows' errors for a file another program holds: access denied, sharing violation, lock
+/// violation.
+fn is_held(error: &io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
+
+/// Whether the file at `path` has the read-only attribute (it could not be replaced).
+fn is_read_only(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|metadata| metadata.permissions().readonly())
+}
+
+/// Probes whether files can be created in the folder of `path` by creating and deleting a
+/// temporary one, under a new name each time: one left behind says nothing.
+fn is_writable_dir_of(path: &Path) -> bool {
+    static PROBES: AtomicU32 = AtomicU32::new(0);
+    let Some(dir) = path.parent() else {
+        return false;
+    };
+    (0..3).any(|_| {
+        let probe = dir.join(format!(
+            ".ardoise-write-test-{}-{}.part",
+            std::process::id(),
+            PROBES.fetch_add(1, Ordering::Relaxed)
+        ));
+        let made = OpenOptions::new().write(true).create_new(true).open(&probe);
+        let made = made.map(drop).is_ok();
+        if made {
+            let _ = remove_file_with_retry(&probe);
+        }
+        made
+    })
+}
+
+/// FNV-1a, 64 bits: a hash that never changes between builds (unlike `DefaultHasher`).
+pub fn fnv1a64(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// The settings location as compared between copies: `\\?\` dropped, `/` as `\`, lower case
+/// (Windows paths ignore case).
+pub fn settings_key_of(path: &str) -> String {
+    plain(path).replace('/', "\\").to_lowercase()
+}
+
+/// `path` without the `\\?\` that the file system puts before the paths it gives.
+fn plain(path: &str) -> String {
+    path.strip_prefix(r"\\?\UNC\")
+        .map(|rest| format!(r"\\{rest}"))
+        .unwrap_or_else(|| path.strip_prefix(r"\\?\").unwrap_or(path).to_owned())
+}
+
+/// 8 hex digits naming the copy of Ardoise whose settings are at `settings_key`
+/// ([`settings_key`]): in the name of the assistant's pipe, and of the per-PC files of that copy.
+pub fn settings_hash(settings_key: &str) -> String {
+    let hash = fnv1a64(settings_key.as_bytes());
+    // The two halves folded: 8 hex digits are plenty for the few copies of one user.
+    let short = (hash ^ (hash >> 32)) as u32;
+    format!("{short:08x}")
+}
+
+/// The settings file as a stable key: its folder resolved by the file system (true case, long
+/// names, links followed) when it exists, then [`settings_key_of`].
+pub fn settings_key(settings: &Path) -> String {
+    settings_key_of(&resolved(settings).to_string_lossy())
+}
+
+/// `file` with its folder resolved by the file system when that one exists.
+fn resolved(file: &Path) -> PathBuf {
+    match (file.parent(), file.file_name()) {
+        (Some(dir), Some(name)) => fs::canonicalize(dir)
+            .map(|dir| dir.join(name))
+            .unwrap_or_else(|_| file.to_path_buf()),
+        _ => file.to_path_buf(),
     }
 }
 
@@ -1192,7 +1608,7 @@ mod tests {
 
         assert!(matches!(
             store.load(),
-            Err(SettingsError::Parse { ref path, .. }) if path == store.path()
+            Err(SettingsError::Parse { ref path, .. }) if *path == store.path()
         ));
         assert!(matches!(
             store.update(|s| s.theme = Theme::Dark),
@@ -1266,6 +1682,508 @@ mod tests {
         let exe = blocker.join("bin");
         let store = SettingsStore::locate(&exe, &appdata, "PC-A");
         assert_eq!(store.path(), appdata.join("Ardoise").join("ardoise.toml"));
+    }
+
+    /// A folder with a settings file next to the exe and one under `%APPDATA%`, both optional.
+    struct Places {
+        tmp: tempfile::TempDir,
+        exe: PathBuf,
+        appdata: PathBuf,
+    }
+
+    impl Places {
+        fn new(portable: Option<&str>, roaming: Option<&str>) -> Self {
+            let tmp = tempfile::tempdir().unwrap();
+            let places = Places {
+                exe: tmp.path().join("exe"),
+                appdata: tmp.path().join("appdata"),
+                tmp,
+            };
+            for (dir, text) in [
+                (places.exe.clone(), portable),
+                (places.appdata.join("Ardoise"), roaming),
+            ] {
+                fs::create_dir_all(&dir).unwrap();
+                if let Some(text) = text {
+                    fs::write(dir.join("ardoise.toml"), text).unwrap();
+                }
+            }
+            places
+        }
+
+        fn store(&self, machine: &str) -> SettingsStore {
+            SettingsStore::locate(&self.exe, &self.appdata, machine)
+        }
+
+        fn portable(&self) -> PathBuf {
+            self.exe.join("ardoise.toml")
+        }
+
+        fn roaming(&self) -> PathBuf {
+            self.appdata.join("Ardoise").join("ardoise.toml")
+        }
+
+        fn write_protect(&self, on: bool) {
+            let mut permissions = fs::metadata(self.portable()).unwrap().permissions();
+            permissions.set_readonly(on);
+            fs::set_permissions(self.portable(), permissions).unwrap();
+        }
+    }
+
+    const PORTABLE: &str = "language = \"fr\"\nfuture = 1\n\n[machines.PC-A]\nlibrary = 'C:\\A'\n";
+
+    /// Settings on a write-protected stick or share: they are read there, and saved on this PC.
+    #[test]
+    fn settings_that_cannot_be_written_next_to_the_exe_go_on_under_appdata() {
+        let places = Places::new(Some(PORTABLE), None);
+        places.write_protect(true);
+        let store = places.store("PC-B");
+        assert_eq!(store.path(), places.portable(), "nothing is changed yet");
+        let loaded = store.load().unwrap();
+        assert_eq!(loaded.language, Language::Fr);
+        assert_eq!(loaded.library_for("PC-A"), Some(Path::new(r"C:\A")));
+        assert!(!places.roaming().exists(), "load must not create the file");
+
+        store
+            .update(|s| s.set_library("PC-B", PathBuf::from(r"D:\B")))
+            .unwrap();
+        assert_eq!(store.path(), places.roaming());
+        assert_eq!(fs::read_to_string(places.portable()).unwrap(), PORTABLE);
+        let next = places.store("PC-B").load().unwrap();
+        assert_eq!(next.language, Language::Fr);
+        assert_eq!(next.library_for("PC-B"), Some(Path::new(r"D:\B")));
+        assert_eq!(next.extra["future"].as_integer(), Some(1));
+
+        // The protection is lifted: what was changed joins the file next to the exe.
+        places.write_protect(false);
+        let store = places.store("PC-B");
+        let saved = store.update(|s| s.theme = Theme::Dark).unwrap();
+        assert_eq!(store.path(), places.portable());
+        assert_eq!(saved.library_for("PC-A"), Some(Path::new(r"C:\A")));
+        assert_eq!(saved.library_for("PC-B"), Some(Path::new(r"D:\B")));
+        assert_eq!(saved.extra["future"].as_integer(), Some(1));
+        assert_eq!(store.load().unwrap(), saved);
+    }
+
+    /// The same with a folder where no file can be made (`icacls` takes the right away).
+    #[cfg(windows)]
+    #[test]
+    fn a_program_folder_without_write_access_does_not_keep_the_settings() {
+        let places = Places::new(Some(PORTABLE), None);
+        let icacls = |args: [&str; 2]| {
+            let status = std::process::Command::new("icacls")
+                .arg(&places.exe)
+                .args(args)
+                .output()
+                .unwrap()
+                .status;
+            assert!(status.success());
+        };
+        // Everyone may no longer add files.
+        icacls(["/deny", "*S-1-1-0:(WD)"]);
+        let store = places.store("PC-A");
+        let saved = store.update(|s| s.theme = Theme::Dark);
+        icacls(["/remove:d", "*S-1-1-0"]);
+        assert_eq!(store.path(), places.roaming());
+        let saved = saved.unwrap();
+        assert_eq!(saved.library_for("PC-A"), Some(Path::new(r"C:\A")));
+        assert_eq!(fs::read_to_string(places.portable()).unwrap(), PORTABLE);
+    }
+
+    /// A program folder write-protected for a while, then not, then again: what was last chosen on
+    /// this computer counts every time, wherever it was written.
+    #[test]
+    fn the_last_choice_on_this_pc_wins_in_every_sequence() {
+        let places = Places::new(Some(PORTABLE), None);
+        // Each time as after a new start.
+        let now = || {
+            let settings = places.store("PC-A").load().unwrap();
+            let library = settings.library_for("PC-A").unwrap().to_path_buf();
+            (library, settings.theme)
+        };
+        let choose = |folder: &str, theme: Theme| {
+            let change = |s: &mut Settings| {
+                s.set_library("PC-A", PathBuf::from(folder));
+                s.theme = theme;
+            };
+            places.store("PC-A").update(change).unwrap();
+        };
+        let expected = |folder: &str, theme: Theme| (PathBuf::from(folder), theme);
+
+        places.write_protect(true);
+        choose(r"D:\B", Theme::Dark);
+        assert_eq!(now(), expected(r"D:\B", Theme::Dark));
+        places.write_protect(false);
+        assert_eq!(now(), expected(r"D:\B", Theme::Dark), "writable again");
+        choose(r"E:\C", Theme::Light);
+        assert_eq!(now(), expected(r"E:\C", Theme::Light));
+        places.write_protect(true);
+        assert_eq!(now(), expected(r"E:\C", Theme::Light), "protected again");
+        choose(r"F:\D", Theme::System);
+        assert_eq!(now(), expected(r"F:\D", Theme::System));
+        places.write_protect(false);
+        choose(r"F:\D", Theme::System);
+        let text = fs::read_to_string(places.portable()).unwrap();
+        assert!(text.contains(r"F:\D") && text.contains("future"), "{text}");
+        assert!(
+            !places.roaming().exists(),
+            "no second file is left to be read"
+        );
+    }
+
+    /// A file under `%APPDATA%` that is not what this copy left there says nothing: one written
+    /// before the file next to the exe came, or the one of a copy in another folder.
+    #[test]
+    fn the_settings_of_another_time_or_copy_are_not_read() {
+        let old = "theme = \"dark\"\n\n[machines.PC-A]\nlibrary = 'D:\\Old'\n";
+        for protected in [false, true] {
+            let places = Places::new(Some(PORTABLE), Some(old));
+            places.write_protect(protected);
+            let store = places.store("PC-A");
+            let loaded = store.load().unwrap();
+            let saved = store.update(|s| s.language = Language::En).unwrap();
+            let next = places.store("PC-A").load().unwrap();
+            places.write_protect(false);
+            assert_eq!(loaded.library_for("PC-A"), Some(Path::new(r"C:\A")));
+            assert_eq!(loaded.theme, Theme::System);
+            assert_eq!((next.language, &next), (Language::En, &saved));
+            assert_eq!(fs::read_to_string(places.roaming()).unwrap(), old);
+        }
+        // Nor does it get in the way when it is damaged.
+        let places = Places::new(Some(PORTABLE), Some("[broken"));
+        let loaded = places.store("PC-B").load().unwrap();
+        assert_eq!(loaded.language, Language::Fr);
+        assert!(places.tmp.path().exists());
+    }
+
+    /// The file next to the exe is shared (Nextcloud): another PC goes on changing it while this
+    /// one cannot.
+    #[test]
+    fn two_pcs_keep_what_each_one_changed() {
+        let places = Places::new(Some(PORTABLE), None);
+        places.write_protect(true);
+        let change = |s: &mut Settings| {
+            s.theme = Theme::Dark;
+            s.set_library("PC-A", PathBuf::from(r"D:\B"));
+        };
+        places.store("PC-A").update(change).unwrap();
+        // The other PC has its own %APPDATA%, and the last word on the file's date.
+        places.write_protect(false);
+        let other = tempfile::tempdir().unwrap();
+        let change = |s: &mut Settings| {
+            s.language = Language::En;
+            s.set_library("PC-B", PathBuf::from(r"C:\Other"));
+        };
+        let store = SettingsStore::locate(&places.exe, other.path(), "PC-B");
+        store.update(change).unwrap();
+
+        let saved = places.store("PC-A").update(|_| {}).unwrap();
+        assert_eq!((saved.theme, saved.language), (Theme::Dark, Language::En));
+        assert_eq!(saved.library_for("PC-A"), Some(Path::new(r"D:\B")));
+        assert_eq!(saved.library_for("PC-B"), Some(Path::new(r"C:\Other")));
+        assert_eq!(store.load().unwrap(), saved);
+    }
+
+    /// The app and the assistant's server (`--mcp`), each started at its own time, always work
+    /// with the same file.
+    #[test]
+    fn two_processes_agree_on_the_settings() {
+        let places = Places::new(Some(PORTABLE), None);
+        let first = places.store("PC-A");
+        places.write_protect(true);
+        let second = places.store("PC-A");
+        let agree = |step: &str| {
+            let third = places.store("PC-A");
+            for store in [&first, &second] {
+                assert_eq!(store.path(), third.path(), "{step}");
+                assert_eq!(store.load().unwrap(), third.load().unwrap(), "{step}");
+            }
+            third
+                .load()
+                .unwrap()
+                .library_for("PC-A")
+                .map(Path::to_path_buf)
+        };
+        let choose = |store: &SettingsStore, folder: &str| {
+            store
+                .update(|s| s.set_library("PC-A", PathBuf::from(folder)))
+                .unwrap();
+        };
+        assert_eq!(agree("protected"), Some(PathBuf::from(r"C:\A")));
+        choose(&first, r"D:\B");
+        assert_eq!(
+            agree("changed under %APPDATA%"),
+            Some(PathBuf::from(r"D:\B"))
+        );
+        places.write_protect(false);
+        assert_eq!(agree("writable again"), Some(PathBuf::from(r"D:\B")));
+        choose(&second, r"E:\C");
+        assert_eq!(
+            agree("changed next to the exe"),
+            Some(PathBuf::from(r"E:\C"))
+        );
+        places.write_protect(true);
+        assert_eq!(agree("protected again"), Some(PathBuf::from(r"E:\C")));
+        places.write_protect(false);
+    }
+
+    /// Settings left under `%APPDATA%` with none next to the executable: every copy starts from
+    /// them, and its first change is its own.
+    #[test]
+    fn settings_without_a_copy_serve_each_one_until_it_changes_something() {
+        let places = Places::new(None, Some(PORTABLE));
+        let other = places.tmp.path().join("other");
+        fs::create_dir(&other).unwrap();
+        let other = SettingsStore::locate(&other, &places.appdata, "PC-A");
+        let store = places.store("PC-A");
+        store.settle().unwrap();
+        assert_eq!(store.path(), places.roaming(), "nothing is changed yet");
+        let saved = store.update(|s| s.theme = Theme::Dark).unwrap();
+        assert_eq!(store.path(), places.portable());
+        assert_eq!(saved.library_for("PC-A"), Some(Path::new(r"C:\A")));
+        let loaded = other.load().unwrap();
+        assert_eq!(loaded.library_for("PC-A"), Some(Path::new(r"C:\A")));
+        assert_eq!(loaded.theme, Theme::System);
+
+        // Two copies that can write nothing next to them.
+        let places = Places::new(None, Some(PORTABLE));
+        let blocked = |name: &str| {
+            let blocker = places.tmp.path().join(name);
+            fs::write(&blocker, "").unwrap();
+            SettingsStore::locate(&blocker.join("exe"), &places.appdata, "PC-A")
+        };
+        let (one, two) = (blocked("one"), blocked("two"));
+        one.update(|s| s.theme = Theme::Dark).unwrap();
+        two.update(|s| s.theme = Theme::Light).unwrap();
+        assert_eq!(one.load().unwrap().theme, Theme::Dark);
+        assert_eq!(two.load().unwrap().theme, Theme::Light);
+        assert_eq!(one.path(), places.roaming());
+        assert_ne!(two.path(), places.roaming());
+    }
+
+    /// The ordinary copy, with its settings next to it: a start writes nothing, a change only that
+    /// file, and nothing is made under `%APPDATA%`.
+    #[test]
+    fn an_ordinary_copy_uses_only_the_file_next_to_it() {
+        let places = Places::new(Some(PORTABLE), None);
+        let names = || {
+            let mut names: Vec<_> = fs::read_dir(&places.exe)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        let store = places.store("PC-A");
+        let modified = || fs::metadata(places.portable()).unwrap().modified().unwrap();
+        let before = modified();
+        store.settle().unwrap();
+        store.load().unwrap();
+        assert_eq!(fs::read_to_string(places.portable()).unwrap(), PORTABLE);
+        assert_eq!(modified(), before);
+        // Probes an earlier run left behind, under whatever name, change nothing.
+        for n in 0..5 {
+            let left = format!(".ardoise-write-test-{}-{n}.part", std::process::id());
+            fs::write(places.exe.join(left), "").unwrap();
+        }
+        let left = names();
+        store.update(|s| s.theme = Theme::Dark).unwrap();
+        assert_eq!(store.path(), places.portable());
+        assert_eq!(names(), left);
+        assert_eq!(
+            fs::read_dir(places.appdata.join("Ardoise"))
+                .unwrap()
+                .count(),
+            0
+        );
+    }
+
+    /// The pipe, the single instance, the drafts and the last live session take their names from
+    /// it: another value would lose those of the version before.
+    #[test]
+    fn the_name_of_a_copy_never_changes() {
+        assert_eq!(
+            settings_key_of(r"C:\Ardoise\ardoise.toml"),
+            r"c:\ardoise\ardoise.toml"
+        );
+        assert_eq!(settings_hash(r"c:\ardoise\ardoise.toml"), "08558eec");
+    }
+
+    /// A file under `%APPDATA%` that is no text, or cannot be read: the settings next to the exe
+    /// are not concerned.
+    #[test]
+    fn what_cannot_be_read_under_appdata_does_not_stop_the_copy() {
+        let places = Places::new(Some(PORTABLE), None);
+        fs::write(places.roaming(), b"theme = \"\xe9t\xe9\"").unwrap();
+        let store = places.store("PC-A");
+        assert_eq!(store.load().unwrap().language, Language::Fr);
+        store.update(|s| s.theme = Theme::Dark).unwrap();
+        assert_eq!(store.path(), places.portable());
+        // The other way round: a file next to the exe that is no text is an error, never replaced.
+        fs::write(places.portable(), b"theme = \"\xe9t\xe9\"").unwrap();
+        assert!(store.load().is_err());
+        assert!(store.update(|s| s.theme = Theme::Light).is_err());
+        assert_eq!(
+            fs::read(places.portable()).unwrap(),
+            b"theme = \"\xe9t\xe9\""
+        );
+    }
+
+    /// A copy made of a program folder that is only out of reach: what was chosen there comes with
+    /// it, and stays for the folder that comes back.
+    #[test]
+    fn a_copy_leaves_the_settings_of_the_folder_it_was_made_from() {
+        let mut places = Places::new(Some(PORTABLE), None);
+        places.write_protect(true);
+        let change = |s: &mut Settings| s.set_library("PC-A", PathBuf::from(r"D:\B"));
+        places.store("PC-A").update(change).unwrap();
+        let (share, away) = (places.exe.clone(), places.tmp.path().join("away"));
+        let copy = places.tmp.path().join("copy");
+        fs::create_dir(&copy).unwrap();
+        fs::write(copy.join("ardoise.toml"), PORTABLE).unwrap();
+        fs::rename(&share, &away).unwrap();
+
+        places.exe = copy;
+        let store = places.store("PC-A");
+        store.settle().unwrap();
+        assert_eq!(store.path(), places.portable());
+        let change = |s: &mut Settings| s.set_library("PC-A", PathBuf::from(r"E:\C"));
+        store.update(change).unwrap();
+        assert_eq!(store.path(), places.portable());
+
+        fs::rename(&away, &share).unwrap();
+        places.exe = share;
+        let loaded = places.store("PC-A").load().unwrap();
+        places.write_protect(false);
+        assert_eq!(loaded.library_for("PC-A"), Some(Path::new(r"D:\B")));
+    }
+
+    /// The app, when it starts, gives the other PCs what was chosen on this one meanwhile.
+    #[test]
+    fn a_start_joins_what_was_changed_under_appdata() {
+        let places = Places::new(Some(PORTABLE), None);
+        let store = places.store("PC-A");
+        places.write_protect(true);
+        store.update(|s| s.theme = Theme::Dark).unwrap();
+        store.settle().unwrap();
+        assert_eq!(store.path(), places.roaming(), "not yet possible");
+        places.write_protect(false);
+        let before = store.load().unwrap();
+        store.settle().unwrap();
+        assert_eq!(store.path(), places.portable());
+        assert_eq!(store.load().unwrap(), before);
+        assert!(!places.roaming().exists());
+        assert!(places.roaming().with_file_name("ardoise-old.toml").exists());
+    }
+
+    /// A write-protected stick that comes back under another letter, or a folder moved.
+    #[test]
+    fn the_settings_follow_a_program_folder_that_moved() {
+        let mut places = Places::new(Some(&PORTABLE.replace('\n', "\r\n")), None);
+        places.write_protect(true);
+        let change = |s: &mut Settings| s.set_library("PC-A", PathBuf::from(r"D:\B"));
+        places.store("PC-A").update(change).unwrap();
+        let moved = places.tmp.path().join("moved");
+        fs::rename(&places.exe, &moved).unwrap();
+        places.exe = moved;
+        let loaded = places.store("PC-A").load().unwrap();
+        places.write_protect(false);
+        assert_eq!(loaded.library_for("PC-A"), Some(Path::new(r"D:\B")));
+    }
+
+    /// The file under `%APPDATA%` held by another program when its content joins the one next to
+    /// the exe: what counts is never older than what was last said to be saved.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_cannot_be_put_away_still_counts() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let places = Places::new(Some(PORTABLE), None);
+        places.write_protect(true);
+        let store = places.store("PC-A");
+        store.update(|s| s.theme = Theme::Dark).unwrap();
+        places.write_protect(false);
+        // Others may read it, not replace or rename it.
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(places.roaming())
+            .unwrap();
+        let saved = store.update(|s| s.language = Language::En);
+        let meanwhile = store.load().unwrap();
+        drop(held);
+        assert_eq!(meanwhile.theme, Theme::Dark);
+        assert_eq!(saved.is_ok(), meanwhile.language == Language::En);
+        let saved = store.update(|s| s.language = Language::En).unwrap();
+        assert_eq!((saved.theme, saved.language), (Theme::Dark, Language::En));
+        assert_eq!(store.path(), places.portable());
+        assert_eq!(store.load().unwrap(), saved);
+    }
+
+    /// The error names the file that is damaged, whichever it is.
+    #[test]
+    fn an_error_names_the_damaged_file() {
+        let places = Places::new(Some(PORTABLE), None);
+        places.write_protect(true);
+        let store = places.store("PC-A");
+        store.update(|s| s.theme = Theme::Dark).unwrap();
+        let text = fs::read_to_string(places.roaming()).unwrap();
+        fs::write(places.roaming(), text.replace("theme =", "theme")).unwrap();
+        let error = store.load().unwrap_err();
+        places.write_protect(false);
+        let SettingsError::Parse { path, .. } = error else {
+            panic!("{error}");
+        };
+        assert_eq!(path, places.roaming());
+        assert_eq!(store.path(), places.roaming());
+        assert!(store.update(|_| {}).is_err(), "never overwritten");
+    }
+
+    /// Two options changed at the same time, the first write held up by a sync client.
+    #[test]
+    fn changes_made_at_the_same_time_are_all_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        let (started, start) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let first = &store;
+            scope.spawn(move || {
+                first
+                    .update(|s| {
+                        started.send(()).unwrap();
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                        s.theme = Theme::Dark;
+                    })
+                    .unwrap();
+            });
+            start.recv().unwrap();
+            // Another handle on the same file, as in another command.
+            store.clone().update(|s| s.language = Language::En).unwrap();
+        });
+        let settings = store.load().unwrap();
+        assert_eq!(settings.theme, Theme::Dark);
+        assert_eq!(settings.language, Language::En);
+    }
+
+    /// A sync client or an antivirus holds the file for a moment.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_a_moment_is_read_all_the_same() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        let saved = store.update(|s| s.language = Language::Fr).unwrap();
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(store.path())
+            .unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(60));
+                drop(held);
+            });
+            assert_eq!(store.load().unwrap(), saved);
+        });
     }
 
     #[test]

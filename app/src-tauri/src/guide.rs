@@ -174,9 +174,20 @@ pub async fn open_guide(page: GuidePage, language: GuideLanguage) -> CommandResu
     .map_err(|error| CommandError::new(GUIDE_UNAVAILABLE, error))?
 }
 
+/// Shows the file `path` in the Explorer, selected in its folder (its folder alone elsewhere than on
+/// Windows). With [`OPEN_LOG_ENV`], only written there, as what [`open_guide`] would open.
+pub(crate) fn show_in_folder(path: &Path) -> Result<(), String> {
+    match std::env::var_os(OPEN_LOG_ENV).filter(|log| !log.is_empty()) {
+        Some(log) => LogOpener(PathBuf::from(log)).open(&path.to_string_lossy()),
+        None => system::select(path),
+    }
+}
+
 #[cfg(windows)]
 mod system {
     //! `ShellExecuteW`, with the verb `open`: the file's or the address's default handler.
+
+    use std::path::{Path, PathBuf};
 
     use windows::Win32::System::Com::{
         COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
@@ -189,13 +200,29 @@ mod system {
     const SUCCESS_ABOVE: usize = 32;
 
     pub(super) fn open(target: &str) -> Result<(), String> {
-        let target = HSTRING::from(target);
+        execute(target, "")
+    }
+
+    /// The Explorer, on the folder of `path` with that file selected.
+    pub(super) fn select(path: &Path) -> Result<(), String> {
+        // By its full path: a program of that name next to Ardoise is not the Explorer.
+        let explorer = std::env::var_os("SystemRoot")
+            .map(|root| PathBuf::from(root).join("explorer.exe"))
+            .ok_or("the Windows folder is not known")?;
+        // A Windows path holds no quote.
+        let selected = format!("/select,\"{}\"", path.display());
+        execute(&explorer.to_string_lossy(), &selected)
+    }
+
+    fn execute(target: &str, parameters: &str) -> Result<(), String> {
+        let (target, parameters) = (HSTRING::from(target), HSTRING::from(parameters));
         // The shell asks for an initialised COM on the calling thread (some handlers need it).
         // SAFETY: plain COM initialisation of this thread, undone below when it succeeded.
         let com =
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-        // SAFETY: the strings live for the call; no window, no parameters, no folder.
-        let result = unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) };
+        // SAFETY: the strings live for the call; no window, no folder.
+        let result =
+            unsafe { ShellExecuteW(None, w!("open"), &target, &parameters, None, SW_SHOWNORMAL) };
         if com.is_ok() {
             // SAFETY: paired with the successful `CoInitializeEx` above.
             unsafe { CoUninitialize() };
@@ -213,7 +240,14 @@ mod system {
 mod system {
     //! The desktop's opener (`xdg-open`), given the target as one argument: no shell involved.
 
+    use std::path::Path;
     use std::process::{Command, Stdio};
+
+    /// The folder of `path`: selecting a file is the business of each desktop.
+    pub(super) fn select(path: &Path) -> Result<(), String> {
+        let folder = path.parent().unwrap_or(path);
+        open(&folder.to_string_lossy())
+    }
 
     pub(super) fn open(target: &str) -> Result<(), String> {
         Command::new("xdg-open")

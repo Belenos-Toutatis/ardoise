@@ -22,7 +22,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::AppContext;
-use crate::commands::{CommandError, CommandResult, current_state};
+use crate::commands::{CommandError, CommandResult, current_state, store};
 use crate::notes::blocking;
 use crate::thumbnails::thumbnail_png;
 
@@ -31,13 +31,20 @@ pub fn library_error(error: LibraryError) -> CommandError {
     CommandError::new(error.code(), error)
 }
 
-/// This computer's library (code `noLibrary` when none is chosen).
+/// The folder of this computer's library: `noLibrary` when none is chosen, `settings` when the
+/// settings file, which would name it, cannot be read.
+pub fn library_folder(context: &AppContext) -> CommandResult<PathBuf> {
+    let store = store(context)?;
+    store
+        .load()?
+        .library_for(store.machine())
+        .map(Path::to_path_buf)
+        .ok_or_else(|| CommandError::new("noLibrary", "no library is chosen on this computer"))
+}
+
+/// This computer's library (the errors of [`library_folder`]).
 pub fn library_of(context: &AppContext) -> CommandResult<Library> {
-    let state = current_state(context);
-    let root = state
-        .library()
-        .ok_or_else(|| CommandError::new("noLibrary", "no library is chosen on this computer"))?;
-    Library::open(root).map_err(library_error)
+    Library::open(library_folder(context)?).map_err(library_error)
 }
 
 /// Current time in Unix milliseconds.
@@ -430,10 +437,11 @@ pub async fn create_note(
     .await
 }
 
+/// Creates a binder; one that exists already is refused (`binderExists`).
 #[tauri::command]
 pub async fn create_binder(context: State<'_, AppContext>, binder: String) -> CommandResult<()> {
     with_library_blocking(&context, move |library| {
-        library.create_binder(&binder_path(&binder)).map(|_| ())
+        library.create_new_binder(&binder_path(&binder)).map(|_| ())
     })
     .await
 }
@@ -752,6 +760,22 @@ pub(crate) mod tests {
         let context = context(settings.path());
         crate::commands::choose_library(&context, &text(dir.path())).unwrap();
         assert_eq!(library_of(&context).unwrap().root(), dir.path());
+    }
+
+    /// A settings file damaged while the app runs is not a library to choose.
+    #[test]
+    fn unreadable_settings_are_not_a_missing_library() {
+        let settings = tempfile::tempdir().unwrap();
+        let (dir, _) = library();
+        let context = context(settings.path());
+        crate::commands::choose_library(&context, &text(dir.path())).unwrap();
+        let file = settings.path().join(SettingsStore::FILE_NAME);
+        fs::write(&file, "language = [broken").unwrap();
+        let error = library_of(&context).unwrap_err();
+        assert_eq!(error.code(), "settings");
+        assert!(!error.parts().1.is_empty());
+        fs::remove_file(&file).unwrap();
+        assert_eq!(library_of(&context).unwrap_err().code(), "noLibrary");
     }
 
     #[test]

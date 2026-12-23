@@ -32,6 +32,13 @@ function pathOf(title: string): string {
   return path;
 }
 
+/** Turns the note `title` of the demo library into a page of the blackboard: slate paper, white chalk. */
+function chalk(title: string) {
+  const { note } = mockLibrary().notes.get(pathOf(title))!;
+  note.background = { ...note.background, paper: 'slate' };
+  for (const stroke of note.strokes) stroke.color = { r: 255, g: 255, b: 255, a: 255 };
+}
+
 async function settle() {
   for (let i = 0; i < 4; i++) {
     await Promise.resolve();
@@ -86,6 +93,32 @@ async function render(titles: string[], locale: 'fr' | 'en' = 'fr') {
   };
   return { target, sources, onclose, dialog, button, radio, choose, select, resolutionSelect, qualityRange, background, remount };
 }
+
+describe('export dialog: light ink on dark paper', () => {
+  it('warns that it is lost without the paper', async () => {
+    chalk('Liste de courses');
+    const warning = (ui: { target: HTMLElement }) => ui.target.querySelector('[data-slot="light-ink"]')?.textContent?.trim();
+    const ui = await render(['Liste de courses', 'Réunion parents']);
+    expect(warning(ui)).toBeUndefined();
+    ui.background().click();
+    await settle();
+    // Whatever the format: white, or transparent and most often put on white.
+    for (const format of ['PNG (image)', 'PDF']) {
+      await ui.choose(format);
+      expect(warning(ui)).toBe(
+        "L'encre claire d'une note au papier sombre ne se verra pas sur un fond blanc. Cochez «\u00a0Inclure le fond\u00a0» pour la garder visible.",
+      );
+    }
+    ui.background().click();
+    await settle();
+    expect(warning(ui)).toBeUndefined();
+    cleanup?.();
+    const plain = await render(['Réunion parents']);
+    plain.background().click();
+    await settle();
+    expect(warning(plain)).toBeUndefined();
+  });
+});
 
 const DEFAULTS = { dpi: 150, background: true, quality: 90, pdfPage: 'actual' };
 
@@ -472,8 +505,10 @@ describe('export dialog: exporting', () => {
     const ui = await render(['Liste de courses']);
     expect(ui.dialog().contains(document.activeElement)).toBe(true);
     expect(document.activeElement?.textContent?.trim()).toBe('Exporter…');
-    // From the last control, Tab wraps to the first one.
-    const controls = [...ui.dialog().querySelectorAll<HTMLElement>('button, input, select')].filter((el) => !el.hasAttribute('disabled'));
+    // From the last control, Tab wraps to the first one: of a radio group, the one checked.
+    const controls = [...ui.dialog().querySelectorAll<HTMLElement>('button, input, select, summary')].filter(
+      (el) => !el.hasAttribute('disabled') && !(el instanceof HTMLInputElement && el.type === 'radio' && !el.checked),
+    );
     controls[controls.length - 1].focus();
     ui.dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(controls[0]);
@@ -519,6 +554,36 @@ describe('export dialog: layers', () => {
     await ui.choose('PNG (image)');
     expect(hidden(ui)).not.toBeNull();
     expect(flat(ui)).toBeNull();
+  });
+
+  it('counts a layer that holds only typed text, shown or hidden', async () => {
+    addLayer('Liste de courses', 'Corrigé', { ink: false });
+    const { note } = mockLibrary().notes.get(pathOf('Liste de courses'))!;
+    const text = { font: 'andika', bold: false, size: 400, color: { r: 0, g: 0, b: 0, a: 255 }, text: 'Réponse : 12' };
+    note.objects = [{ ...text, kind: 'text', id: 't', layer: 1, t: 0, x: 0, y: 0, scale: 1, quarterTurns: 0, width: 900, height: 500 }];
+    const ui = await render(['Liste de courses']);
+    await ui.choose('PDF');
+    expect(block(ui)).not.toBeNull();
+    cleanup?.();
+    note.layers[1].visible = false;
+    const again = await render(['Liste de courses']);
+    await again.choose('PDF');
+    expect(block(again)).toBeNull();
+    expect(hidden(again)?.textContent).toContain('ne sont jamais exportés');
+  });
+
+  it('asks for the facts of the notes in one call, and never brings the notes themselves over', async () => {
+    addLayer('Cours de physique', 'Corrigé');
+    const open = vi.spyOn(api, 'openNote');
+    const read = api.exportFacts;
+    // The first note cannot be read: the others still count.
+    const facts = vi.spyOn(api, 'exportFacts').mockImplementation(async (paths) => [null, ...(await read(paths.slice(1)))]);
+    const ui = await render(['Liste de courses', 'Cours de physique', 'Réunion parents']);
+    await ui.choose('PDF');
+    expect(block(ui)).not.toBeNull();
+    expect(facts).toHaveBeenCalledTimes(1);
+    expect(facts.mock.calls[0][0]).toHaveLength(3);
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('offers separate or merged layers for SVG and PDF with the format defaults, and says images merge', async () => {

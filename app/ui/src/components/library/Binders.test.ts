@@ -27,8 +27,56 @@ const binderOf = (title: string) => [...mockLibrary().notes.values()].find((s) =
 async function act(path: string, label: string) {
   const row = binderItem(path)!.closest('.nav-row')!;
   await ui!.click(row.querySelector('.menu .icon-button'));
-  await ui!.click(ui!.button(label, row));
+  // The menu is the window's, at the end of the document.
+  await ui!.click(ui!.button(label, document.querySelector('[role="menu"]')!));
 }
+
+describe('creating a binder', () => {
+  const field = () => ui!.byLabel('Nom du classeur') as HTMLInputElement;
+
+  it('says by the field that the name is taken, whatever its case, and keeps the form open', async () => {
+    ui = await renderHome();
+    await ui.click(ui.byLabel('Nouveau classeur'));
+    for (const name of ['Perso', 'perso']) {
+      await ui.type(field(), name);
+      expect(ui.q('.binder-error')).toBeNull();
+      await ui.click(ui.button('Créer'));
+      await vi.waitFor(() => expect(ui!.q('.binder-error')?.textContent).toContain('Un classeur ou un fichier porte déjà ce nom'));
+      expect(field().value).toBe(name);
+    }
+    // Another name goes through; the next form starts clean.
+    await ui.type(field(), 'Perso 2');
+    await ui.click(ui.button('Créer'));
+    await vi.waitFor(() => expect(binderItem('Perso 2')).not.toBeNull());
+    expect(ui.q('.binder-form')).toBeNull();
+    expect([...mockLibrary().binders].filter((binder) => binder.toLowerCase().startsWith('perso'))).toEqual(['Perso', 'Perso 2']);
+  });
+
+  it('shows the binder in the way when the list did not have it yet', async () => {
+    ui = await renderHome();
+    // Made by another program, without a word to Ardoise.
+    mockLibrary().binders.add('Dehors');
+    expect(binderItem('Dehors')).toBeNull();
+    await ui.click(ui.byLabel('Nouveau classeur'));
+    await ui.type(field(), 'Dehors');
+    await ui.click(ui.button('Créer'));
+    await vi.waitFor(() => expect(ui!.q('.binder-error')?.textContent).toContain('Un classeur ou un fichier porte déjà ce nom'));
+    await vi.waitFor(() => expect(binderItem('Dehors')).not.toBeNull());
+    expect(field().value).toBe('Dehors');
+  });
+
+  it('forgets the refusal of a form given up', async () => {
+    ui = await renderHome('en');
+    await ui.click(ui.byLabel('New binder'));
+    await ui.type(ui.byLabel('Binder name') as HTMLInputElement, 'Perso');
+    await ui.click(ui.button('Create'));
+    await vi.waitFor(() => expect(ui!.q('.binder-error')?.textContent).toContain('A binder or a file already has this name here'));
+    await ui.key(ui.byLabel('Binder name'), 'Escape');
+    expect(ui.q('.binder-form')).toBeNull();
+    await ui.click(ui.byLabel('New binder'));
+    expect(ui.q('.binder-error')).toBeNull();
+  });
+});
 
 describe('renaming a binder', () => {
   it('renames it in place, its notes with it', async () => {
@@ -50,7 +98,7 @@ describe('renaming a binder', () => {
     await act('Perso', 'Renommer…');
     await ui.type(ui.byLabel('Nouveau nom du classeur « Perso »') as HTMLInputElement, 'Classe');
     await ui.click(ui.button('Renommer'));
-    await vi.waitFor(() => expect(ui!.q('.binder-error')?.textContent).toContain('un classeur ou un fichier porte déjà ce nom'));
+    await vi.waitFor(() => expect(ui!.q('.binder-error')?.textContent).toContain('Un classeur ou un fichier porte déjà ce nom'));
     expect(binderOf('Réunion parents')).toBe('Perso');
     expect(binderOf('Cours de physique')).toBe('Classe/3e B');
     // Escape gives up.

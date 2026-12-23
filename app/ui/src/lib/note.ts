@@ -8,6 +8,9 @@ import type { InkPoint, Tool } from './ink';
 import type { PathStep } from './text';
 import type { NarrationInfo } from './video';
 
+/** The largest time a note can hold, ms (`Point::t` and `PageObject::t` are `u32`): a note with a later one is refused. */
+export const MAX_NOTE_TIME = 0xffff_ffff;
+
 export interface Rgba {
   r: number;
   g: number;
@@ -381,6 +384,19 @@ export interface TabletInfo {
 // --- Milestone M5: exports, split, merge (docs/design/exports-and-operations.md) ----------
 
 export type ExportFormat = 'png' | 'jpg' | 'webp' | 'svg' | 'pdf';
+
+/** What the export and print dialogs need to know of a note before they offer their choices (`ExportFacts` in Rust). */
+export interface ExportFacts {
+  page: PageSize;
+  /** How many visible layers hold something an export draws: ink, typed text, an equation (not a bookmark). */
+  visibleLayers: number;
+  /** A hidden layer holds such content: the export leaves it out. */
+  hiddenContent: boolean;
+  /** The paper is slate or a dark colour. */
+  darkPaper: boolean;
+  /** Something the export draws is too light to be read on white, where it goes without its paper. */
+  lightInk: boolean;
+}
 
 export interface ExportOptions {
   /** Resolution of raster formats, 72..=600. */

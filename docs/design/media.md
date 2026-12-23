@@ -201,7 +201,8 @@ pub fn page_frame_size(page: PageSize, long_side: u32) -> (u32, u32); // "taille
 - Narration is ignored by GIF and WebP (`audio_channels: None`, no sound pushed) and by a format without sound; for
   MP4/WebM it is pushed in chunks interleaved with the frames: before frame `k`, the samples up to the end of frame `k`
   (silence before `audio_start`), then whatever remains before `finish`.
-- The file is written to a hidden temporary name next to `path` (`.<name>.<pid>.<n>.part`, like `fsutil`) and renamed
+- The file is written to a hidden temporary name next to `path` (`.v.<pid>.<n>.part`, named like `fsutil`'s so that the
+  library's sweep knows it, and short: `MFCreateSinkWriterFromURL` refuses a path of 260 characters) and renamed
   over `path` only when the sink has finished; on error or cancel the temporary file is removed and `path` untouched.
 - `cancel` is checked before every frame: `MediaError::Cancelled`. `progress` is called after every frame.
 
@@ -327,7 +328,8 @@ Deviations from the contract above, kept after review of each agent's report:
 - Live narration: `LiveHub::attach_narration(session, page, narration)` takes the session id (a recording never lands
   on another session's page) and still accepts a narration after its session stopped; the hub also exposes
   `page_position()` and `page_origins(session)`. A running live narration is saved by `live_stop`, when the main
-  window closes, and by `live_start` when the previous session ended on its own. The clock of the first audio sample
+  window closes, and by `live_start` when the previous session ended on its own ("A recording is on the disk while it
+  runs", below). The clock of the first audio sample
   is the smallest "wall clock − audio received" seen by the 50 ms watcher (sound-card drift, about 0.2 s an hour, is
   not corrected).
 - Error codes beyond the contract: a bad replay target → `invalidVideoSettings`; a recording that cannot be encoded →
@@ -355,12 +357,15 @@ After the review of the package (contract changes; the interface codes against t
   bytes and its length: the PCM is not kept) and writes a best-effort copy `<note file stem> <yyyy-mm-dd hhmmss>.opus`
   (`-2`, `-3`… when taken; stem cut to 150 characters) into `%LOCALAPPDATA%\Ardoise\narration-backup\` (temp folder +
   `Ardoise/narration-backup` when `LOCALAPPDATA` is unset; never in the library). The error returned is unchanged.
-  `NarrationStatus.pending: boolean` says that one exists.
+  That copy takes the place of the WAV written during the recording (below): smaller, and it holds its time base.
+  `NarrationStatus.pending: boolean` says that one exists, `pendingFrom` the name (file stem) of its note, which the
+  panel shows: the retry goes into the note open now, whichever it is, after the « Remplacer ? » question when that note
+  has a narration (or a sound kept for its next save).
   - `narration_retry(path, stamp)` → `NarrationSaved`: saves the pending narration into the note at `path` of the
     current library (checked save, like `narration_stop`; `stamp: null` checks against the version read), then forgets
     it and deletes its copy. On failure it stays pending (unless a newer one replaced it meanwhile).
     `noPendingNarration` when there is none.
-  - `narration_discard()`: forgets the pending narration; its copy stays on disk as a last resort.
+  - `narration_discard()`: forgets the pending narration; its copy stays on disk as a last resort, not announced.
   - Recording again while one is pending is allowed; the pending one stays until retried or discarded, or until a
     newer recording fails to save (one pending narration at a time; the older copy stays on disk).
   - A clip the Opus encoder refuses (never expected from the recorder: mono, 48 kHz) is `microphoneFailed` and is not
@@ -382,6 +387,48 @@ After the review of the package (contract changes; the interface codes against t
   keeps its buffer), a page's pieces are appended in place (`Narration::merge` grows the earlier track when the later
   one follows it with as many channels), and a live page keeps only its `audio.opus` bytes; a second recording on the
   page decodes them again to merge (re-encoding the earlier narration once more).
+
+## A recording is on the disk while it runs (`narration/kept.rs`)
+
+A recording made during a lesson cannot be made again, so its samples never live in memory only.
+
+- **Written as it goes.** Every recording (live, while writing, over a replay) has a `Keeper`: a thread that appends what
+  the recorder converted since the last time to `<date time> live.wav` or `<note stem> <date time>.wav` in the backup
+  folder, every 3 s (`KEEP_INTERVAL`). 48 kHz mono 16 bits: 96 kB/s, about 345 MB an hour, up to the recorder's own limit
+  (just under 4 hours). The samples are synced to the disk first, the WAV header (which counts them) is rewritten after:
+  cut at any moment, the file is a valid WAV that misses at most its last seconds.
+- **Never in the way.** The keeper reads the recorder's samples by chunks, outside the capture thread. A folder that cannot
+  be written goes to the log only, and is tried again each time from where the file stopped; the recording goes on in memory.
+  The same below 500 MB free (`FREE_SPACE_FLOOR`, `fsutil::free_space`): the library is often on that disk, and its pages come
+  first. Once the recording is over, its file takes the room there is, but for 50 MB and twice its
+  encoded sound, about 58 MB an hour (`last_free_space_floor`): it may soon be the only place with the sound, but the notes are
+  written next, ink and sound in one file. When that is not enough, the file says how much it has (`KeptSound::cut`, `keptMs`; `Label::cut` for the
+  next start), and so does the interface (`narrationKeptInPart`; `narrationNotKept` without any file).
+- **Whose it is.** Next to the sound, `<sound file>.json` (`Label`: version, origin, note, start). The process keeps it open
+  with an exclusive lock (`File::try_lock`) for as long as it has the sound in hand; Windows releases it when the process
+  ends, however it ends. A label that can be locked is a recording left behind, one that cannot is another Ardoise's, and
+  is left alone. No process number (reused) and no copy of the exe (moved, replaced). The folder is per computer.
+- **Removed** once the sound is safe: written in the note's file (replay, writing), or in the pages of the live session once they
+  are written (`waits_for_pages`, `pages_written`), not when they receive it, or in a note of its own (`keep_apart`). Or when the
+  user cancels. A page that could not be written keeps the file. A file that another program holds at that moment (a player)
+  is marked in its label (`done`): it is not announced, and the next listing that can removes it. « Supprimer » removes the sound
+  first, the label after: while the sound cannot be removed, the recording stays announced.
+- **Left behind and announced** otherwise: `kept_recordings` lists them, `RecordingsBanner.svelte` shows them in the library
+  (what, when, how long, where), with `kept_recording_show` and `kept_recording_settle` (`delete`, or `keep`: only the label
+  goes). Names come from the interface: only a plain file name that the folder holds with its label is accepted. A live
+  recording with no inked page ends there too (`NarrationSaved.kept`, `narrationNoPage`), and so does one with more than 5 s
+  of sound over pages without ink (`LEFT_OUT_MAX`, `leftOutMs`, `narrationPartlyKept`: the other pages have theirs), or whose
+  session was replaced (`narrationSessionGone`). Attaching such a file to a note is not offered: a WAV does not know its
+  ink's clock, and a note has one narration, which it would replace.
+- **Stopping takes time.** Encoding is about 15 to 40 times faster than real time (`ropus` at `opt-level = 3`; measured on the
+  development PC): a minute or two for a lesson. `SoundActivity` says when a recording runs or is on its way to its
+  notes (`NarrationStatus.saving`). `live_start` and `live_resume` wait for the previous one before they replace the
+  session, then say what became of it (`previousNarration`, the shape of `LiveStopped.narration`). The live view waits for it on every way out, and holds
+  the window's X (`holdClose`): the session ends, then the window closes; « Close now » leaves the sound in its file.
+- **Closing the window without the view's help** (`main_window_closed`) and **the end of the Windows session** share one order,
+  `close_at_session_end`: the ink first, then the sound's file completed, then the sound in its pages, within a budget (10 s, 4 s).
+  What does not fit is announced at the next start. A recording in the editor has no live session to go to: its file is
+  completed (`leave_in_file`). While any sound is recorded or on its way, Windows shows a reason before it shuts down.
 
 
 ## M10: narration playback without a WAV in memory (agent `m10-fix-hard`)

@@ -142,8 +142,9 @@ setting, each naming the tools to use:
   Prompts: `prompt_router()` in `prompts.rs`. App-side needs go in `WriteServices` / `AppBridge`
   (`host.rs` carries them, `Host::with_write` / `with_app` set them in `mcp.rs`).
 - **Finding the library**: `--mcp` builds an `AppContext` like the app's (`SettingsStore::open_default()`:
-  `ardoise.toml` next to the executable, section of this machine's name) and calls `commands::current_state`
-  at every tool call, so a library changed in the app is followed; `noLibrary` when none is chosen. The
+  `ardoise.toml` next to the executable or the file of `%APPDATA%` that stands in for it, looked up at each reading; section
+  of this machine's name) and calls `commands::current_state` at every tool call, so a library changed in the app is
+  followed; `noLibrary` when none is chosen. The
   automatic export folder is left out of `list_binders` while the automatic export is on. The language of
   the app comes from `diagnostic::report_language`.
 - **Handwriting**: the app's `Indexer` (M7) is started at the first search or text request (a session that only
@@ -269,16 +270,15 @@ setting, each naming the tools to use:
 - **Corrected transcription** (`set_note_text`): kept in the per-PC handwriting cache
   (`%LOCALAPPDATA%\Ardoise\handwriting\`) as `<note id>-<strokes hash>-fix.json`
   (`{ format, id, strokes, language, text }`), next to the entries of M7 and keyed by the same hash of the
-  recognised strokes. Hence it is **dropped when the ink changes** (another hash is no longer found, and the cache's
-  pruning removes the file with the older versions of the note), nothing is written into the note file, and old
+  recognised strokes. Hence it **counts only for the ink it was written for**: another hash does not find it, and it
+  counts again when that ink is back (a hidden layer shown again, an edit undone). It is the user's work, so the cache's
+  pruning never removes it, whatever its age. Nothing is written into the note file, and old
   caches stay readable (entries are not touched). The search (`Indexer::search` / `search_in`, so the app's search
   as well as `search_notes`) reads the corrections folder at each search and, for a listed note that has one,
   searches the corrected text (read as lines of words without positions) *instead of* the recogniser's. After
   review: a correction counts for **any listed note** whose current strokes it fits, also one never recognised (no
   handwriting pack, or not read yet): the note is read once and its record kept; the background pass lists the
-  library even when recognition is unavailable, for the interface's search. The pruning at the end of a pass
-  re-reads a note before removing a correction of other strokes than the pass saw (it may be for an edit made
-  during the pass, by the other process): only a correction that no longer fits the note goes. Written with a plain file write
+  library even when recognition is unavailable, for the interface's search. Written with a plain file write
   (no engine woken); read by the other process at its next search. `get_note_text` returns the corrected text as
   `text`, `is_correction: true` and `recognised_text`; the lines and the structure stay the recogniser's (they carry
   the positions). An empty `text` removes the correction. Limit: 200 000 characters.
@@ -346,9 +346,10 @@ setting, each naming the tools to use:
   through `Host::with_app(app_bridge::client(..))`. The same trait on both ends: the pipe is transparent.
 - **Pipe name**: `\\.\pipe\ardoise-<SID>-<hash>`: the current user's SID (no user name to sanitise, unique across
   domains; any character outside `[A-Za-z0-9._-]` would be replaced) and 8 hex digits of FNV-1a 64 (folded) of the
-  **settings file location** (`SettingsStore::path()`, its folder canonicalised, `\\?\` dropped, lower case). So
-  `--mcp` started from one portable copy talks to the app started from that same copy, the e2e copies in temporary
-  folders never meet the user's own, and copies that share `%APPDATA%\Ardoise\ardoise.toml` share one bridge.
+  **place of the settings file next to the executable** (`SettingsStore::copy()`, its folder canonicalised, `\\?\` dropped,
+  lower case), even while the settings are written under `%APPDATA%`: the name never changes while the two processes run.
+  So `--mcp` started from one portable copy talks to the app started from that same copy, and the e2e copies in temporary
+  folders never meet the user's own.
 - **Protocol** (one JSON object per line, at most 64 KiB, newline excluded): request
   `{"v":1,"id":7,"request":{"kind":"app_state"|"open_note"|"presentation"|"last_live_note", …}}`, answer
   `{"v":1,"id":7,"ok":…}` or `{"v":1,"id":7,"error":{"code","message"}}`. Another `v` gives `bridgeVersion`; an

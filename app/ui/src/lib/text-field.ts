@@ -113,13 +113,17 @@ export interface FieldEdit {
  * The frame's text after the field's value went from `display.value` to `next` (`inputType`: the browser's
  * `InputEvent.inputType`, to tell Backspace from Delete when only a soft break went); null when the text does not change
  * (only a soft break went, at an end of the text).
+ *
+ * `caret`: where the browser left the field's caret, in `next`; the edit's caret is that place in the text. What follows
+ * the caret did not change: it tells where the change is among equal characters (an « l » typed before an « l », a line
+ * break typed before a soft one). Without it, or when something changed after it, the change is what the values show.
  */
-export function applyFieldInput(display: FieldDisplay, text: string, next: string, inputType?: string): FieldEdit | null {
+export function applyFieldInput(display: FieldDisplay, text: string, next: string, inputType?: string, caret?: number): FieldEdit | null {
   const old = display.value;
   let p = 0;
   const most = Math.min(old.length, next.length);
-  while (p < most && old.charCodeAt(p) === next.charCodeAt(p)) p++;
-  let s = 0;
+  let s = caret !== undefined && next.length - caret <= old.length && old.endsWith(next.slice(caret)) ? next.length - caret : 0;
+  while (p < most - s && old.charCodeAt(p) === next.charCodeAt(p)) p++;
   while (s < most - p && old.charCodeAt(old.length - 1 - s) === next.charCodeAt(next.length - 1 - s)) s++;
   // Never between the two halves of a character.
   while (p > 0 && (isLow(old.charCodeAt(p)) || isLow(next.charCodeAt(p)))) p--;
@@ -141,7 +145,12 @@ export function applyFieldInput(display: FieldDisplay, text: string, next: strin
     return { text: text.slice(0, start - k) + text.slice(start), caret: start - k, kind: 'delete', inserted: '' };
   }
   const kind = inserted === '' ? 'delete' : start === end ? 'insert' : 'replace';
-  return { text: text.slice(0, start) + inserted + text.slice(end), caret: start + inserted.length, kind, inserted };
+  const grown = inserted.length - (end - start);
+  // The caret is after the change; before it, or further on, it is at the place in the text of the same place of the old value.
+  let at = start + inserted.length;
+  if (caret !== undefined && caret < p) at = display.toText[caret];
+  else if (caret !== undefined && caret > next.length - s) at = display.toText[old.length - (next.length - caret)] + grown;
+  return { text: text.slice(0, start) + inserted + text.slice(end), caret: at, kind, inserted };
 }
 
 /** `text` with `inserted` in place of the offsets `start`…`end` (a letter of the Greek palette at the caret). */

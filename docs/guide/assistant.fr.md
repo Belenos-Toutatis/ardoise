@@ -202,7 +202,7 @@ minutes). Il n'écrase jamais un fichier : un nom déjà pris reçoit « (2) ».
   classeur en PDF** dans Ardoise.
 - Les **images** n'ont pas les signets (ils sont à l'usage de l'éditeur).
 - Les fichiers `.txt`, `.md` et `.docx` produits par `export_note` contiennent l'écriture manuscrite reconnue (ou sa
-  correction) et le texte tapé sur la page, dans l'ordre de lecture : cadres de texte tels qu'ils ont été saisis,
+  correction) et le texte tapé des calques affichés, dans l'ordre de lecture : cadres de texte tels qu'ils ont été saisis,
   équations sous forme de source LaTeX (entre `$…$` en Markdown, en simple paragraphe dans Word). Les dessins s'y
   ajoutent en `.md` et `.docx`, sauf pour les notes dont l'écriture ne peut pas être reconnue sur ce PC : elles ne
   donnent alors que le texte tapé.
@@ -213,8 +213,9 @@ minutes). Il n'écrase jamais un fichier : un nom déjà pris reçoit « (2) ».
 |---|---|---|
 | que la recherche et les exports de texte utilisent un texte juste | « Windows a lu *ohn* au lieu de *Ohm* : corrige la transcription de ma note. » | `set_note_text` |
 
-La correction reste dans la mémoire d'écriture de **ce PC**, jamais dans la note, et ne vaut que tant que l'encre de la
-note ne change pas ; un texte vide l'enlève. Elle ne concerne que l'écriture, pas les textes tapés.
+La correction reste dans la mémoire d'écriture de **ce PC**, jamais dans la note, et ne vaut que pour l'encre lue ce
+jour-là : si l'encre change, elle ne sert plus, et elle ressert si cette encre revient (un calque masqué puis affiché de
+nouveau, par exemple). Un texte vide l'enlève. Elle ne concerne que l'écriture, pas les textes tapés.
 
 **Retoucher l'encre, sur une copie** (chapitre suivant) :
 

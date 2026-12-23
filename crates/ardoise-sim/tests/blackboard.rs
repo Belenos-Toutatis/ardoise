@@ -1430,6 +1430,51 @@ fn the_blackboards_pages_are_deleted_only_with_a_permission() {
     run.service.shutdown();
 }
 
+/// The permission of a sync under way: « delete after import » turned off ends the one that ran
+/// because the option was on, between two pages; the one the user confirmed goes to its end.
+#[test]
+fn turning_deletion_off_during_a_sync_ends_it_unless_the_deletion_was_confirmed() {
+    let _report = common::report("blackboard: deletion turned off during a sync");
+    let (on, off) = (options(false, true), options(false, false));
+    for (confirmed, deleted) in [(false, 1), (true, 3)] {
+        let library = new_library();
+        let board = board_with_pages(None);
+        added_beforehand(&board, library.path());
+        let later = Later::default();
+        let service = later.clone();
+        let mut run = Running::start(
+            vec![SimDevice::Board(board.clone())],
+            library.path(),
+            if confirmed { off } else { on },
+            Arc::new(ardoise_sim::SimHooks::for_board(board.clone())),
+            store_with(move |n| {
+                if n == 1 {
+                    // For the confirmed sync, turned on then off again.
+                    service.service().set_options(on);
+                    service.service().set_options(off);
+                }
+                Ok(())
+            }),
+        );
+        later.set(&run);
+        run.wait(|s| s.connection == Connection::Connected);
+        run.service.sync_now(confirmed).unwrap();
+        let status = run.wait(|s| s.last_sync.is_some());
+        let last = status.last_sync.unwrap();
+        assert_eq!(
+            (last.saved.len(), last.deleted, last.error),
+            (deleted, u16::try_from(deleted).unwrap(), None),
+            "confirmed: {confirmed}"
+        );
+        assert_eq!((status.options, status.pending), (off, None));
+        assert_eq!(status.connection, Connection::Connected);
+        assert_eq!(board.stored_page_count(), 3 - deleted);
+        assert_eq!(notes(library.path()).len(), deleted);
+        say!("confirmed: {confirmed}: {deleted} of 3 pages deleted");
+        run.service.shutdown();
+    }
+}
+
 #[test]
 fn forgetting_a_tablet_ends_what_waits_for_it_unless_the_other_holds_the_link() {
     let _report = common::report("forget: what waits for the tablet");
@@ -1822,6 +1867,54 @@ fn both_known(library: &Path) -> (SimTablet, SimBoard) {
     (tablet, board)
 }
 
+/// Both tablets known, the blackboard connected last and off again: a live run that waits takes the
+/// Slate's new orientation with the Slate's own drawing area, not with the blackboard's, which the
+/// status still shows.
+#[test]
+fn the_slates_orientation_set_while_live_mode_waits_comes_with_the_slates_size() {
+    let _report = common::report("two tablets: the Slate turned while live mode waits for it");
+    let library = new_library();
+    let (tablet, board) = both_known(library.path());
+    board.power_on();
+    let mut run = Running::start(
+        vec![
+            SimDevice::Slate(tablet.clone()),
+            SimDevice::Board(board.clone()),
+        ],
+        library.path(),
+        TabletOptions::default(),
+        Arc::new(ardoise_sim::SimHooks::for_board(board.clone())),
+        store_with(|_| Ok(())),
+    );
+    run.wait(|s| s.connection == Connection::Connected && s.active == Some(TabletKind::Blackboard));
+    board.power_off();
+    let status = run.wait(|s| s.connection == Connection::Searching);
+    let last = status.device.as_ref().unwrap();
+    assert_eq!(last.kind, TabletKind::Blackboard, "still the last one seen");
+
+    let (sender, inputs) = mpsc::channel();
+    run.service.start_live(Box::new(ChannelSink(sender)));
+    records_until(&inputs, |i| *i == LiveInput::State(LiveState::Waiting));
+    let config = tablet.config();
+    for orientation in [Orientation::LandscapeFlipped, Orientation::PortraitLeft] {
+        run.service.set_options(TabletOptions {
+            orientation,
+            ..TabletOptions::default()
+        });
+        let (told, _) = records_until(&inputs, |i| matches!(i, LiveInput::Reoriented { .. }));
+        assert_eq!(
+            told,
+            LiveInput::Reoriented {
+                width: config.width,
+                height: config.height,
+                orientation,
+            }
+        );
+    }
+    run.service.stop_live();
+    run.service.shutdown();
+}
+
 #[test]
 fn while_a_live_run_waits_for_its_tablet_no_other_tablet_is_registered_or_added() {
     let _report = common::report("live mode keeps its tablet: registering and adding wait");
@@ -2023,6 +2116,56 @@ fn a_live_run_whose_tablet_is_forgotten_elsewhere_ends_and_the_other_tablet_writ
     std::thread::sleep(Duration::from_millis(100));
     assert!(inputs.try_recv().is_err(), "nothing after the stop");
     run.service.shutdown();
+}
+
+/// A file of a known tablet that cannot be read for a moment is not a tablet forgotten: live mode
+/// waiting for it goes on, and the other tablet, switched on, is left alone.
+#[test]
+fn live_mode_keeps_waiting_for_a_tablet_whose_file_cannot_be_read_for_a_moment() {
+    let _report = common::report("live mode keeps its tablet: its file cannot be read");
+    for kind in [TabletKind::Slate, TabletKind::Blackboard] {
+        let library = new_library();
+        let (tablet, board) = both_known(library.path());
+        let switch = |of: TabletKind, on: bool| match (of, on) {
+            (TabletKind::Slate, true) => tablet.power_on(),
+            (TabletKind::Slate, false) => tablet.power_off(),
+            (TabletKind::Blackboard, true) => board.power_on(),
+            (TabletKind::Blackboard, false) => board.power_off(),
+        };
+        switch(kind, true);
+        let mut run = Running::start(
+            vec![
+                SimDevice::Slate(tablet.clone()),
+                SimDevice::Board(board.clone()),
+            ],
+            library.path(),
+            TabletOptions::default(),
+            Arc::new(ardoise_sim::SimHooks::for_board(board.clone())),
+            store_with(|_| Ok(())),
+        );
+        run.wait(|s| s.connection == Connection::Connected && s.active == Some(kind));
+        let (sender, inputs) = mpsc::channel();
+        run.service.start_live(Box::new(ChannelSink(sender)));
+        until_without_stop(&inputs, kind, |i| *i == LiveInput::State(LiveState::Live));
+        switch(kind, false);
+        until_without_stop(&inputs, kind, |i| {
+            *i == LiveInput::State(LiveState::Reconnecting)
+        });
+        let file = match kind {
+            TabletKind::Slate => identity::device_file(library.path()),
+            TabletKind::Blackboard => identity::blackboard_file(library.path()),
+        };
+        let good = std::fs::read(&file).unwrap();
+        std::fs::write(&file, "{ not json").unwrap();
+        searched_for(&tablet.clock(), Duration::from_secs(20));
+        assert_eq!(run.service.status().known.len(), 2, "{kind:?}");
+        std::fs::write(&file, good).unwrap();
+        switch(kind, true);
+        until_without_stop(&inputs, kind, |i| *i == LiveInput::State(LiveState::Live));
+        run.service.stop_live();
+        records_until(&inputs, |i| *i == LiveInput::State(LiveState::Stopped));
+        run.service.shutdown();
+    }
 }
 
 /// What the real tablet does (research note §6): the page of a screen not erased since it was
@@ -2838,6 +2981,52 @@ fn a_screen_stored_again_updates_its_note() {
     let again = run.wait(|s| synced_after(s, &status.last_sync));
     assert_eq!(again.last_sync.unwrap().saved.len(), 0);
     assert_eq!(notes(library.path()).len(), 1);
+    run.service.shutdown();
+}
+
+/// SPEC §4.1, a day without the PC: the screen of a note is written on and stored twice with no
+/// host near, never erased. The page in between left the tablet unseen; the last one, which names
+/// it, still updates the note.
+#[test]
+fn a_screen_stored_twice_between_two_syncs_updates_its_note() {
+    let _report = common::report("blackboard: a screen stored twice between two syncs");
+    let library = new_library();
+    let board = SimBoard::blackboard();
+    added_beforehand(&board, library.path());
+    let pages = reference_board_pages();
+    let mut run = Running::start(
+        vec![SimDevice::Board(board.clone())],
+        library.path(),
+        TabletOptions::default(),
+        Arc::new(ardoise_sim::SimHooks::for_board(board.clone())),
+        store_with(|_| Ok(())),
+    );
+    run.wait(|s| s.connection == Connection::Connected);
+    board.write(&pages[0]);
+    board.press_store();
+    let first = board.stored_pages()[0].clone();
+    let status = run.wait(|s| s.last_sync.is_some());
+    let (path, _) = the_note(library.path());
+
+    board.power_off();
+    run.wait(|s| s.connection != Connection::Connected);
+    board.clock().advance(Duration::from_secs(60));
+    board.write(&pages[1]);
+    board.press_store();
+    let missed = board.stored_pages()[0].clone();
+    board.clock().advance(Duration::from_secs(60));
+    board.write(&pages[0]);
+    board.press_store();
+    let stored = board.stored_pages();
+    assert_eq!(stored.len(), 1, "the page in between is replaced");
+    assert!(first.time < missed.time && missed.time < stored[0].time);
+    board.power_on();
+    let status = run.wait(|s| synced_after(s, &status.last_sync));
+    assert_eq!(status.last_sync.unwrap().error, None);
+    let (after, file) = the_note(library.path());
+    assert_eq!(after, path, "the same file");
+    assert_eq!(file.original.as_ref(), Some(&stored[0].bytes));
+    assert_eq!(file.note.created, i64::from(first.time) * 1000);
     run.service.shutdown();
 }
 

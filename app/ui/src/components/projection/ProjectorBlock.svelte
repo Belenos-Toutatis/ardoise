@@ -118,9 +118,4 @@
     padding: 0.3rem 0.65rem;
     font-size: 0.875rem;
   }
-
-  .button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
 </style>

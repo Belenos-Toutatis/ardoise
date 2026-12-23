@@ -220,13 +220,15 @@ describe('several operations', () => {
       return save(...args);
     });
     ui = await renderHome();
-    await ui.select('Cours de physique');
+    await ui.select('Cours de physique', 'Réunion parents');
     await ui.choose('Cours de physique', 'Tourner à droite');
     expect(ui.q('.activity-progress')).not.toBeNull();
 
-    // Meanwhile another note goes to the trash, and its « Annuler » is pressed.
+    // Meanwhile another note goes to the trash, between the two turned, and its « Annuler » is pressed.
     await ui.key(ui.card('Liste de courses').querySelector('.card-open'), 'Delete');
+    release();
     await vi.waitFor(() => expect(ui!.all('.note-card').length).toBe(2));
+    expect(ui.q('.activity-progress')).not.toBeNull();
     await ui.click(ui.button('Annuler', ui.q('.activity-offer')!));
     // The restoring waits for the turn: nothing is lost, nothing is skipped.
     expect(mockLibrary().trash.size).toBe(1);
@@ -234,9 +236,10 @@ describe('several operations', () => {
     await vi.waitFor(() => expect(mockLibrary().trash.size).toBe(0));
     await vi.waitFor(() => expect(ui!.all('.note-card').length).toBe(3));
     expect(stored('Cours de physique').note.page.width).toBe(21600);
+    expect(stored('Réunion parents').note.page.width).toBe(21600);
     // Both outcomes are on display; the turn can still be undone.
     const offers = ui.all('.activity-offer').map((o) => o.textContent ?? '');
-    expect(offers.some((o) => o.includes("1 note tournée d'un quart de tour à droite."))).toBe(true);
+    expect(offers.some((o) => o.includes("2 notes tournées d'un quart de tour à droite."))).toBe(true);
     expect(offers.some((o) => o.includes('Mise à la corbeille annulée : « '))).toBe(true);
   });
 

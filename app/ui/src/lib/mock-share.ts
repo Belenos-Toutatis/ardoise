@@ -24,7 +24,7 @@ export const mockShare = {
   viewerAfterMs: 1000,
   /** Error the next `share_start` fails with, instead of starting. */
   failStart: null as { code: string; message: string } | null,
-  /** Addresses reported by a started share (private LAN addresses first). */
+  /** Addresses of this PC (private LAN addresses first), looked at when a share starts and at each `share_status`. */
   addresses: ['http://192.168.1.23:8765/'],
   /** Pause before `share_start` answers, in milliseconds (to see the spinner). */
   startDelayMs: 0,
@@ -121,7 +121,11 @@ function shownBy(content: ShareContent): ShareStatus['shown'] {
 export function mockShareInvoke(command: string, args: Record<string, unknown>): unknown {
   switch (command) {
     case 'share_status': {
-      const { status } = getSim();
+      const s = getSim();
+      if (s.status.active && s.status.addresses.join() !== mockShare.addresses.join()) {
+        return change(s, { addresses: [...mockShare.addresses], qr: mockShare.addresses.length > 0 ? fixedQr() : null });
+      }
+      const { status } = s;
       return structuredClone(status.active ? status : { ...status, port: portSetting.port, requestedPort: portSetting.port });
     }
 

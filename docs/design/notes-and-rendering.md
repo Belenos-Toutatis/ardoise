@@ -68,11 +68,18 @@ app/src-tauri     ardoise.exe --import-inkspace [LocalState] [--library DIR] [--
   `db\notes\<id>\preview_*.png` (used only for the comparison). Never open the `db\` LevelDB: its `profile` key holds
   an access token and an e-mail address.
 - Read `WacomCloudDb\_` into memory (rusty-leveldb on an in-memory environment), so nothing is ever written next to
-  the data and the original folder is never modified (SPEC §6.3).
+  the data and the original folder is never modified (SPEC §6.3). rusty-leveldb passes over damaged blocks and records in
+  silence, so `integrity.rs` first verifies the checksums of the live files (manifest, logs, tables): a damaged manifest or
+  log refuses the import (what is lost can be any note), a damaged table block gives the range of its keys, and a note with
+  a node in that range, or without one of its nodes, is a failure (`inkspaceNoteDamaged`), never a note with less ink. A
+  last record cut short, by the end of the log or by zeros up to it (a crash, a power cut), is ignored as LevelDB does; a
+  file cut exactly where its last record starts cannot be told from a whole one.
 - Decode per research §8; convert to `Note`: page coordinates ×25 with the page transform applied (landscape =
   29700 × 21600), Catmull-Rom duplicated end points dropped, ballpoint tool, colour, per-point width turned into
   pressure with `Tool::pressure_for_width` (a width factor may be tuned to match Inkspace's slightly thinner brush),
-  timing from `pointsPerSecond`/`creationDate` or synthesised (`Timing::Synthesized`), `Origin::Inkspace`.
+  timing from `pointsPerSecond`/`creationDate` or synthesised (`Timing::Synthesized`), `Origin::Inkspace`. An idle time of
+  more than an hour between two recorded strokes lasts an hour: `Point::t` holds 49.7 days from the note's creation, and a
+  page taken up again months later must keep its rhythm and room to go on.
 - Comparison with `preview_<lastModifiedDate>.png`: render at 0.04 px/unit (1 px = 1 Inkspace unit), ink mask =
   luminance < 200, scores: IoU and "ink within 1 px" in both directions. Thresholds fixed in the test (research
   suggests within-1-px ≥ 0.99 and IoU ≥ 0.80).
