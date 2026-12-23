@@ -406,6 +406,8 @@ browser) plays the member once extracted. Ardoise writes 48 kHz mono (readers al
 - page 0: `OpusHead` alone (beginning of stream); page 1: `OpusTags`; then audio pages. Granule positions count
   48 kHz samples including the `OpusHead` pre-skip; the last page (end of stream) carries pre-skip + the narration's
   length, so a decoder trims the end exactly. Pages carry their CRC-32; a reader refuses a page whose CRC is wrong.
+  The pre-skip is the encoder's delay (a few ms), or up to about 420 ms in a narration cut by a split: the packets are
+  copied, those before the cut being there for the decoder to settle (RFC 7845 §4.6). A reader takes it from the header.
 - `OpusTags` vendor string `Ardoise`, and these user comments, which place the sound on the replay (all optional;
   an Ogg Opus file from elsewhere, without them, plays from the start of a replay at speed 1):
 

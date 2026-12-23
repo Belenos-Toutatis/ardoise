@@ -1591,6 +1591,22 @@
       "titleZone": "{title} (excerpt)",
       "dirtyHint": "Your unsaved changes will be saved along with the split.",
       "narration": "The narration stays here in full: the new note will have none.",
+      "sound": {
+        "label": "What happens to the sound",
+        "whole": "Leave the sound whole here",
+        "cut": "Cut the sound too",
+        "overlap": "Words kept on each side of the cut",
+        "overlapNone": "None: the sound is cut clean",
+        "seconds": {
+          "one": "{count} second",
+          "other": "{count} seconds"
+        },
+        "parts": "This note will keep {kept} of sound and the new one will have {moved}, including {shared} in both around the cut.",
+        "partsApart": "This note will keep {kept} of sound and the new one will have {moved}.",
+        "allHere": "The sound ends before the cut: it stays here in full, the new note will have none.",
+        "allMoved": "The sound starts after the cut: it goes to the new note in full, none stays here.",
+        "waits": "Save the note first: its new sound is not in it yet."
+      },
       "error": "Couldn't split the note: {message}",
       "confirm": "Split",
       "running": "Splitting…",

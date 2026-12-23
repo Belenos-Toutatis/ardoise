@@ -872,7 +872,7 @@ fn the_mark_of_a_page_read_in_part_goes_with_the_tablet_s_bytes() {
         &path,
         note,
         &opened.stamp,
-        &SplitSpec::Time { at: 90_000 },
+        &SplitSpec::at(90_000),
         "Suite",
         None,
     )
@@ -926,7 +926,7 @@ fn a_split_keeps_the_original_of_the_note_and_none_for_the_new_one() {
         &path,
         note.clone(),
         &stamp,
-        &SplitSpec::Time { at: 5_000 },
+        &SplitSpec::at(5_000),
         "Suite",
         None,
     )

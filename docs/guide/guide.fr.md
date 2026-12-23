@@ -1870,7 +1870,20 @@ ce que vous écrivez au stylet, à la souris ou au doigt apparaît pendant que v
 
 Ardoise indique combien d'éléments (traits, textes, équations) restent et combien partent, et vous laisse changer le
 **Titre de la nouvelle note**. Chaque note doit garder au moins un trait, un texte ou une équation ; un signet va avec son
-côté mais ne suffit pas. Si la note a une narration, elle y reste en entier : la nouvelle note n'en a pas.
+côté mais ne suffit pas.
+
+**Si la note a une narration**, une découpe **À un instant** laisse le choix :
+
+- **Laisser le son entier ici** (au départ) : la note d'origine garde toute la narration, la nouvelle note n'en a pas.
+- **Couper aussi le son** : chaque note reçoit sa partie du son. Le curseur **Paroles gardées de chaque côté de la
+  coupure** (de 0 à 10 secondes, 2 au départ) évite de couper une phrase : le premier son finit plus tard, le second
+  commence plus tôt, et ce passage est dans les deux notes. Exemple : vous découpez à 6:00 avec 2 secondes ; le premier
+  son va jusqu'à 6:02, le second commence à 5:58. Ardoise annonce la durée des deux sons, ou dit qu'une des deux notes
+  n'en aura pas quand la coupure tombe avant ou après le son.
+
+Une fois le son coupé, Ardoise ne sait pas le recoller : dans le doute, laissez-le entier. Un son qui attend d'être
+enregistré avec la note ne se coupe pas : enregistrez d'abord (`Ctrl + S`). Avec une découpe **Selon une zone**, la
+narration reste toujours entière dans la note d'origine : ce que contient une zone a pu être écrit à n'importe quel moment.
 
 ### Revenir à l'original
 
@@ -1980,6 +1993,7 @@ l'enregistrement**. **Réessayer** l'ajoute à la note *ouverte à ce moment-là
 demande d'abord s'il faut la remplacer.
 
 Dans les deux modes, **Lire avec la narration** rejoue tracé et son ensemble, et **Supprimer la narration** l'enlève.
+Pour partager une longue narration entre deux notes, voyez **Couper aussi le son** dans « Découper une note » (chapitre 8).
 
 Si Windows bloque le micro, vous obtenez du silence et Ardoise le détecte : ouvrez *Paramètres > Confidentialité et
 sécurité > Microphone* et activez *Autoriser les applications de bureau à accéder à votre microphone* (un interrupteur

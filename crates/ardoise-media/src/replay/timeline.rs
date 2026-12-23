@@ -257,6 +257,13 @@ impl<'n> Timeline<'n> {
         self.clock.end
     }
 
+    /// Note time of the first sample or page object drawn; `None` when nothing is drawn.
+    pub fn first_shown(&self) -> Option<f64> {
+        let strokes = self.clock.times.iter().filter_map(|times| times.first());
+        let objects = self.clock.object_times.iter().flatten();
+        strokes.chain(objects).min().map(|&t| f64::from(t))
+    }
+
     /// The replay instant at which note time `note_ms` is shown (clamped to the note's span;
     /// a time inside a cut pause maps to the instant of the cut).
     pub fn to_replay(&self, note_ms: f64) -> Duration {

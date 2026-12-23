@@ -24,6 +24,7 @@ import type {
 import { dpiFits, isRaster } from './export-options';
 import { UNHANDLED, fileName, freshStamp, mockLibrary, normalizeTags, notifyLibraryChanged, sameStamp } from './mock-data';
 import { baseName, failure, freePath, newId, summary } from './mock-library';
+import { giveMockNarration, splitMockNarration } from './mock-narration';
 
 /** Tests switch the clipboard off to see how the interface reports it. */
 export const mockClipboard = { available: true };
@@ -276,16 +277,24 @@ export function mockExportInvoke(command: string, args: Record<string, unknown>)
       if (!sameStamp(entry.stamp, args.stamp as FileStamp)) failure('noteConflict', path);
       // Any title goes: only the file name is cleaned (`fileName`).
       const title = (args.title as string).trim();
-      const parts = applySplit(args.note as Note, args.split as SplitSpec) ?? failure('nothingToSplit', path);
+      const source = args.note as Note;
+      const split = args.split as SplitSpec;
+      const parts = applySplit(source, split) ?? failure('nothingToSplit', path);
+      const sounds =
+        split.kind === 'time' && split.soundOverlapMs !== undefined
+          ? splitMockNarration(path, source, parts.extracted, split.at, parts.extracted.created - source.created, split.soundOverlapMs)
+          : null;
 
       // The new note first, in the same binder; then the kept part over the original.
       const extracted: Note = { ...copy(parts.extracted), id: newId(), title };
       const created = { note: extracted, stamp: freshStamp(JSON.stringify(extracted).length), binder: entry.binder };
       const createdPath = freePath(library, entry.binder, fileName(extracted));
       library.notes.set(createdPath, created);
+      if (sounds) giveMockNarration(extracted.id, sounds.moved);
 
       const kept: Note = { ...copy(parts.kept), id: entry.note.id, modified: Date.now() };
       entry.note = kept;
+      if (sounds) giveMockNarration(kept.id, sounds.kept);
       entry.stamp = freshStamp(JSON.stringify(kept).length);
       notifyLibraryChanged();
       return { note: copy(kept), stamp: copy(entry.stamp), created: summary(createdPath, created) } satisfies SplitResult;

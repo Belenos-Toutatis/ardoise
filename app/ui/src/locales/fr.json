@@ -1591,6 +1591,22 @@
       "titleZone": "{title} (extrait)",
       "dirtyHint": "Vos modifications non enregistrées seront enregistrées avec la découpe.",
       "narration": "La narration reste ici en entier : la nouvelle note n'en aura pas.",
+      "sound": {
+        "label": "Que devient le son",
+        "whole": "Laisser le son entier ici",
+        "cut": "Couper aussi le son",
+        "overlap": "Paroles gardées de chaque côté de la coupure",
+        "overlapNone": "Aucune : le son est coupé net",
+        "seconds": {
+          "one": "{count} seconde",
+          "other": "{count} secondes"
+        },
+        "parts": "Cette note gardera {kept} de son et la nouvelle en aura {moved}, dont {shared} en commun autour de la coupure.",
+        "partsApart": "Cette note gardera {kept} de son et la nouvelle en aura {moved}.",
+        "allHere": "Le son finit avant la coupure : il reste ici en entier, la nouvelle note n'en aura pas.",
+        "allMoved": "Le son commence après la coupure : il part en entier dans la nouvelle note, il n'en reste pas ici.",
+        "waits": "Enregistrez d'abord la note : son nouveau son n'y est pas encore."
+      },
       "error": "Impossible de découper la note : {message}",
       "confirm": "Découper",
       "running": "Découpe…",
