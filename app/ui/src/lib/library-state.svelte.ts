@@ -908,14 +908,11 @@ export class LibraryState {
     }
   }
 
-  async createBinder(parent: string, name: string): Promise<boolean> {
-    const trimmed = name.trim();
-    if (!trimmed) return false;
-    const done = await this.run(async () => {
-      await api.createBinder(parent ? `${parent}/${trimmed}` : trimmed);
-      return true;
-    });
-    return done === true;
+  /** Creates a binder in `parent` (`''` is the root); the error (a name taken, say) goes back to the caller, which shows it by the name field. */
+  async createBinder(parent: string, name: string): Promise<void> {
+    this.error = null;
+    await api.createBinder(parent ? `${parent}/${name.trim()}` : name.trim());
+    await this.refresh();
   }
 
   /**

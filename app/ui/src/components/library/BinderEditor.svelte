@@ -4,7 +4,7 @@
    * deletion, which says how many notes go to the trash with it.
    */
   import { onMount, tick } from 'svelte';
-  import { errorMessage } from '../../lib/api';
+  import { errorMessage, sentence } from '../../lib/api';
   import { question } from '../../lib/focus';
   import { t, tn } from '../../lib/i18n.svelte';
   import { flattenTree, type BinderNode } from '../../lib/library-logic';
@@ -59,7 +59,7 @@
       const renamed = await lib.renameBinder(node.path, wanted);
       onrenamed(node.path, renamed);
     } catch (e) {
-      error = errorMessage(e);
+      error = sentence(errorMessage(e));
       busy = false;
     }
   }

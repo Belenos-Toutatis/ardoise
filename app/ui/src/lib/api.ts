@@ -227,6 +227,7 @@ export const api = {
   noteThumbnail: (path: string, stamp: FileStamp) => call<string | null>('note_thumbnail', { path, stamp }),
   /** A new blank note (A4 landscape, white) in `binder`; returns its summary. */
   createNote: (binder: string, title: string) => call<NoteSummary>('create_note', { binder, title }),
+  /** Creates a binder (`a/b`), its parents too if needed. Refused (`binderExists`) when a folder or a file has this name. */
   createBinder: (binder: string) => call<void>('create_binder', { binder }),
   /** Moves each note it can into `binder` (`''` is the root); says which went (with their new paths) and which failed. */
   moveNotes: (paths: string[], binder: string) => call<MovedNotes>('move_notes', { paths, binder }),

@@ -6,6 +6,7 @@
    */
   import { onDestroy, onMount, tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
+  import { errorMessage, sentence } from '../../lib/api';
   import { menuPoint, pointOf, type MenuItem, type Point } from '../../lib/context-menu';
   import { t } from '../../lib/i18n.svelte';
   import { ancestorsOf, isInBinder, sameView, type BinderNode, type LibraryView } from '../../lib/library-logic';
@@ -39,6 +40,9 @@
   /** Where a new binder is being named: the parent's path (`''` for the root), or null. */
   let creatingIn = $state<string | null>(null);
   let newName = $state('');
+  /** Why the new binder was refused, under its name until that changes. */
+  let newError = $state<string | null>(null);
+  let creatingBusy = false;
   /** Drop target under the pointer: a binder path, or null. */
   let dropTarget = $state<string | null>(null);
   let nameInput = $state<HTMLInputElement | null>(null);
@@ -77,6 +81,7 @@
   async function startCreating(parent: string) {
     creatingIn = parent;
     newName = '';
+    newError = null;
     if (parent) expanded.add(parent);
     await tick();
     nameInput?.focus();
@@ -84,10 +89,18 @@
 
   async function submitBinder(event: SubmitEvent) {
     event.preventDefault();
+    if (creatingBusy || !newName.trim()) return;
     const parent = creatingIn ?? '';
-    if (await lib.createBinder(parent, newName)) {
+    creatingBusy = true;
+    newError = null;
+    try {
+      await lib.createBinder(parent, newName);
       creatingIn = null;
       if (parent) expanded.add(parent);
+    } catch (error) {
+      newError = sentence(errorMessage(error));
+    } finally {
+      creatingBusy = false;
     }
   }
 
@@ -246,6 +259,7 @@
       type="text"
       aria-label={t('library.binderName')}
       placeholder={t('library.binderName')}
+      oninput={() => (newError = null)}
       onkeydown={cancelCreating}
     />
     <button type="submit" class="button primary" disabled={!newName.trim()}>{t('library.create')}</button>
@@ -253,6 +267,9 @@
       {t('library.cancel')}
     </button>
   </form>
+  {#if newError}
+    <p class="error small binder-error" role="alert">{newError}</p>
+  {/if}
 {/snippet}
 
 {#snippet branch(node: BinderNode)}
@@ -517,3 +534,9 @@
 {#if viewMenu}
   <ContextMenu label={viewMenu.label} items={viewMenu.items} at={viewMenu.at} returnTo={viewMenu.returnTo} onclose={() => (viewMenu = null)} />
 {/if}
+
+<style>
+  .binder-error {
+    margin: 0 0 0.4rem 1.4rem;
+  }
+</style>

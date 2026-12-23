@@ -430,10 +430,11 @@ pub async fn create_note(
     .await
 }
 
+/// Creates a binder; one that exists already is refused (`binderExists`).
 #[tauri::command]
 pub async fn create_binder(context: State<'_, AppContext>, binder: String) -> CommandResult<()> {
     with_library_blocking(&context, move |library| {
-        library.create_binder(&binder_path(&binder)).map(|_| ())
+        library.create_new_binder(&binder_path(&binder)).map(|_| ())
     })
     .await
 }
