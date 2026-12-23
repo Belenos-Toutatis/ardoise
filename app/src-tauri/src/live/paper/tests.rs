@@ -374,6 +374,43 @@ fn the_paper_of_the_page_changes_at_once_and_nothing_else_does() {
     assert_eq!(session.pages()[0].note.background, Background::default());
 }
 
+/// A stroke begun under the blackboard and lifted once it is off, by either pen: the page got its own
+/// paper back, and keeps it.
+#[test]
+fn a_stroke_lifted_after_the_blackboard_went_off_leaves_the_page_its_paper() {
+    let mut out = Vec::new();
+    for computer in [false, true] {
+        let mut session = running();
+        session
+            .set_page_paper(0, seyes(Paper::Cream), &mut out)
+            .unwrap();
+        board(&mut session, true);
+        if computer {
+            session
+                .computer_call(begin(1, 0, at_once(&[5_000.0, 5_100.0])), T0, &mut out)
+                .unwrap();
+        } else {
+            session.records(&[pen(3_000, 3_000, 500)], T0, &mut out);
+        }
+        board(&mut session, false);
+        assert_eq!(session.pages()[0].note.background, seyes(Paper::Cream));
+        if computer {
+            session
+                .computer_call(end(1, Vec::new()), T0 + 5.0, &mut out)
+                .unwrap();
+        } else {
+            session.records(&[LiveRecord::ProximityOut], T0 + 5.0, &mut out);
+        }
+        let page = &session.pages()[0];
+        assert_eq!(page.note.strokes.len(), 1, "computer: {computer}");
+        assert_eq!(
+            page.note.background,
+            seyes(Paper::Cream),
+            "computer: {computer}"
+        );
+    }
+}
+
 #[test]
 fn under_the_blackboard_the_colour_waits_and_the_rest_applies_at_once() {
     let mut session = running();

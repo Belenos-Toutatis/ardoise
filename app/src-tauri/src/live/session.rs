@@ -724,8 +724,9 @@ impl Page {
     }
 
     /// A stroke in progress ends on this page, whichever pen drew it: it joins the tail of the
-    /// list (no place moves, the revision stays). Returns its place.
-    fn finish(&mut self, drawing: &Drawing) -> u32 {
+    /// list (no place moves, the revision stays). `board`: the blackboard is still on. Returns its
+    /// place.
+    fn finish(&mut self, drawing: &Drawing, board: bool) -> u32 {
         let place = u32::try_from(self.note.strokes.len()).unwrap_or(u32::MAX);
         self.note.strokes.push(drawing.stroke());
         self.touch();
@@ -735,9 +736,11 @@ impl Page {
         }
         // White chalk needs the slate it was written on, also on a page that was not the one on
         // screen when the blackboard was turned on (windows draw slate either way). Its own paper
-        // comes back when the blackboard is turned off on it.
+        // comes back when the blackboard is turned off on it: a stroke lifted after that leaves it.
         if drawing.on_board {
-            self.note.background.paper = Paper::Slate;
+            if board {
+                self.note.background.paper = Paper::Slate;
+            }
             if let Some(resumed) = &mut self.resumed {
                 resumed.ink_on_board = true;
             }
@@ -1705,7 +1708,7 @@ impl LiveSession {
         let Some(page) = self.pages.get_mut(drawing.page) else {
             return;
         };
-        page.finish(&drawing);
+        page.finish(&drawing, self.view.board);
         out.push(LiveEvent::StrokeEnd {
             page_index: drawing.page,
             pen: LivePen::Tablet,
@@ -1840,7 +1843,7 @@ impl LiveSession {
         };
         let hidden = layer_hidden(&page.note.layers, drawing.layer);
         out.extend(drawing.flush(LivePen::Computer, Some(id), hidden));
-        let place = page.finish(&drawing);
+        let place = page.finish(&drawing, self.view.board);
         if before_tablet {
             page.before_tablet.get_or_insert(StrokeTransform::IDENTITY);
         }
