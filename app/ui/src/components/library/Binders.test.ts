@@ -52,6 +52,19 @@ describe('creating a binder', () => {
     expect([...mockLibrary().binders].filter((binder) => binder.toLowerCase().startsWith('perso'))).toEqual(['Perso', 'Perso 2']);
   });
 
+  it('shows the binder in the way when the list did not have it yet', async () => {
+    ui = await renderHome();
+    // Made by another program, without a word to Ardoise.
+    mockLibrary().binders.add('Dehors');
+    expect(binderItem('Dehors')).toBeNull();
+    await ui.click(ui.byLabel('Nouveau classeur'));
+    await ui.type(field(), 'Dehors');
+    await ui.click(ui.button('Créer'));
+    await vi.waitFor(() => expect(ui!.q('.binder-error')?.textContent).toContain('Un classeur ou un fichier porte déjà ce nom'));
+    await vi.waitFor(() => expect(binderItem('Dehors')).not.toBeNull());
+    expect(field().value).toBe('Dehors');
+  });
+
   it('forgets the refusal of a form given up', async () => {
     ui = await renderHome('en');
     await ui.click(ui.byLabel('New binder'));

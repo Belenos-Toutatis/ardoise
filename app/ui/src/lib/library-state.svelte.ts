@@ -1019,8 +1019,12 @@ export class LibraryState {
   /** Creates a binder in `parent` (`''` is the root); the error (a name taken, say) goes back to the caller, which shows it by the name field. */
   async createBinder(parent: string, name: string): Promise<void> {
     this.error = null;
-    await api.createBinder(parent ? `${parent}/${name.trim()}` : name.trim());
-    await this.refresh();
+    try {
+      await api.createBinder(parent ? `${parent}/${name.trim()}` : name.trim());
+    } finally {
+      // Refused too: a binder of that name, made outside Ardoise, may not be in the list yet.
+      await this.refresh();
+    }
   }
 
   /**
