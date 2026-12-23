@@ -49,7 +49,7 @@ pub fn paper_color(paper: Paper) -> Rgba {
 }
 
 /// True for papers on which light ink shows best (slate, dark custom colours).
-pub(crate) fn is_dark(paper: Paper) -> bool {
+pub fn is_dark(paper: Paper) -> bool {
     let c = paper_color(paper);
     let luminance = 0.2126 * f32::from(c.r) + 0.7152 * f32::from(c.g) + 0.0722 * f32::from(c.b);
     luminance < 110.0

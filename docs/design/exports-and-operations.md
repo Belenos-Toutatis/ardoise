@@ -297,9 +297,11 @@ PDF "merged" already, and a hidden layer is in neither: its strokes are not in t
   `p[data-slot="export-layers-flat"]` (`export.layers.flat`); under either, `p[data-slot="export-layers-hidden"]`
   (`export.layers.hiddenNever`). The request carries `layers: choice.layers[format]` for SVG and PDF, nothing for images.
 - Shown only when it matters: the fieldset and the image sentence when at least one exported note has two or more
-  visible layers holding ink, the hidden sentence when one has a hidden layer holding ink. The dialog reads the notes
-  already, for their page sizes (`onMount`: `source.note`, or `api.openNote`): the same read gives their layers; until
-  it answers, nothing is shown. Most notes have one layer: for them the dialog does not change. (The mockup showed the
+  visible layers holding ink, typed text or an equation, the hidden sentence when one has a hidden layer holding some.
+  `note_export_facts` (`api.exportFacts(paths)`) tells, for each note, its page size, `visibleLayers` and `hiddenContent`
+  (and `darkPaper` and `lightInk`: ink lost on a white page), `null` for a note that cannot be read: Rust reads the notes
+  one at a time and the notes themselves never reach the interface. For the editor's note, in memory, `exportFacts` of
+  `lib/export-options.ts` says the same. Until it answers, nothing is shown. Most notes have one layer: for them the dialog does not change. (The mockup showed the
   block on a note of two layers; this is our reading of it, easy to turn into "always".)
 - `lib/mock-export.ts` accepts `layers` and refuses another value, as Rust's serde would.
 
