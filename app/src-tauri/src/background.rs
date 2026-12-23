@@ -628,8 +628,8 @@ fn note_with_image(
 }
 
 /// Makes new notes in `binder` from the file at `path`: one per page of `pages` (from 1; all
-/// pages when `None`) for a PDF, one for an image. Stops at the first page that fails; the
-/// notes made before it stay in the library (each is complete). Without progress: for tests.
+/// pages when `None`) for a PDF, one for an image. All of them or none: when a page fails, the
+/// notes made before it are removed again. Without progress: for tests.
 #[cfg(test)]
 pub fn notes_from_file_in(
     library: &Library,
@@ -672,8 +672,9 @@ pub fn notes_from_file_with_progress(
 }
 
 /// [`notes_from_file_with_progress`] that stops when `cancel` is set (checked before each
-/// page and again once it is rendered): the notes already made are then removed again, so that
-/// a cancelled import leaves nothing in the library, and the error has the code `cancelled`.
+/// page and again once it is rendered), with the error code `cancelled`. As after a page that
+/// fails, the notes already made are then removed again: an import that did not end leaves
+/// nothing in the library, and a second try does not double them.
 pub fn notes_from_file_cancellable(
     library: &Library,
     binder: &str,
@@ -747,14 +748,18 @@ pub fn notes_from_file_cancellable(
         }
         Ok(())
     })();
-    if cancelled {
+    let failure = if cancelled {
+        Some(CommandError::new("cancelled", "the import was cancelled"))
+    } else {
+        outcome.err()
+    };
+    if let Some(error) = failure {
         for note in &made {
             // Best effort: the notes were made a moment ago by this very import.
             let _ = std::fs::remove_file(&note.path);
         }
-        return Err(CommandError::new("cancelled", "the import was cancelled"));
+        return Err(error);
     }
-    outcome?;
     Ok(made)
 }
 
@@ -1845,6 +1850,29 @@ pub(crate) mod tests {
         .unwrap_err();
         assert_eq!(error.code(), "cancelled");
         assert!(list(&library).notes.is_empty(), "no half-made import");
+    }
+
+    /// A page that cannot be made (here one the PDF does not have) is told by the error alone:
+    /// the notes made before it are removed again, or a second try would double them.
+    #[cfg(windows)]
+    #[test]
+    fn an_import_that_fails_half_way_leaves_nothing_in_the_library() {
+        let (_d, pdf) = user_file("fiche.pdf", &two_page_pdf());
+        let (_dir, library) = library();
+        let mut made = 0;
+        let error = notes_from_file_with_progress(
+            &library,
+            "Fiches",
+            &pdf,
+            Some(&[1, 5]),
+            "Calque 1",
+            &mut |p| made = p.done,
+        )
+        .unwrap_err();
+        assert_eq!((made, error.code()), (1, "pdfNoSuchPage"));
+        assert!(list(&library).notes.is_empty(), "no half-made import");
+        notes_from_file_in(&library, "Fiches", &pdf, None, "Calque 1").unwrap();
+        assert_eq!(list(&library).notes.len(), 2);
     }
 
     /// A cancel already pressed stops an image import before anything is made.

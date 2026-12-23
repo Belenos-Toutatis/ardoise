@@ -259,7 +259,8 @@ and the `mock-*.ts` stand-ins, `locales/fr.json` and `locales/en.json` (each par
   `<file name> - page <n>` (without the page number for a one-page PDF), one millisecond apart so that the
   library sorts them in page order; an image gives one note as large as fits in an A4 sheet of its orientation,
   in its proportions, titled after the file. The image fills the page (`ImageFit::Contain` on a page of its
-  proportions). Stops at the first page that fails; the notes made before stay (each is complete). The command
+  proportions). All of them or none: when a page fails, or on a cancel, the notes made before are removed again (a
+  second try would double them). The command
   reports its progress through a channel (`{ done, total }`, before the first note and after each), shown by the
   dialog for more than one note. One note is opened in the editor right away; several are announced.
 - **Error codes** (`errorCodes.*`): `backgroundUnsupported`, `backgroundTooLarge` (an image of more than 50
