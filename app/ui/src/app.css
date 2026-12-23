@@ -148,8 +148,14 @@ code {
   cursor: pointer;
 }
 
-.button:hover {
+/* `:where` adds no weight: the background of a `.primary` button stays its own. */
+.button:hover:where(:not(:disabled)) {
   background: var(--surface-2);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .button:focus-visible,
@@ -162,11 +168,6 @@ select:focus-visible {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-text);
-}
-
-.button.primary:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 
 .button.ghost {
@@ -1273,7 +1274,8 @@ select {
 .button.primary.danger-fill {
   border-color: var(--danger);
   background: var(--danger);
-  color: #ffffff;
+  /* White on the light theme's red, dark on the dark theme's pale one. */
+  color: var(--accent-text);
 }
 
 /* Settings: tablet */
@@ -1394,11 +1396,6 @@ select {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-}
-
-.editor .button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .editor .small-button {
@@ -1775,12 +1772,6 @@ select {
 
 .banner.notice {
   background: var(--surface-2);
-}
-
-.modal .button:disabled,
-.settings-section .button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .settings-section .choice {

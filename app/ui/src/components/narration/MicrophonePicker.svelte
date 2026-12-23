@@ -233,11 +233,6 @@
     padding: 0.35rem 0.55rem;
   }
 
-  .refresh:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
   .note {
     margin: 0;
     font-size: 0.875rem;

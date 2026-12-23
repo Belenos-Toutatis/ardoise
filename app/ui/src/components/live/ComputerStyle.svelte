@@ -132,11 +132,6 @@
     font-size: 0.875rem;
   }
 
-  .style-button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
   .dot {
     width: 0.9rem;
     height: 0.9rem;

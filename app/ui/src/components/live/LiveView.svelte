@@ -1639,11 +1639,6 @@
     font-size: 0.875rem;
   }
 
-  .button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
   .button.orientation {
     padding: 0.1rem 0.25rem;
   }
