@@ -4,12 +4,14 @@
 //! WAV file of the backup folder ([`super::backup_dir`]: local to this PC, never the library), every
 //! [`KEEP_INTERVAL`] ([`Keeper`]). The samples reach the disk before the header counts them, so the
 //! file can be played after a power cut: it lacks a few seconds at most. A folder that cannot be
-//! written never stops the recording, which goes on in memory: each turn tries again, from where the
-//! file stopped.
+//! written, or a disk almost full ([`FREE_SPACE_FLOOR`]), never stops the recording, which goes on in
+//! memory: each turn tries again, from where the file stopped.
 //!
 //! The file goes once its sound is written in its notes, or when the user drops the recording. Any
 //! other end leaves it: the program killed, the battery flat, the window closed or the Windows
 //! session ended before the sound was encoded, a live session gone.
+//!
+//! A file that another program holds then (a player) is marked as done with, and goes later.
 //!
 //! Next to each file, `<file>.json` says what it is ([`Label`]). The process that has to do with the
 //! sound keeps this label open and locked; the system lets the lock go with the process, however it
@@ -37,6 +39,10 @@ use crate::video::duration_ms;
 
 /// How often the samples received go to the disk: what a power cut takes away at most.
 pub const KEEP_INTERVAL: Duration = Duration::from_secs(3);
+
+/// The room left to others on the disk: the library is often on it, and a page that cannot be saved
+/// for want of room is worse than a recording in memory only. Below it nothing more is written.
+pub const FREE_SPACE_FLOOR: u64 = 500_000_000;
 
 /// The samples read and written at once (10 s): the recorder's lock is held only to copy them.
 const CHUNK: usize = 10 * NARRATION_SAMPLE_RATE as usize;
@@ -66,6 +72,9 @@ pub struct Label {
     pub note: Option<String>,
     /// When the recording began (Unix ms).
     pub started_at: i64,
+    /// The sound is safe in its notes, or not wanted, but the file could not be removed.
+    #[serde(default)]
+    done: bool,
 }
 
 impl Label {
@@ -76,6 +85,7 @@ impl Label {
             origin,
             note: note.map(note_stem),
             started_at: now_ms(),
+            done: false,
         }
     }
 
@@ -100,6 +110,7 @@ fn label_path(sound: &Path) -> PathBuf {
 #[derive(Debug)]
 pub struct KeptSound {
     sound: PathBuf,
+    what: Label,
     /// The label, open and locked; none when it could not be written: the file is then there without
     /// being announced.
     label: Option<File>,
@@ -114,6 +125,7 @@ impl KeptSound {
         }
         Self {
             sound,
+            what: label.clone(),
             label: locked.ok(),
         }
     }
@@ -122,30 +134,46 @@ impl KeptSound {
         &self.sound
     }
 
-    /// Writes `label` if it could not be before (the disk was full).
-    fn label_again(&mut self, label: &Label) {
+    /// Writes the label if it could not be before (the disk was full).
+    fn label_again(&mut self) {
         if self.label.is_none() {
-            self.label = write_label(&label_path(&self.sound), label).ok();
+            self.label = write_label(&label_path(&self.sound), &self.what).ok();
         }
     }
 
-    /// Removes the file: its sound is safe elsewhere, or not wanted.
-    pub fn remove(self) {
+    /// Removes the file: its sound is safe elsewhere, or not wanted. One that another program holds
+    /// is marked: [`left_behind`] removes it another time, and does not announce it.
+    pub fn remove(mut self) {
         // Under the label's lock, for nobody to announce it meanwhile.
-        if let Err(error) = fsutil::remove_file_with_retry(&self.sound)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            eprintln!(
-                "narration: {} cannot be removed: {error}",
-                self.sound.display()
-            );
-        }
+        let Err(error) = remove_sound(&self.sound) else {
+            self.forget();
+            return;
+        };
+        self.what.done = true;
+        let marked = match &mut self.label {
+            Some(file) => fill(file, &self.what),
+            None => write_label(&label_path(&self.sound), &self.what).map(drop),
+        };
+        let later = match marked {
+            Ok(()) => "it will be another time".to_owned(),
+            Err(error) => format!("nor marked: {error}"),
+        };
+        eprintln!(
+            "narration: {} cannot be removed ({error}), {later}",
+            self.sound.display()
+        );
+    }
+
+    /// Removes a file left behind, as the user asks. While it cannot be, it is still announced.
+    pub fn delete(self) -> io::Result<()> {
+        remove_sound(&self.sound)?;
         self.forget();
+        Ok(())
     }
 
     /// Leaves the file, without announcing it: the user knows of it.
     pub fn forget(self) {
-        let Self { sound, label } = self;
+        let Self { sound, label, .. } = self;
         if label.is_some() {
             // A file open in this process could not be removed for good.
             drop(label);
@@ -154,9 +182,25 @@ impl KeptSound {
     }
 }
 
+/// Removes the sound file `path`; one that is not there any more is no failure.
+fn remove_sound(path: &Path) -> io::Result<()> {
+    match fsutil::remove_file_with_retry(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Makes `label` all that `file` says.
+fn fill(file: &mut File, label: &Label) -> io::Result<()> {
+    let text = serde_json::to_vec(label).map_err(io::Error::other)?;
+    file.set_len(0)?;
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(&text)?;
+    file.sync_all()
+}
+
 /// Writes `label` in a file open and locked from the first moment it says something.
 fn write_label(path: &Path, label: &Label) -> io::Result<File> {
-    let text = serde_json::to_vec(label).map_err(io::Error::other)?;
     // The sound's name was free: a label under this name is one its sound left behind.
     let mut file = OpenOptions::new()
         .write(true)
@@ -165,8 +209,7 @@ fn write_label(path: &Path, label: &Label) -> io::Result<File> {
         .open(path)?;
     // At worst, waits for a listing to let go of a label it finds empty.
     file.lock()?;
-    file.write_all(&text)?;
-    file.sync_all()?;
+    fill(&mut file, label)?;
     Ok(file)
 }
 
@@ -215,6 +258,8 @@ pub struct Recording {
     written: usize,
     /// The last attempt failed (said once in the log).
     failing: bool,
+    /// The bytes free on the disk of a folder, when they are known.
+    free_space: fn(&Path) -> Option<u64>,
 }
 
 impl Recording {
@@ -226,6 +271,7 @@ impl Recording {
             growing: None,
             written: 0,
             failing: false,
+            free_space: fsutil::free_space,
         }
     }
 
@@ -249,6 +295,12 @@ impl Recording {
     /// Adds `samples` after those written: on the disk first, then counted by the header. After a
     /// failure the file still ends where it did, and the same samples can be given again.
     fn append(&mut self, samples: &[i16]) -> io::Result<()> {
+        if (self.free_space)(&self.dir).is_some_and(|free| free < FREE_SPACE_FLOOR) {
+            return Err(io::Error::new(
+                io::ErrorKind::StorageFull,
+                "too little room is left on the disk",
+            ));
+        }
         if self.growing.is_none() {
             self.growing = Some(self.create()?);
             self.written = 0;
@@ -256,7 +308,7 @@ impl Recording {
         let Some(growing) = &mut self.growing else {
             return Ok(());
         };
-        growing.kept.label_again(&self.label);
+        growing.kept.label_again();
         let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
         let start = WAV_HEADER_LEN + self.written * 2;
         let end = self.written + samples.len();
@@ -465,7 +517,8 @@ fn sound_duration(path: &Path) -> Option<Duration> {
 }
 
 /// The sounds of `dir` left behind by processes that no longer have to do with them, the latest
-/// first. A label whose sound is gone (removed by hand) goes too.
+/// first. A label whose sound is gone (removed by hand) goes too, and so does a file done with, once
+/// nothing holds it any more.
 pub fn left_behind(dir: &Path) -> Vec<KeptRecording> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -480,9 +533,12 @@ pub fn left_behind(dir: &Path) -> Vec<KeptRecording> {
             let sound = label_path.with_extension("");
             let file = sound.file_name()?.to_str()?.to_owned();
             let (held, label) = unheld_label(&label_path)?;
-            if !sound.exists() {
+            if !sound.exists() || (label.done && std::fs::remove_file(&sound).is_ok()) {
                 drop(held);
                 let _ = std::fs::remove_file(&label_path);
+                return None;
+            }
+            if label.done {
                 return None;
             }
             Some(KeptRecording {
@@ -506,9 +562,10 @@ pub fn left_sound(dir: &Path, file: &str) -> Option<KeptSound> {
     if sound.file_name()?.to_str()? != file || sound.parent()? != dir || !sound.is_file() {
         return None;
     }
-    let (label, _) = unheld_label(&label_path(&sound))?;
-    Some(KeptSound {
+    let (label, what) = unheld_label(&label_path(&sound))?;
+    (!what.done).then_some(KeptSound {
         sound,
+        what,
         label: Some(label),
     })
 }

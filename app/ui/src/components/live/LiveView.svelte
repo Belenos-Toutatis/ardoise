@@ -112,6 +112,7 @@
   import SidePanel from '../side/SidePanel.svelte';
   import OrientationIcon from '../tablet/OrientationIcon.svelte';
   import BoardDrawing from '../tablet/BoardDrawing.svelte';
+  import { clock } from '../narration/format';
   import { NarrationRecorder, type StopResult } from '../narration/recorder.svelte';
   import LayersZone from '../layers/LayersZone.svelte';
   import BackgroundImageSection from '../editor/BackgroundImageSection.svelte';
@@ -272,6 +273,12 @@
         : narrated.pages === 1
           ? t('live.narration.savedOne')
           : t('live.narration.savedMany', { count: narrated.pages }),
+  );
+  /** The sound of pages without ink, which no note has. */
+  const leftOutText = $derived(
+    narrated?.leftOutMs
+      ? t(narrated.kept ? 'live.narration.leftOutKept' : 'live.narration.leftOut', { duration: clock(narrated.leftOutMs) })
+      : null,
   );
   /** The microphone of the recording gives no sound: why, as a sentence. */
   const soundProblem = $derived.by(() => {
@@ -1526,7 +1533,9 @@
               info={t('live.narration.hint')}
             />
             {#if narratedText}
-              <p class="pane-help" role="status" data-slot="narration-saved" data-pages={narrated?.pages ?? 0}>{narratedText}</p>
+              <p class="pane-help" role="status" data-slot="narration-saved" data-pages={narrated?.pages ?? 0}>
+                {narratedText}{#if leftOutText}{' '}{leftOutText}{/if}
+              </p>
             {/if}
           </section>
         {/snippet}

@@ -2,7 +2,8 @@
   /**
    * The recordings of the microphone whose sound did not reach its notes: Ardoise was closed, killed or cut off before,
    * or the notes could not take it (`narration/kept.rs`). Each is a sound file of this PC: it can be shown in the
-   * Explorer, removed (asked once more), or left there without being announced any more. Nothing shows when there is none.
+   * Explorer, removed (asked once more), or left there without being announced any more. Nothing shows when there is none, but for
+   * what went wrong with the last one.
    */
   import { api, errorMessage } from '../../lib/api';
   import { currentLocale, t } from '../../lib/i18n.svelte';
@@ -63,12 +64,15 @@
   }
 </script>
 
-{#if recordings.length > 0}
+{#if recordings.length > 0 || error}
   <div class="banner notice recordings-banner" role="status" data-slot="recordings-banner">
-    <strong>{t('narration.kept.title', { count: recordings.length })}</strong>
-    <p>{t('narration.kept.message')}</p>
+    {#if recordings.length > 0}
+      <strong>{t('narration.kept.title', { count: recordings.length })}</strong>
+      <p>{t('narration.kept.message')}</p>
+    {/if}
     {#if error}
       <p class="error" role="alert">{error}</p>
+      <button type="button" class="button" data-action="recording-error-dismiss" onclick={() => (error = null)}>{t('library.dismiss')}</button>
     {/if}
     <ul>
       {#each recordings as recording (recording.file)}

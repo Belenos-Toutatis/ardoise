@@ -78,20 +78,24 @@ fn the_writing_narration_is_a_target_and_may_be_staged() {
         pages: 1,
         staged: Some("k1".into()),
         kept: None,
+        left_out_ms: None,
     };
     let value = serde_json::to_value(staged).unwrap();
     assert_eq!(value["staged"], "k1");
     assert!(value.get("kept").is_none());
+    assert!(value.get("leftOutMs").is_none());
     let plain = NarrationSaved {
         stamp: None,
         duration_ms: 1500,
         pages: 1,
         staged: None,
         kept: Some("k.wav".into()),
+        left_out_ms: Some(900_000),
     };
     let value = serde_json::to_value(plain).unwrap();
     assert!(value.get("staged").is_none());
     assert_eq!(value["kept"], "k.wav");
+    assert_eq!(value["leftOutMs"], 900_000);
 }
 
 // --- M18: the Xiaomi blackboard, the second tablet (docs/design/blackboard.md §5, `lib/tablet.ts`) -------------------

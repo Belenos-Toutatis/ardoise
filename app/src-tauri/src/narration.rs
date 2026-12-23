@@ -92,6 +92,9 @@ pub const NO_PENDING_NARRATION: &str = "noPendingNarration";
 pub const NO_STAGED_NARRATION: &str = "noStagedNarration";
 /// No page of the live session has ink: the sound joined no note, and its file (the message) stays.
 pub const NARRATION_NO_PAGE: &str = "narrationNoPage";
+/// Pages of the live session without ink were shown for long: their sound joined no note, and the
+/// file of the recording (the message) stays.
+pub const NARRATION_PARTLY_KEPT: &str = "narrationPartlyKept";
 /// The live session of a recording was replaced by another: the sound stays in its file.
 pub const NARRATION_SESSION_GONE: &str = "narrationSessionGone";
 /// A sound left behind could not be shown or removed.
@@ -217,10 +220,19 @@ pub struct NarrationSaved {
     /// (`save_note`'s `narration_key`); absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub staged: Option<String>,
-    /// Live target: no page took the sound (none has ink); the file it stays in.
+    /// Live target: the file the whole recording stays in, when no page took the sound (none has
+    /// ink), or not all of it (`left_out_ms`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,
+    /// Live target, when pages took some of the sound: how much of it was said while pages without
+    /// ink were shown, which no note has; absent when it is too short to matter
+    /// ([`LEFT_OUT_MAX`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out_ms: Option<u64>,
 }
+
+/// The sound of pages without ink that may go without a word: a page opened, and nothing more.
+pub const LEFT_OUT_MAX: Duration = Duration::from_secs(5);
 
 /// `NarrationInfo.base` in `video.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -393,13 +405,21 @@ fn frame_at(at: Duration, frames: usize) -> usize {
     usize::try_from(frame).unwrap_or(usize::MAX).min(frames)
 }
 
+/// A live recording taken apart ([`split_live_recording`]).
+pub struct LivePieces {
+    /// Each piece with its page, in order.
+    pub pieces: Vec<(usize, Narration)>,
+    /// The sound in none of them: said while a page without any stroke was shown.
+    pub left_out: Duration,
+}
+
 /// Cuts a live recording per page: each stretch between two page changes goes to the page
 /// shown then, in note time (base `Note`, speed 1, no trimming) with `start_ms` = wall clock of
 /// its first sample − the page's time origin (`origins[page]`: its first stroke, Unix ms; on a
 /// resumed sheet, the origin that makes the time since the resume follow what the note holds).
 /// `wall_start_ms` is the wall clock of the clip's first sample. Pieces of pages without any
-/// stroke (`None`, or unknown pages) and empty pieces are left out. A page shown several times
-/// gets several pieces, in order.
+/// stroke (`None`, or unknown pages) and empty pieces are left out, and their length told. A page
+/// shown several times gets several pieces, in order.
 ///
 /// The clip is taken apart, not copied: the pieces are cut off its end one by one (its buffer
 /// shrinking as they go) and the first piece keeps the buffer itself.
@@ -408,7 +428,7 @@ pub fn split_live_recording(
     changes: &[PageChange],
     wall_start_ms: f64,
     origins: &[Option<i64>],
-) -> Vec<(usize, Narration)> {
+) -> LivePieces {
     let channels = usize::from(clip.channels.max(1));
     let frames = clip.samples.len() / channels;
     // The pieces kept: page, first and end frames, start in note time.
@@ -430,6 +450,8 @@ pub fn split_live_recording(
         let start_ms = (wall as i64).saturating_sub(*origin);
         cuts.push((change.page, start, end, start_ms));
     }
+    let taken: usize = cuts.iter().map(|(_, start, end, _)| end - start).sum();
+    let left_out = (frames - taken) as u64 * 1_000_000_000 / u64::from(NARRATION_SAMPLE_RATE);
     let mut samples = clip.samples;
     let mut pieces = Vec::with_capacity(cuts.len());
     for &(page, start, end, start_ms) in cuts.iter().rev() {
@@ -457,7 +479,10 @@ pub fn split_live_recording(
         ));
     }
     pieces.reverse();
-    pieces
+    LivePieces {
+        pieces,
+        left_out: Duration::from_nanos(left_out),
+    }
 }
 
 /// The pieces of each page merged into one narration, pages in the order they first appear
@@ -1589,35 +1614,66 @@ pub fn narration_opus(library: &Library, path: &Path) -> CommandResult<Vec<u8>> 
     Ok(bytes)
 }
 
-/// Hands the pieces of a live recording to the hub; returns how many pages got narration. A page
-/// that cannot take its piece does not stop the others: the first error comes back once each piece
-/// was handed over (a piece that could not join its page is kept apart: the error says where).
+/// What the pages of a live session made of a recording ([`give_to_hub`]).
+pub struct Given {
+    /// The pages that took their part.
+    pub pages: usize,
+    /// The sound of the pages without ink, which no note has.
+    pub left_out: Duration,
+    /// What kept a part from its page, the worst of it when there is more than one.
+    pub problem: Option<LiveError>,
+}
+
+impl Given {
+    /// Whether the notes have the recording: its file is not needed once they are written. A sound
+    /// kept in a note of its own counts.
+    fn is_whole(&self) -> bool {
+        self.left_out <= LEFT_OUT_MAX
+            && match self.problem {
+                None => self.pages > 0,
+                Some(LiveError::NarrationKeptApart { .. }) => true,
+                Some(_) => false,
+            }
+    }
+}
+
+/// Hands the pieces of a live recording to the hub, and says what became of it. A page that cannot
+/// take its piece does not stop the others (a piece that could not join its page is kept apart: the
+/// error says where).
 pub fn give_to_hub(
     hub: &LiveHub,
     session: u64,
     log: &PageLog,
     wall_start_ms: f64,
     clip: AudioClip,
-) -> Result<usize, LiveError> {
-    let Some(origins) = hub.page_origins(session) else {
-        return Err(LiveError::NarrationSessionGone);
+) -> Given {
+    let mut given = Given {
+        pages: 0,
+        left_out: Duration::ZERO,
+        problem: None,
     };
-    let pieces = split_live_recording(clip, &log.changes, wall_start_ms, &origins);
-    let mut pages = 0;
-    let mut problem: Option<LiveError> = None;
+    let Some(origins) = hub.page_origins(session) else {
+        given.left_out = clip.duration();
+        given.problem = Some(LiveError::NarrationSessionGone);
+        return given;
+    };
+    let LivePieces { pieces, left_out } =
+        split_live_recording(clip, &log.changes, wall_start_ms, &origins);
+    given.left_out = left_out;
     for (page, narration) in merge_by_page(pieces) {
+        let duration = narration.clip.duration();
         match hub.attach_narration(session, page, narration) {
-            Ok(true) => pages += 1,
-            Ok(false) => {}
+            Ok(true) => given.pages += 1,
+            Ok(false) => given.left_out += duration,
             // A sound kept in a note of its own is told only when none is worse off.
-            Err(error) => match &problem {
+            Err(error) => match &given.problem {
                 Some(known) if !matches!(known, LiveError::NarrationKeptApart { .. }) => {}
                 Some(_) if matches!(error, LiveError::NarrationKeptApart { .. }) => {}
-                _ => problem = Some(error),
+                _ => given.problem = Some(error),
             },
         }
     }
-    problem.map_or(Ok(pages), Err)
+    given
 }
 
 /// Where the copies of the replay narrations that could not be saved go:
@@ -1752,6 +1808,7 @@ fn save_replay(
                 pages: 1,
                 staged: None,
                 kept: None,
+                left_out_ms: None,
             })
         }
         Err(error) => {
@@ -1787,6 +1844,7 @@ fn stage_writing(
         pages: 1,
         staged: Some(key),
         kept: None,
+        left_out_ms: None,
     })
 }
 
@@ -1830,24 +1888,31 @@ fn save_stopped(
             let duration = duration_ms(clip.duration());
             let given = give_to_hub(hub, session, &log, wall_start_ms, clip);
             // The pages hold the sound in memory (a note of its own has what could not join one):
-            // its file goes when they are written. No page took it: it stays.
-            let taken = matches!(given, Ok(1..) | Err(LiveError::NarrationKeptApart { .. }));
+            // its file goes when they are written. Not all of it: it stays.
             let mut kept = None;
             if let Some(file) = on_disk.file {
-                if taken {
+                if given.is_whole() {
                     runtime.lock_handed().push(file);
                     settle_handed(runtime, hub);
                 } else {
                     kept = Some(path_text(file.path()));
                 }
             }
-            let pages = given.map_err(LiveError::command_error)?;
+            let Given {
+                pages,
+                left_out,
+                problem,
+            } = given;
+            if let Some(problem) = problem {
+                return Err(problem.command_error());
+            }
             Ok(Some(NarrationSaved {
                 stamp: None,
                 duration_ms: duration,
                 pages,
                 staged: None,
                 kept,
+                left_out_ms: (pages > 0 && left_out > LEFT_OUT_MAX).then(|| duration_ms(left_out)),
             }))
         }
         Stopped::Writing {
@@ -1979,6 +2044,7 @@ pub fn retry_in(
                 pages: 1,
                 staged: None,
                 kept: None,
+                left_out_ms: None,
             })
         }
         Err(error) => {
@@ -2020,15 +2086,15 @@ pub fn settle_kept_in(
     let Some(sound) = kept::left_sound(&runtime.backup_dir, file) else {
         return Ok(());
     };
-    let path = sound.path().to_owned();
     match action {
-        KeptAction::Delete => sound.remove(),
-        KeptAction::Keep => sound.forget(),
+        KeptAction::Delete => sound
+            .delete()
+            .map_err(|error| CommandError::new(KEPT_RECORDING_FAILED, error)),
+        KeptAction::Keep => {
+            sound.forget();
+            Ok(())
+        }
     }
-    if action == KeptAction::Delete && path.exists() {
-        return Err(CommandError::new(KEPT_RECORDING_FAILED, path_text(&path)));
-    }
-    Ok(())
 }
 
 // --- Commands -----------------------------------------------------------------------------------

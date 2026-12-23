@@ -35,6 +35,7 @@ mod board_tests;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 use ardoise_core::library::Library;
@@ -140,16 +141,29 @@ fn finish_live_narration(
     Some(error)
 }
 
-/// Why the sound did not join its pages, if it did not: no page had ink is a reason too.
+/// Why the sound did not all join its pages, if it did not: pages without ink are a reason too.
 fn narration_failure(finished: CommandResult<NarrationSaved>) -> Option<CommandError> {
     match finished {
         Err(error) => Some(error),
         Ok(NarrationSaved {
-            kept: Some(kept), ..
-        }) => Some(CommandError::new(narration::NARRATION_NO_PAGE, kept)),
-        Ok(NarrationSaved { pages: 0, .. }) => {
-            Some(CommandError::new(NARRATION_NOT_KEPT, "no page has ink"))
+            kept: Some(kept),
+            pages,
+            ..
+        }) => {
+            let code = if pages == 0 {
+                narration::NARRATION_NO_PAGE
+            } else {
+                narration::NARRATION_PARTLY_KEPT
+            };
+            Some(CommandError::new(code, kept))
         }
+        Ok(
+            NarrationSaved { pages: 0, .. }
+            | NarrationSaved {
+                left_out_ms: Some(_),
+                ..
+            },
+        ) => Some(CommandError::new(NARRATION_NOT_KEPT, "pages without ink")),
         Ok(_) => None,
     }
 }
@@ -202,16 +216,46 @@ fn orientation_setting(context: &AppContext) -> Orientation {
 /// a sound is on its way to its notes; here, only what the user would not wait for is left.
 const CLOSE_BUDGET: Duration = Duration::from_secs(10);
 
+/// How long the last write of the pages in the library may take before those it does not have yet are
+/// copied to [`backup_dir`] as well: a network or USB drive may stall for minutes, this disk does not.
+/// Well under what Windows leaves at the end of its session (`session_end.rs`).
+const LIBRARY_PATIENCE: Duration = Duration::from_secs(1);
+
+/// How long closing the window waits for the ink, past [`CLOSE_BUDGET`]: it only takes this PC's own
+/// disk ([`LIBRARY_PATIENCE`]), and nothing else has it. Not for ever: Ardoise is out of sight.
+const INK_BUDGET: Duration = Duration::from_secs(60);
+
 /// The main window went away (the app ends): live mode stops and every page is written, so that
 /// closing the app without "Stop" loses nothing; a page the library cannot take is kept in
 /// [`backup_dir`]. As at the end of the Windows session ([`session_ending`]), and for as short a
-/// time: a sound that takes longer to encode stays in its file.
+/// time: a sound that takes longer to encode stays in its file. The ink is waited for.
 pub fn main_window_closed(app: &AppHandle) {
     let closing = app.clone();
-    let closed = crate::session_end::run_within(CLOSE_BUDGET, move || session_ending(&closing));
-    if !closed {
-        eprintln!("live mode: a recording was still on its way to its notes when Ardoise closed");
+    if !close_within(CLOSE_BUDGET, INK_BUDGET, move |ink_safe| {
+        session_ending(&closing, ink_safe);
+    }) {
+        eprintln!("live mode: Ardoise closed before all of the session was in its notes");
     }
+}
+
+/// Runs `work` on a thread of its own for at most `budget`, and until it calls the function it is
+/// given (the ink is on the disk) for at most `ink` more. Whether it ended.
+fn close_within(
+    budget: Duration,
+    ink: Duration,
+    work: impl FnOnce(&(dyn Fn() + Sync)) + Send + 'static,
+) -> bool {
+    let (tell, safe) = std::sync::mpsc::channel();
+    let ended = crate::session_end::run_within(budget, move || {
+        work(&|| {
+            let _ = tell.send(());
+        });
+    });
+    // An error at once when the work is over, or failed: there is nothing more to wait for.
+    if !ended && safe.recv_timeout(ink) == Err(RecvTimeoutError::Timeout) {
+        eprintln!("live mode: the pages could not be written anywhere in time");
+    }
+    ended
 }
 
 /// Windows may end the session (`session_end.rs`): what is on the page goes to disk now, in case
@@ -225,8 +269,9 @@ pub fn session_may_end(app: &AppHandle) {
 }
 
 /// Ardoise ends, with Windows (`WM_ENDSESSION`, `session_end.rs`) or with its main window: live mode
-/// stops, in the order that loses least if the process ends halfway.
-pub fn session_ending(app: &AppHandle) {
+/// stops, in the order that loses least if the process ends halfway. `ink_safe` is called as soon as
+/// the ink is on the disk.
+pub fn session_ending(app: &AppHandle, ink_safe: &(dyn Fn() + Sync)) {
     let Some(runtime) = app.try_state::<LiveRuntime>() else {
         return;
     };
@@ -242,13 +287,14 @@ pub fn session_ending(app: &AppHandle) {
             let _ = tablet.with_service(TabletService::stop_live);
         }
     };
-    close_at_session_end(hub, narration.as_deref(), &backup_dir(), || {
+    close_at_session_end(hub, narration.as_deref(), &backup_dir(), ink_safe, || {
         remember();
         stop_tablet();
     });
 }
 
-/// The ink first, which takes least and loses most: it ends up on disk within moments. Then the
+/// The ink first, which takes least and loses most: it ends up on disk within moments, even when the
+/// library's drive stalls ([`close_session`]), and `ink_safe` is called. Then the
 /// recordings: that of the editor stays in its file ([`narration::leave_in_file`]), that of live
 /// mode goes to its pages, which encoding can make far longer than Ardoise has left. Its file
 /// (`narration::kept`) goes once the pages holding the sound are written to the library; a page
@@ -257,9 +303,10 @@ pub(crate) fn close_at_session_end(
     hub: &LiveHub,
     narration: Option<&NarrationRuntime>,
     backup: &Path,
+    ink_safe: &(dyn Fn() + Sync),
     after: impl Fn(),
 ) {
-    let first = close_session(hub, backup);
+    let first = close_session(hub, backup, ink_safe);
     after();
     let Some(narration) = narration else {
         return;
@@ -278,26 +325,9 @@ pub(crate) fn close_at_session_end(
     {
         log_narration_failure(&error, file.as_deref(), backup);
     }
-    let left = close_session(hub, backup);
+    let left = close_session(hub, backup, ink_safe);
     after();
-    // A page copied before the sound joined it, and written again since (to the library, or to a
-    // copy of its own with the sound): its first copy is one too many.
-    for (index, copy) in &first {
-        let again = left.iter().find(|(page, _)| page == index);
-        if let Ok(path) = copy
-            && again.is_none_or(|(_, copy)| copy.is_ok())
-            && std::fs::remove_file(path).is_ok()
-        {
-            log_backup(
-                backup,
-                &format!(
-                    "page {}: backup copy {} removed, the page was written again since",
-                    index + 1,
-                    path.display()
-                ),
-            );
-        }
-    }
+    remove_older_copies(&first, &left, backup);
     // The sound's file goes only once every page is in the library: a page left out, even one whose
     // own copy could not be written either, may leave it the only one.
     if left.is_empty() {
@@ -316,15 +346,52 @@ pub fn backup_dir() -> PathBuf {
         .join("live-backup")
 }
 
-/// Stops the session and writes its pages to the library; every page that cannot be written
-/// there gets a complete copy in `backup`, whose path is logged (standard error, and
-/// `live-backup.log` next to the copies, since a windowed app has no console). Returns each page
-/// left out of the library (0-based) with its copy, or why it has none: empty when every page is
-/// in the library.
-fn close_session(hub: &LiveHub, backup: &Path) -> Vec<(usize, std::io::Result<PathBuf>)> {
-    if let Err(error) = hub.stop() {
-        eprintln!("live mode: cannot write the pages to the library when closing: {error}");
-    }
+/// The backup copies of pages, or why there is none ([`LiveHub::back_up_unsaved`]).
+type Copies = Vec<(usize, std::io::Result<PathBuf>)>;
+
+/// Stops the session, writes its pages, and copies to `backup` those the library does not have.
+/// A library that takes more than [`LIBRARY_PATIENCE`] is not waited for: the copies are made
+/// meanwhile, and removed if it takes the pages in the end. `ink_safe` is called once every page is in
+/// one place or the other, and when nothing more can be done for one that is not. Returns each page
+/// left out of the library (0-based) with its copy, or why it has none: empty when every page is in
+/// the library.
+fn close_session(hub: &LiveHub, backup: &Path, ink_safe: &(dyn Fn() + Sync)) -> Copies {
+    let (written, waits) = std::sync::mpsc::channel::<()>();
+    let meanwhile = std::thread::scope(|scope| {
+        let copies = std::thread::Builder::new()
+            .name("live-backup".to_owned())
+            .spawn_scoped(scope, move || {
+                if waits.recv_timeout(LIBRARY_PATIENCE) != Err(RecvTimeoutError::Timeout) {
+                    return Copies::new();
+                }
+                let copies = back_up(hub, backup);
+                // Without its copy, a page has only the library to wait for.
+                if copies.iter().all(|(_, copy)| copy.is_ok()) {
+                    ink_safe();
+                }
+                copies
+            });
+        if let Err(error) = hub.stop() {
+            eprintln!("live mode: cannot write the pages to the library when closing: {error}");
+        }
+        drop(written);
+        match copies.map(std::thread::ScopedJoinHandle::join) {
+            Ok(copies) => copies.unwrap_or_default(),
+            Err(error) => {
+                eprintln!("live mode: a library that stalls would hold the last pages: {error}");
+                Copies::new()
+            }
+        }
+    });
+    let unsaved = back_up(hub, backup);
+    ink_safe();
+    remove_older_copies(&meanwhile, &unsaved, backup);
+    unsaved
+}
+
+/// Copies the pages that are not in the library to `backup`, and logs it (standard error, and
+/// `live-backup.log` next to the copies, since a windowed app has no console).
+fn back_up(hub: &LiveHub, backup: &Path) -> Copies {
     let unsaved = hub.back_up_unsaved(backup);
     for (index, copy) in &unsaved {
         let line = match copy {
@@ -342,6 +409,27 @@ fn close_session(hub: &LiveHub, backup: &Path) -> Vec<(usize, std::io::Result<Pa
         log_backup(backup, &line);
     }
     unsaved
+}
+
+/// Removes the copies of `first` whose page was written since: to the library, or to a later copy
+/// (`left`), which has its sound too.
+fn remove_older_copies(first: &Copies, left: &Copies, backup: &Path) {
+    for (index, copy) in first {
+        let again = left.iter().find(|(page, _)| page == index);
+        if let Ok(path) = copy
+            && again.is_none_or(|(_, copy)| copy.is_ok())
+            && std::fs::remove_file(path).is_ok()
+        {
+            log_backup(
+                backup,
+                &format!(
+                    "page {}: backup copy {} removed, the page was written again since",
+                    index + 1,
+                    path.display()
+                ),
+            );
+        }
+    }
 }
 
 /// Appends `line` (with the time) to `live-backup.log` in `dir`. Best effort.

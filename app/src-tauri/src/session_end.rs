@@ -261,7 +261,7 @@ fn session_may_end(app: AppHandle) {
 fn session_ends(app: AppHandle) {
     ask_for_drafts(app.clone());
     if !run_within(SESSION_END_BUDGET, move || {
-        crate::live::session_ending(&app)
+        crate::live::session_ending(&app, &|| {})
     }) {
         eprintln!("Ardoise: live mode was still closing when Windows ended the session");
     }

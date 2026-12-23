@@ -141,8 +141,10 @@ export interface NarrationSaved {
    * `narrationDropStaged`); absent otherwise.
    */
   staged?: string;
-  /** Live target: no page took the sound (none has ink), it stays in this file. */
+  /** Live target: the file the whole recording stays in, when no page took the sound (none has ink), or not all of it. */
   kept?: string;
+  /** Live target: how much was said while pages without ink were shown, which no note has; absent when short, or without `pages`. */
+  leftOutMs?: number;
 }
 
 /** A recording that did not reach its notes: its sound is in a file of this PC. */

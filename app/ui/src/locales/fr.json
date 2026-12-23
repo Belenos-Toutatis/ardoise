@@ -995,6 +995,7 @@
     "narrationUnreadable": "La narration de la page ne peut pas être lue : elle reste telle quelle, et le nouveau son est gardé à part, dans {detail}",
     "narrationNotKept": "Le nouveau son n'a pas pu rejoindre la narration de la page, ni être gardé à part ({detail}).",
     "narrationNoPage": "Aucune page de la séance ne contient de tracé : le son n'a rejoint aucune note, il est gardé dans {detail}",
+    "narrationPartlyKept": "Le son des pages sans tracé n'a rejoint aucune note : l'enregistrement entier est gardé dans {detail}",
     "narrationSessionGone": "Une autre séance de mode direct a remplacé celle de cet enregistrement. Son fichier est signalé dans la bibliothèque.",
     "keptRecordingFailed": "le fichier de l'enregistrement ne peut pas être affiché ou supprimé ({detail})",
     "openh264DownloadFailed": "le téléchargement d'OpenH264 a échoué ({detail}) ; vérifiez la connexion à internet puis réessayez",
@@ -1809,8 +1810,8 @@
       "deleteFailed": "La narration n'a pas pu être supprimée : {message}"
     },
     "kept": {
-      "title": "Enregistrements du micro qui n'ont pas rejoint leur note : {count}",
-      "message": "Le son est gardé sur ce PC, dans un fichier que vous pouvez écouter ou copier ailleurs. Ardoise s'est fermé trop tôt, ou aucune note n'a pu le recevoir.",
+      "title": "Enregistrements du micro qui n'ont pas entièrement rejoint leurs notes : {count}",
+      "message": "Le son est gardé sur ce PC, dans un fichier que vous pouvez écouter ou copier ailleurs. Ardoise s'est fermé trop tôt, ou une partie du son n'avait pas de note où aller (une page sans tracé, par exemple).",
       "live": "Mode direct",
       "note": "Note « {title} »",
       "date": "{date}",
@@ -2383,6 +2384,8 @@
       "savedMany": "Narration enregistrée sur {count} pages.",
       "savedNone": "Aucune page de la séance ne contient de tracé : la narration n'a pas été conservée.",
       "savedNoneKept": "Aucune page de la séance ne contient de tracé : la narration n'a rejoint aucune note. Son fichier est signalé dans la bibliothèque.",
+      "leftOutKept": "Le son des pages sans tracé ({duration}) n'a rejoint aucune note : l'enregistrement entier reste dans un fichier, signalé dans la bibliothèque.",
+      "leftOut": "Le son des pages sans tracé ({duration}) n'a rejoint aucune note et n'a pas pu être gardé.",
       "noSound": "La narration n'enregistre aucun son."
     },
     "clearDone": "Page effacée.",

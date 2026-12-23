@@ -1967,16 +1967,18 @@ Si Windows bloque le micro, vous obtenez du silence et Ardoise le détecte : ouv
 sécurité > Microphone* et activez *Autoriser les applications de bureau à accéder à votre microphone* (un interrupteur
 de coupure du micro, sur certains PC, donne le même résultat).
 
-En mode direct, **Enregistrer la narration** enregistre le son pendant la séance, découpé page par page.
+En mode direct, **Enregistrer la narration** enregistre le son pendant la séance, découpé page par page. Le son dit devant
+une page où vous n'avez rien tracé n'a pas de note où aller : au-delà de quelques secondes, Ardoise garde alors
+l'enregistrement entier dans un fichier (voir ci-dessous) et le dit à la fin.
 
 *Si l'enregistrement est interrompu* (Ardoise fermé trop tôt, panne de batterie, arrêt de Windows), le son n'est pas perdu.
 Pendant tout enregistrement, Ardoise en écrit une copie toutes les quelques secondes, sur cet ordinateur, dans le dossier
 `%LOCALAPPDATA%\Ardoise\narration-backup` (jamais dans votre bibliothèque ni dans Nextcloud). Elle occupe environ 350 Mo
 par heure et disparaît toute seule dès que le son est dans sa note, ou que vous annulez l'enregistrement. Si elle reste,
-la bibliothèque l'annonce : « Enregistrements du micro qui n'ont pas rejoint leur note : N », avec la date, la durée et le
+la bibliothèque l'annonce : « Enregistrements du micro qui n'ont pas entièrement rejoint leurs notes : N », avec la date, la durée et le
 fichier, un son au format WAV ou Opus. Pour chacun : **Afficher dans l'Explorateur**, **Ne plus signaler** (le fichier
-reste où il est) ou **Supprimer** (Ardoise demande confirmation). Si le disque est plein, l'enregistrement continue, mais
-sans cette copie.
+reste où il est) ou **Supprimer** (Ardoise demande confirmation). S'il reste moins de 500 Mo sur le disque,
+l'enregistrement continue, mais sans cette copie : la place est laissée à vos notes.
 
 Un enregistrement dure au plus 4 heures (s'il est resté lancé à la fin d'un cours, par exemple) : il s'arrête alors de
 lui-même et est enregistré comme avec **Arrêter et enregistrer**, et Ardoise le dit (« L'enregistrement s'est arrêté de
@@ -2354,7 +2356,7 @@ de tous les composants utilisés avec leur licence.
 | Des pages du direct n'ont pas pu être enregistrées | Elles restent en mémoire. Vérifiez le dossier de la bibliothèque (place, droits, synchronisation) ; une copie de secours est écrite dans `%LOCALAPPDATA%\Ardoise\live-backup`. |
 | « Ardoise s'est fermé sans enregistrer des modifications » (bandeau de la bibliothèque), ou fenêtre « Modifications récupérées » | Ardoise s'est arrêté avant que vous enregistriez. Rouvrez la note et récupérez les modifications (chapitre 8). |
 | « Fichiers illisibles : N » | Ardoise ne sait pas lire ces fichiers et ne les a pas modifiés ; la raison est écrite à côté de chacun (chapitres 2 et 7). |
-| La bibliothèque annonce des « Enregistrements du micro qui n'ont pas rejoint leur note » | Ardoise a été interrompu pendant un enregistrement, ou aucune note n'a pu recevoir le son : il est dans le fichier indiqué, voir le chapitre 9 (Narration). |
+| La bibliothèque annonce des « Enregistrements du micro qui n'ont pas entièrement rejoint leurs notes » | Ardoise a été interrompu pendant un enregistrement, ou une partie du son n'avait pas de note où aller : il est dans le fichier indiqué, voir le chapitre 9 (Narration). |
 | Windows dit qu'« Ardoise empêche l'arrêt » | Le mode direct est en cours : ce qui est écrit est enregistré, et vous pouvez arrêter ; ou bien un son est en cours d'enregistrement : arrêtez-le dans Ardoise, ou arrêtez quand même (le son reste dans un fichier, chapitre 9) ; ou bien une note a des modifications non enregistrées : revenez dans Ardoise et enregistrez, ou arrêtez quand même (la copie de secours est déjà écrite, chapitre 8). |
 | « Ardoise n'a pas trouvé Wacom Inkspace sur cet ordinateur » | Cliquez sur **Choisir un dossier…** et indiquez le dossier `LocalState` d'Inkspace ou une copie (chapitre 11). Si Ardoise dit de fermer Inkspace, fermez-le et réessayez. |
 | L'autre ordinateur n'arrive pas à se connecter au partage | Même réseau ? Adresse tapée avec `http://` et le port ? Pare-feu de Windows autorisé pour ce réseau (**Réseaux privés**, ou réseau passé en **Privé**) ? Voir « Montrer la feuille sur un autre ordinateur du réseau », chapitre 6. |

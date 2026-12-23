@@ -73,7 +73,7 @@ describe('recordings that did not reach their note', () => {
     mockNarration.kept = [WRITING, LIVE];
     const view = await render();
     await vi.waitFor(() => expect(view.banner()).toBeTruthy());
-    expect(view.banner()!.textContent).toContain("Enregistrements du micro qui n'ont pas rejoint leur note : 2");
+    expect(view.banner()!.textContent).toContain("Enregistrements du micro qui n'ont pas entièrement rejoint leurs notes : 2");
     const live = view.row(LIVE.file)!.textContent!;
     expect(live).toContain('Mode direct');
     expect(live).toContain('14 décembre 2026');
@@ -110,6 +110,23 @@ describe('recordings that did not reach their note', () => {
     await vi.waitFor(() => expect(view.row(LIVE.file)).toBeNull());
     expect(settle).toHaveBeenCalledWith(LIVE.file, 'delete');
     expect(view.row(WRITING.file)).not.toBeNull();
+  });
+
+  it('says that the only recording could not be removed, even when it is not listed any more', async () => {
+    mockNarration.kept = [LIVE];
+    vi.spyOn(api, 'keptRecordingSettle').mockImplementationOnce(async () => {
+      mockNarration.kept = [];
+      throw { code: 'keptRecordingFailed', message: 'fichier ouvert' };
+    });
+    const view = await render();
+    await vi.waitFor(() => expect(view.banner()).toBeTruthy());
+    view.action('recording-delete', LIVE.file)!.click();
+    await tick();
+    view.action('recording-delete-yes', LIVE.file)!.click();
+    await vi.waitFor(() => expect(view.row(LIVE.file)).toBeNull());
+    expect(view.banner()!.querySelector('[role="alert"]')!.textContent).toContain('fichier ouvert');
+    view.banner()!.querySelector<HTMLButtonElement>('[data-action="recording-error-dismiss"]')!.click();
+    await vi.waitFor(() => expect(view.banner()).toBeNull());
   });
 
   it('stops announcing one that stays', async () => {

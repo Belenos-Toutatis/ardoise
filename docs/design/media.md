@@ -397,20 +397,24 @@ A recording made during a lesson cannot be made again, so its samples never live
   (just under 4 hours). The samples are synced to the disk first, the WAV header (which counts them) is rewritten after:
   cut at any moment, the file is a valid WAV that misses at most its last seconds.
 - **Never in the way.** The keeper reads the recorder's samples by chunks, outside the capture thread. A folder that cannot
-  be written or a full disk goes to the log only, and is tried again each time from where the file stopped; the recording
-  goes on in memory.
+  be written goes to the log only, and is tried again each time from where the file stopped; the recording goes on in memory.
+  The same below 500 MB free (`FREE_SPACE_FLOOR`, `fsutil::free_space`): the library is often on that disk, and its pages come
+  first.
 - **Whose it is.** Next to the sound, `<sound file>.json` (`Label`: version, origin, note, start). The process keeps it open
   with an exclusive lock (`File::try_lock`) for as long as it has the sound in hand; Windows releases it when the process
   ends, however it ends. A label that can be locked is a recording left behind, one that cannot is another Ardoise's, and
   is left alone. No process number (reused) and no copy of the exe (moved, replaced). The folder is per computer.
 - **Removed** once the sound is safe: written in the note's file (replay, writing), or in the pages of the live session once they
   are written (`waits_for_pages`, `pages_written`), not when they receive it, or in a note of its own (`keep_apart`). Or when the
-  user cancels. A page that could not be written keeps the file.
+  user cancels. A page that could not be written keeps the file. A file that another program holds at that moment (a player)
+  is marked in its label (`done`): it is not announced, and the next listing that can removes it. « Supprimer » removes the sound
+  first, the label after: while the sound cannot be removed, the recording stays announced.
 - **Left behind and announced** otherwise: `kept_recordings` lists them, `RecordingsBanner.svelte` shows them in the library
   (what, when, how long, where), with `kept_recording_show` and `kept_recording_settle` (`delete`, or `keep`: only the label
   goes). Names come from the interface: only a plain file name that the folder holds with its label is accepted. A live
-  recording with no inked page ends there too (`NarrationSaved.kept`, `narrationNoPage`), and so does one whose session was
-  replaced (`narrationSessionGone`). Attaching such a file to a note is not offered: a WAV does not know its
+  recording with no inked page ends there too (`NarrationSaved.kept`, `narrationNoPage`), and so does one with more than 5 s
+  of sound over pages without ink (`LEFT_OUT_MAX`, `leftOutMs`, `narrationPartlyKept`: the other pages have theirs), or whose
+  session was replaced (`narrationSessionGone`). Attaching such a file to a note is not offered: a WAV does not know its
   ink's clock, and a note has one narration, which it would replace.
 - **Stopping takes time.** Encoding is about 15 to 40 times faster than real time (`ropus` at `opt-level = 3`; measured on the
   development PC): a minute or two for a lesson. `SoundActivity` says when a recording runs or is on its way to its
