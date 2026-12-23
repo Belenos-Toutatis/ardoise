@@ -413,6 +413,15 @@ describe('tablet panel: sync', () => {
     expect(q('[data-slot="pages-waiting"]')!.textContent).toContain('2 pages attendent');
   });
 
+  it('says the date, the notes and the pages deleted of the last sync apart', async () => {
+    const { q } = await render();
+    mockTabletPatch({ lastSync: { at: Date.now(), saved: ['a', 'b', 'c'], deleted: 3, error: null } });
+    await settle();
+    // Each part is a line, as in a sync that failed.
+    const parts = [...q('[data-slot="last-sync"]')!.children].map((el) => el.textContent);
+    expect(parts).toEqual([expect.stringContaining('Dernière synchronisation'), '3 notes enregistrées.', '3 pages effacées de la tablette.']);
+  });
+
   it('says why pages are left after a sync that the option, turned off meanwhile, ended', async () => {
     const { q } = await render();
     await api.tabletSetOptions({ autoSync: false, deleteAfterImport: false, orientation: 'landscape', boardPosition: 'buttonsBottom', button: 'newPage' });

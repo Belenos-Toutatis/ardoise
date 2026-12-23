@@ -310,9 +310,9 @@
     {:else}
       <p class="muted small last-sync" data-slot="last-sync">
         {#if lastSync}
-          {t('tablet.sync.last', { date: formatDate(lastSync.at, currentLocale()) })}
-          {savedText(lastSync.saved.length)}
-          {#if lastSync.deleted > 0}{deletedText(lastSync.deleted)}{/if}
+          <span>{t('tablet.sync.last', { date: formatDate(lastSync.at, currentLocale()) })}</span>
+          <span>{savedText(lastSync.saved.length)}</span>
+          {#if lastSync.deleted > 0}<span>{deletedText(lastSync.deleted)}</span>{/if}
         {:else}
           {t('tablet.sync.never')}
         {/if}
@@ -484,8 +484,7 @@
     accent-color: var(--accent);
   }
 
-  .last-sync.failed span,
-  .last-sync.partial span {
+  .last-sync span {
     display: block;
   }
 

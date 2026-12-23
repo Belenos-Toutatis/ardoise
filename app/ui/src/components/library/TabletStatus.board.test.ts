@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api';
 import { setLocale } from '../../lib/i18n.svelte';
 import { resetMockLibrary } from '../../lib/mock-data';
-import { mockTablet, resetMockTablet } from '../../lib/mock-tablet';
+import { mockTablet, mockTabletPatch, resetMockTablet } from '../../lib/mock-tablet';
 import { tablet } from '../../lib/tablet-state.svelte';
 import TabletStatus from './TabletStatus.svelte';
 
@@ -67,6 +67,26 @@ describe('sidebar tablet block with the blackboard', () => {
     expect(root().dataset.connection).toBe('connected');
     expect(root().querySelector('.tablet-name')!.textContent).toBe('Tablette Xiaomi');
     expect(root().querySelector('.battery')!.textContent).toContain('90 %');
+  });
+
+  it('never shows the battery of the other tablet', async () => {
+    api.tabletSetOptions({ autoSync: false, deleteAfterImport: true, orientation: 'landscape', boardPosition: 'buttonsBottom', button: 'newPage' });
+    const root = await render();
+    await api.tabletFindBlackboards();
+    await beat(1);
+    await api.tabletAddBlackboard(tablet.status!.boardSearch!.found[0].address);
+    await beat(1.5);
+    expect(root().querySelector('.battery')!.textContent).toContain('90 %');
+    // The Slate gets the link: what was read last is still the Xiaomi's until the Slate has been read.
+    mockTabletPatch({ connection: 'connecting', active: 'slate' });
+    await settle();
+    expect(root().querySelector('.tablet-name')!.textContent).toBe('Bamboo Slate');
+    expect(root().querySelector('.battery')).toBeNull();
+    // Both named while waiting for either: a battery alone would not say whose it is.
+    mockTabletPatch({ connection: 'searching', active: null });
+    await settle();
+    expect(root().textContent).toContain('Bamboo Slate · Tablette Xiaomi');
+    expect(root().querySelector('.battery')).toBeNull();
   });
 
   it('is not « none » when only the blackboard is known', async () => {
