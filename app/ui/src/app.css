@@ -785,11 +785,11 @@ select {
   right: 1.6rem;
 }
 
-.nav-row:not(:hover, :focus-within, :has([aria-expanded='true'])) :is(.add-sub, .binder-menu) {
+.nav-row:not(:hover, :focus-within, :has([aria-haspopup][aria-expanded='true'])) :is(.add-sub, .binder-menu) {
   pointer-events: none;
 }
 
-.nav-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .nav-item:has(~ .add-sub) {
+.nav-row:is(:hover, :focus-within, :has([aria-haspopup][aria-expanded='true'])) .nav-item:has(~ .add-sub) {
   padding-right: 3.8rem;
 }
 
