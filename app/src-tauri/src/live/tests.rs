@@ -882,7 +882,7 @@ fn a_library_folder_that_went_away_is_not_made_again_by_a_save() {
     hub.command(LiveCommandKind::NewPage).unwrap();
     stroke(&mut sink, 5000, 5);
     let backup = dir.path().join("live-backup");
-    let unsaved = super::close_session(&hub, &backup);
+    let unsaved = super::close_session(&hub, &backup, &|| {});
     assert!(!root.exists(), "no folder in its place");
     assert_eq!(unsaved.len(), 1);
     let copy = unsaved[0].1.as_ref().unwrap();
