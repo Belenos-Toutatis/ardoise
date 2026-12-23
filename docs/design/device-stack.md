@@ -154,6 +154,10 @@ stay out of git).
   writes it. The link is closed after a sync that could not start (the next connection tries again).
 - **Recount after a sync.** After a sync that deleted pages the count is read at once (not 30 s later), so a page
   finished during the sync is synced on the same connection.
+- **Paper mode right after live mode.** Live mode is left for idle mode (Tuhi's `stop_live`), "live mode without
+  reporting" (protocol.md §7.1): a page drawn there is **supposed** not to be stored. The count is therefore read at
+  once when live mode stops, which sends `ec` then paper mode, instead of up to 30 s later. The simulator stores what is
+  drawn in paper mode only, or without a host; to check on the real tablet: docs/hardware-tests.md, H2 D8.
 - **No "any tablet" fallback.** The registered tablet came late in the scan slice (its advertisements arrive at any
   moment) and was accepted by the "any tablet after two thirds" fallback; its address never changed. The scan now
   waits for the registered address only and notes other Wacom tablets in range; another tablet is never connected

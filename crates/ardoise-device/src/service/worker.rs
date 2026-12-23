@@ -258,7 +258,8 @@ pub(super) struct Worker {
     /// When the page count was last read on this connection (the session clock's monotonic
     /// time), `None` without a connection.
     counted_at: Option<Duration>,
-    /// The page count is due now (after a sync that deleted pages), whatever `counted_at`.
+    /// The page count is due now, whatever `counted_at`: after a sync that deleted pages, and after
+    /// the Slate's live mode (the count puts it back in paper mode, [`Self::stop_live`]).
     count_now: bool,
     /// The blackboard said a page was stored with its button: its pages are counted again as
     /// soon as nothing else runs.
@@ -1530,6 +1531,11 @@ impl Worker {
             self.link_lost();
         } else if self.session.is_some() || self.board.is_some() {
             self.counted_at = self.session_time();
+            // Live mode is left for idle mode, in which the Slate would not store the page drawn
+            // next (supposed: protocol.md §7.1); the count puts it back in paper mode.
+            if self.session.is_some() {
+                self.count_now = true;
+            }
             // A sync that live mode waited for goes on: its steps publish only their progress.
             self.publish(if self.sync.is_some() {
                 Connection::Syncing

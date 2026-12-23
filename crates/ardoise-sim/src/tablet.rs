@@ -33,6 +33,11 @@
 //!   **Assumptions:** `cc`, `c3` and `ca` with no stored page get `b3 01 02`; page commands in
 //!   live mode get `b3 01 02`; drawing in live mode does not store a page; `c3` on a link where
 //!   `ec` was not accepted gets `b3 01 02` (Tuhi says `ec` must come first, protocol.md §5.1).
+//! - What is drawn becomes a stored page in paper mode only, the mode "where drawings are
+//!   downloaded" (protocol.md §7.1), or without a host. **Assumption:** in idle mode ("live mode
+//!   without reporting", the mode live mode is left for) the tablet records nothing: the strokes
+//!   are lost and the button stores no page (to check on the real tablet: docs/hardware-tests.md,
+//!   H2 D8). A host must therefore go back to paper mode after live mode.
 //! - Live mode streams the queued pen movement ([`SimTablet::draw_live`]): `a2` when the pen
 //!   comes near, `a1` notifications of up to 3 records, one record per 5 ms, an all-`ff`
 //!   record when the pen leaves. **Assumption:** the stream starts again only when the host
@@ -373,7 +378,8 @@ impl SimTablet {
     /// Presses the button briefly. During a registration (a host sent `e7`) it confirms it:
     /// the identity is stored and `e4 01 00` sent. In registration mode without `e7` it does
     /// nothing. While live mode streams it sends [`LIVE_BUTTON_COMMAND`].
-    /// Otherwise it stores the page drawn so far, if any.
+    /// Otherwise it stores the page drawn so far, if any, unless a host left the tablet in idle
+    /// mode (see the module documentation).
     pub fn press_button(&self) {
         let now = self.now();
         let wall = self.wall_seconds();
@@ -409,27 +415,35 @@ impl SimTablet {
             state.stats.live_buttons += 1;
             return;
         }
-        state.store_sketch(wall);
+        if state.records_pages(now) {
+            state.store_sketch(wall);
+        }
     }
 
     /// Draws `strokes` on the current page (stored by the next button press). Each stroke is
     /// stamped with the tablet's time since power-up, as the tablet does; strokes without
-    /// points are ignored.
+    /// points are ignored, and so is everything drawn while a host keeps the tablet out of paper
+    /// mode (see the module documentation).
     pub fn draw(&self, strokes: &[Stroke]) {
         let now = self.now();
         let mut state = self.state();
-        let stamped = stamp(strokes, now);
-        state.sketch.extend(stamped);
+        if state.records_pages(now) {
+            let stamped = stamp(strokes, now);
+            state.sketch.extend(stamped);
+        }
     }
 
-    /// Draws `strokes` on a new page and presses the button to store it.
+    /// Draws `strokes` on a new page and presses the button to store it: nothing while a host
+    /// keeps the tablet out of paper mode, as [`SimTablet::draw`].
     pub fn draw_page(&self, strokes: &[Stroke]) {
         let now = self.now();
         let wall = self.wall_seconds();
         let mut state = self.state();
-        let stamped = stamp(strokes, now);
-        state.sketch.extend(stamped);
-        state.store_sketch(wall);
+        if state.records_pages(now) {
+            let stamped = stamp(strokes, now);
+            state.sketch.extend(stamped);
+            state.store_sketch(wall);
+        }
     }
 
     /// Stores a page whose file is `bytes` as they are, readable or not (a page this version of
@@ -833,6 +847,11 @@ impl State {
             },
             xiaomi_service_data: Vec::new(),
         }
+    }
+
+    /// Whether what is drawn is recorded for a stored page: paper mode, or no host.
+    fn records_pages(&self, now: Duration) -> bool {
+        self.mode == Mode::Paper || !self.alive(now)
     }
 
     fn store_sketch(&mut self, wall: i64) {

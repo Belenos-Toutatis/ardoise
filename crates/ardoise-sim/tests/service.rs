@@ -1744,6 +1744,54 @@ fn live_mode_goes_on_after_a_lost_link_and_reports_the_button() {
     run.service.shutdown();
 }
 
+/// Live mode is left for idle mode, where the tablet records nothing (supposed, protocol.md §7.1):
+/// the service puts it back in paper mode at once, not at the next page count, so that a page
+/// finished right after live mode is stored, then synced. Virtual time stands still while the link
+/// is idle: nothing here waits for the 30 s between two counts.
+#[test]
+fn a_page_finished_right_after_live_mode_is_stored_and_synced() {
+    let _report = common::report("service: a page finished right after live mode");
+    let library = new_library();
+    let tablet = SimTablet::slate_large();
+    registered_beforehand(&tablet, library.path());
+    let mut run = Running::virtual_time(
+        &tablet,
+        library.path(),
+        TabletOptions::default(),
+        library_store(None, None),
+    );
+    run.connected();
+    let (sender, inputs) = mpsc::channel();
+    run.service.start_live(Box::new(ChannelSink(sender)));
+    until(&inputs, |i| matches!(i, LiveInput::Records { .. }));
+    run.wait(|s| s.connection == Connection::Live);
+    let before = tablet.clock().monotonic();
+    run.service.stop_live();
+    until(&inputs, |i| *i == LiveInput::State(LiveState::Stopped));
+    run.wait(|s| s.connection == Connection::Connected);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while tablet.mode() != ardoise_proto::Mode::Paper {
+        assert!(
+            Instant::now() < deadline,
+            "the tablet is left in {:?} mode",
+            tablet.mode()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let waited = tablet.clock().monotonic() - before;
+    assert!(waited < Duration::from_secs(5), "{waited:?}");
+
+    with_pages(&tablet, 1);
+    assert_eq!(tablet.stored_page_count(), 1, "the page is stored");
+    tablet.clock().advance(Duration::from_secs(31));
+    let status = run.wait(|s| s.last_sync.is_some());
+    let last = status.last_sync.unwrap();
+    assert_eq!((last.saved.len(), last.deleted, last.error), (1, 1, None));
+    assert_eq!(notes(library.path()).len(), 1);
+    assert_eq!(tablet.stats().connections, 1, "the same connection");
+    run.service.shutdown();
+}
+
 #[test]
 fn flipped_landscape_turns_synced_pages_and_live_points() {
     let library = new_library();

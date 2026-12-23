@@ -376,7 +376,8 @@ Review fixes (after the independent review of M4):
 - After `live_stop`, `clearPage`, `newLayer` (also through the button) and the blackboard are refused
   (`liveNotRunning`): they would rewrite notes already saved. Paging, view and style stay allowed.
 - While the tablet stays connected and idle, its page count is read again every 30 s (status up to date, automatic
-  sync when it grew; assumed harmless for the tablet, to check at H2).
+  sync when it grew; assumed harmless for the tablet, to check at H2), and at once when live mode stops: the count puts
+  the Slate back in paper mode, the only one supposed to store pages while it is connected (device-stack.md, H1).
 - `TabletRuntime` keeps the service in an `Arc` and never holds its lock while a request waits; tablet subscribers are
   keyed by window label; the interrupt flag stays up while an interrupting request waits (`Interrupts` counter);
   a long live log is written by a detached thread.

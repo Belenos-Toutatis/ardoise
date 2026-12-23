@@ -178,6 +178,7 @@ Dans le panneau, section **Réglages de la tablette** (la tablette doit être «
    Si Ardoise reconnaît le bouton, il fait ce que l'option indique. Sinon, les notifications reçues de la tablette sont notées dans le journal de diagnostic avec la mention `unclassified during live mode`, ce qui donnera la vraie signature du bouton ; mais ce journal n'est pas réservé aux erreurs : une session de mode direct qui a reçu une notification inconnue est écrite dans `_ardoise\diagnostics\` **à l'arrêt du mode direct** (étape 6, bouton **Terminer**), ou à la perte de la liaison. Il faut donc terminer proprement le mode direct après cet essai. Noter quand même **à la main** ce qui a été observé.
 6. Fermer le mode direct (bouton **Terminer**). Vérifier que la session est devenue une **note** de la bibliothèque (une par page dessinée), dont le contenu est celui qu'on a vu à l'écran.
 7. **Reprise après coupure** : relancer le mode direct et dessiner, puis éloigner la tablette de l'ordinateur (autre pièce) pendant 10 secondes, puis la rapprocher. L'état « reconnexion » apparaît-il, puis le tracé reprend-il sans qu'il faille tout relancer ? Noter ce qui se passe.
+8. **Une page aussitôt après le mode direct** *(hypothèse à vérifier : après un direct, la tablette n'enregistre rien tant qu'on ne l'a pas remise en mode papier ; Ardoise le fait maintenant tout de suite)*. **Synchroniser automatiquement** coché, tablette « Connectée » et sans page en attente : ouvrir le mode direct, tracer quelques traits, cliquer sur **Terminer** puis, **dans les 5 secondes et sans éteindre la tablette**, dessiner un autre motif et appuyer brièvement sur le bouton. En moins d'une minute, ce second motif doit arriver en note, **entier** (avec ses premiers traits). Noter s'il n'arrive pas, s'il est incomplet, et si les traits du direct arrivent aussi en note par la tablette.
 
 #### E. Projecteur (bureau étendu)
 
@@ -225,6 +226,7 @@ Ce qui ne revient pas tout seul :
 | **Ce qui se passe à l'appui sur le bouton de la tablette pendant le mode direct** (rien / nouvelle page / nouveau calque / déconnexion / couleur du voyant), appui bref et appui de 2 secondes | D5 |
 | L'impression de latence (*instantané*, *léger retard*, *retard gênant*), la latence médiane affichée, les sauts ou points manquants | D2 |
 | Ce qui arrive à la coupure puis à la reprise de la liaison en mode direct | D7 |
+| Si la page dessinée aussitôt après le mode direct arrive en note, entière | D8 |
 | Si le service de la tablette reprend seul après « Tester la tablette… » ; le temps de reprise | F |
 | Si le projecteur affiche la présentation sans interface ; sa résolution ; les bandes noires | E3 |
 | Si le pointeur laser, le tableau noir, le zoom et les pages (clavier et bouton) fonctionnent à la projection | E4 à E8 |
