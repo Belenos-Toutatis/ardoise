@@ -1603,6 +1603,9 @@
     flex-basis: 100%;
     margin: 0;
     padding-left: 1.2rem;
+    /* A line per page that could not be saved: four lines, then they scroll, so that the drawing area stays. */
+    max-height: 6em;
+    overflow-y: auto;
   }
 
   .live-toolbar {
