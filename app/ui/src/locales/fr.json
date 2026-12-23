@@ -961,6 +961,7 @@
     "invalidFolder": "ce dossier n'est pas utilisable : indiquez un dossier à l'intérieur de la bibliothèque, par exemple « Exports » (sans « .. », sans lettre de lecteur, et pas le dossier _ardoise)",
     "imageTooLarge": "l'image dépasserait 16 384 pixels de côté ; choisissez une résolution plus basse, ou exportez en PDF ou en SVG",
     "cancelled": "l'export a été annulé",
+    "notesLeft": "la création s'est arrêtée avant la fin, et des notes déjà créées sont restées dans la bibliothèque, parce qu'elles ont changé entre-temps ou qu'un autre logiciel les utilise ({detail})",
     "tabletNotConnected": "La tablette n'est pas connectée : appuyez brièvement sur son bouton pour la connecter.",
     "tabletNotConnectedBoard": "La tablette Xiaomi n'est pas connectée : allumez-la, gardez-la près de l'ordinateur et fermez Mi Home (ou coupez le Bluetooth du téléphone).",
     "tabletNotConnectedBoth": "La tablette n'est pas connectée : allumez la tablette Xiaomi (Mi Home fermé), ou appuyez brièvement sur le bouton de la Bamboo Slate.",
