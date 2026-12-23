@@ -1,5 +1,5 @@
-//! Folder watching: notes created, changed, removed or renamed by anyone (this app, the
-//! Explorer, Nextcloud bringing changes made on another computer).
+//! Folder watching: notes created, changed, removed or renamed, binders that appear or go, by
+//! anyone (this app, the Explorer, Nextcloud bringing changes made on another computer).
 //!
 //! System notifications (`notify`, ReadDirectoryChangesW on Windows) only tell *that*
 //! something happened. After a quiet period (the debounce), the watcher rescans the tree —
@@ -21,7 +21,7 @@ use serde::Serialize;
 use super::walk::{self, Found, is_skipped_name};
 use super::{FileStamp, Library, LibraryError};
 
-/// A change to a note file, reported by [`LibraryWatcher`].
+/// A change to a note file (or to a binder: the last two), reported by [`LibraryWatcher`].
 ///
 /// `stamp` is the file's stamp as the rescan found it. Compared with the stamp returned by
 /// [`Library::save`] or [`Library::create`] (or held for an open note), it tells the
@@ -54,27 +54,37 @@ pub enum LibraryChange {
     OrderChanged {
         folder: PathBuf,
     },
+    /// A binder appeared or went, with notes or empty; `folder` is its folder. A renamed binder
+    /// gives two: the former name went, the new one appeared. The listing tells which binders
+    /// there are.
+    BinderChanged {
+        folder: PathBuf,
+    },
 }
 
 impl LibraryChange {
-    /// The path the note has now (or had, for `Removed`).
+    /// The path the note has now (or had, for `Removed`); the folder, for a binder.
     pub fn path(&self) -> &Path {
         match self {
             LibraryChange::Created { path, .. }
             | LibraryChange::Changed { path, .. }
             | LibraryChange::Removed { path } => path,
             LibraryChange::Renamed { to, .. } => to,
-            LibraryChange::OrderChanged { folder } => folder,
+            LibraryChange::OrderChanged { folder } | LibraryChange::BinderChanged { folder } => {
+                folder
+            }
         }
     }
 
-    /// The file's stamp after the change (`None` for `Removed`).
+    /// The file's stamp after the change (`None` for `Removed` and for a binder).
     pub fn stamp(&self) -> Option<FileStamp> {
         match self {
             LibraryChange::Created { stamp, .. }
             | LibraryChange::Changed { stamp, .. }
             | LibraryChange::Renamed { stamp, .. } => Some(*stamp),
-            LibraryChange::Removed { .. } | LibraryChange::OrderChanged { .. } => None,
+            LibraryChange::Removed { .. }
+            | LibraryChange::OrderChanged { .. }
+            | LibraryChange::BinderChanged { .. } => None,
         }
     }
 }
@@ -124,14 +134,15 @@ impl Drop for LibraryWatcher {
 type Snapshot = BTreeMap<PathBuf, FileStamp>;
 
 /// What a scan saw: the note files, and the order files of the binders (and their conflict
-/// copies), each with its stamp.
+/// copies), each with its stamp; and the folders of the binders.
 #[derive(Default)]
 struct Scan {
     notes: Snapshot,
     orders: Snapshot,
+    binders: BTreeSet<PathBuf>,
 }
 
-/// Names, times and sizes of every note file and order file.
+/// Names, times and sizes of every note file and order file, and the binders.
 fn scan(root: &Path) -> Scan {
     let mut scan = Scan::default();
     walk::walk(root, |found| match found {
@@ -145,7 +156,9 @@ fn scan(root: &Path) -> Scan {
                 scan.orders.insert(path, stamp);
             }
         }
-        Found::Binder(_) => {}
+        Found::Binder(binder) => {
+            scan.binders.insert(root.join(binder));
+        }
     });
     scan
 }
@@ -163,6 +176,15 @@ fn diff_orders(old: &Snapshot, new: &Snapshot) -> Vec<LibraryChange> {
     folders
         .into_iter()
         .map(|folder| LibraryChange::OrderChanged { folder })
+        .collect()
+}
+
+/// The binders that only one of two scans has: one change each, in path order.
+fn diff_binders(old: &BTreeSet<PathBuf>, new: &BTreeSet<PathBuf>) -> Vec<LibraryChange> {
+    old.symmetric_difference(new)
+        .map(|folder| LibraryChange::BinderChanged {
+            folder: folder.clone(),
+        })
         .collect()
 }
 
@@ -345,6 +367,7 @@ fn run(
             let current = scan(&root);
             let mut changes = diff(&snapshot.notes, &current.notes, &hints.pairs);
             changes.extend(diff_orders(&snapshot.orders, &current.orders));
+            changes.extend(diff_binders(&snapshot.binders, &current.binders));
             snapshot = current;
             hints.pairs.clear();
             first_event = None;
@@ -356,7 +379,7 @@ fn run(
 }
 
 impl Library {
-    /// Watches the library: `on_change` receives batches of changes to note files, at most
+    /// Watches the library: `on_change` receives batches of changes to notes and binders, at most
     /// once per `debounce` of quiet (and at least every few debounces under continuous
     /// activity), on a background thread. Watching stops when the returned value is dropped.
     pub fn watch<F>(&self, debounce: Duration, on_change: F) -> Result<LibraryWatcher, LibraryError>
