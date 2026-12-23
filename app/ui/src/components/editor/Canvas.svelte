@@ -148,6 +148,7 @@
   import type { Ink, InkPoint } from '../../lib/ink';
   import { isDarkPaper, toolOpacity } from '../../lib/live-render';
   import {
+    MAX_NOTE_TIME,
     cssColor,
     equationPathData,
     isBookmarkObject,
@@ -748,7 +749,7 @@
   /** The pen's pressure is recorded, so the line follows it; a mouse or a finger has a constant one. */
   function sample(e: PointerEvent, p: Vec, d: { t0: number; base: number }): InkPoint {
     const pressure = inkPressure(pointerKind(e), e.pressure);
-    return { x: p.x, y: p.y, pressure, t: Math.max(0, Math.round(d.base + (e.timeStamp - d.t0))) };
+    return { x: p.x, y: p.y, pressure, t: Math.min(MAX_NOTE_TIME, Math.max(0, Math.round(d.base + (e.timeStamp - d.t0)))) };
   }
 
   /** The stroke of the shape being dragged as it would be added now, or null while it is too small. */

@@ -8,6 +8,9 @@ import type { InkPoint, Tool } from './ink';
 import type { PathStep } from './text';
 import type { NarrationInfo } from './video';
 
+/** The largest time a note can hold, ms (`Point::t` and `PageObject::t` are `u32`): a note with a later one is refused. */
+export const MAX_NOTE_TIME = 0xffff_ffff;
+
 export interface Rgba {
   r: number;
   g: number;

@@ -15,7 +15,7 @@ import { encodeStrokes } from '../../lib/editor/clipboard';
 import { setLocale } from '../../lib/i18n.svelte';
 import { freshStamp, mockLibrary, notifyLibraryChanged, resetMockLibrary } from '../../lib/mock-data';
 import { mockNarration, mockNarrationOf, mockStagedNarration, resetMockNarration, setMockNarration } from '../../lib/mock-narration';
-import type { Stroke } from '../../lib/note';
+import { MAX_NOTE_TIME, type Stroke } from '../../lib/note';
 import type { NarrationInfo } from '../../lib/video';
 import { openSideTab } from '../side/side-test-helpers';
 import Editor from './Editor.svelte';
@@ -332,6 +332,31 @@ describe('a recording while writing', () => {
     await vi.waitFor(() => expect(saved).toHaveBeenCalled());
     const last = saved.mock.calls.at(-1)![1].strokes.at(-1)!;
     expect(last.points[0].t).toBe(info.startMs + info.durationMs + 500);
+  });
+
+  it('times what is added within what a note can hold when its last ink is at the largest time: drawn, pasted, recorded', async () => {
+    const entry = mockLibrary().notes.get(demoPath(TITLE))!;
+    entry.note = { ...entry.note, strokes: [...entry.note.strokes, slowStroke(12_000, MAX_NOTE_TIME, MAX_NOTE_TIME)] };
+    const { draw, key, startWriting } = await render();
+    await draw(15_000);
+    await draw(16_000);
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { getData: () => encodeStrokes([slowStroke(17_000, 0, 300)]), setData: () => {} } });
+    document.body.dispatchEvent(event);
+    await tick();
+    await startWriting();
+    await vi.advanceTimersByTimeAsync(1000);
+    await draw(18_000);
+    const saved = vi.spyOn(api, 'saveNote');
+    await key('s', { ctrlKey: true });
+    await vi.waitFor(() => expect(saved).toHaveBeenCalled());
+    const added = saved.mock.calls.at(-1)![1].strokes.slice(4).map((s) => s.points.map((p) => p.t));
+    expect(added).toHaveLength(4);
+    // One after the other, each in its rhythm (100 ms, 100 ms, 300 ms, 100 ms), after the ink before the last.
+    expect(added.map((t) => t.at(-1)! - t[0])).toEqual([100, 100, 300, 100]);
+    expect(added.slice(0, 3).map((t) => t[0])).toEqual([5500, 6100, 6700]);
+    expect(added[3][0]).toBeGreaterThanOrEqual(7000 + 1000 + 1000);
+    expect(added[3][0]).toBeLessThan(20_000);
   });
 
   it('pastes at the sound’s current time during the recording (O15)', async () => {

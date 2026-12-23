@@ -12,7 +12,7 @@
  * - `buildShapeStroke`: the whole stroke, in the current ink, colour and width.
  */
 import type { InkPoint, Tool } from '../ink';
-import type { Rgba, Stroke } from '../note';
+import { MAX_NOTE_TIME, type Rgba, type Stroke } from '../note';
 import type { Vec } from './geometry';
 
 export type ShapeKind = 'line' | 'rectangle' | 'ellipse';
@@ -240,14 +240,16 @@ export function shapeDuration(dragMs: number, recording: boolean): number {
 
 /**
  * The points of the path with the pressure `SHAPE_PRESSURE` and times from `base` to `base + durationMs`, in
- * proportion to the distance along the path, so that the replay draws the shape progressively (never going back).
+ * proportion to the distance along the path, so that the replay draws the shape progressively (never going back, nor
+ * past `MAX_NOTE_TIME`).
  */
 export function shapePoints(path: readonly Vec[], base: number, durationMs: number): InkPoint[] {
   const total = pathLength(path);
   let travelled = 0;
   return path.map((p, i) => {
     if (i > 0) travelled += Math.hypot(p.x - path[i - 1].x, p.y - path[i - 1].y);
-    return { x: p.x, y: p.y, pressure: SHAPE_PRESSURE, t: Math.round(base + (total > 0 ? (durationMs * travelled) / total : 0)) };
+    const t = Math.round(base + (total > 0 ? (durationMs * travelled) / total : 0));
+    return { x: p.x, y: p.y, pressure: SHAPE_PRESSURE, t: Math.min(MAX_NOTE_TIME, t) };
   });
 }
 

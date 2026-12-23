@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import { MAX_NOTE_TIME } from '../note';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { instantiateInk, type Ink } from '../ink';
@@ -41,6 +42,13 @@ const ellipse = (spec: ReturnType<typeof resolveShape>) => {
   if (spec?.kind !== 'ellipse') throw new Error(`not an ellipse: ${JSON.stringify(spec)}`);
   return spec;
 };
+
+describe('shapePoints near the largest time a note can hold', () => {
+  it('never passes it', () => {
+    const points = shapePoints([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 200, y: 0 }], MAX_NOTE_TIME - 100, 400);
+    expect(points.map((p) => p.t)).toEqual([MAX_NOTE_TIME - 100, MAX_NOTE_TIME, MAX_NOTE_TIME]);
+  });
+});
 
 describe('the options of one stroke', () => {
   it('Shift inverts « Forme régulière » and Alt « Depuis le centre », and nothing inverts the snapping', () => {

@@ -181,7 +181,7 @@
   } from '../../lib/editor/split';
   import { defaultWindowClose, type WindowClose } from '../../lib/editor/window-close';
   import { EditorProjection } from '../../lib/editor/projection.svelte';
-  import { WritingClock, lastSampleTime, nextStrokeBase, noteSoundEnd, writingOrigin } from '../../lib/editor/writing-clock';
+  import { STROKE_ROOM_MS, WritingClock, lastTimeWithRoom, nextStrokeBase, noteSoundEnd, writingOrigin } from '../../lib/editor/writing-clock';
   import { largestFittingDpi } from '../../lib/export-options';
   import { currentLocale, t } from '../../lib/i18n.svelte';
   import { share } from '../../lib/share-state.svelte';
@@ -2036,7 +2036,7 @@
   function pasteTime(note: Note): number | undefined {
     if (writingClock) return writingClock.noteTime(performance.now());
     const end = noteSoundEnd(strokeNarration);
-    return end !== null && end > lastSampleTime(note) ? nextStrokeBase(note, strokeNarration) : undefined;
+    return end !== null && end > lastTimeWithRoom(note, STROKE_ROOM_MS) ? nextStrokeBase(note, strokeNarration) : undefined;
   }
 
   /**
