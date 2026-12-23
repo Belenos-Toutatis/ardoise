@@ -1,5 +1,6 @@
 /** The export dialog's choices, remembered on this computer between two exports. */
-import type { ExportFormat, ExportOptions, Note, PageSize } from './note';
+import { isDarkPaper } from './live-render';
+import { isDrawnObject, isTextObject, type ExportFacts, type ExportFormat, type ExportOptions, type Note, type PageSize, type Rgba } from './note';
 
 export const DPI_CHOICES = [96, 150, 300] as const;
 export const FORMATS: readonly ExportFormat[] = ['png', 'jpg', 'webp', 'svg', 'pdf'];
@@ -100,20 +101,27 @@ export function saveChoice(choice: ExportChoice): void {
   }
 }
 
-/**
- * What the layers of `note` mean for an export: how many visible layers hold ink (a stroke whose layer has no
- * entry counts as visible, as in the renderer) and whether a hidden layer holds ink.
- */
-export function layerInk(note: Note): { visible: number; hidden: boolean } {
-  const visible = new Set<number>();
-  let hidden = false;
-  for (const stroke of note.strokes) {
-    if (stroke.points.length === 0) continue;
-    const layer = note.layers[stroke.layer];
-    if (!layer || layer.visible) visible.add(stroke.layer);
-    else hidden = true;
-  }
-  return { visible: visible.size, hidden };
+/** Content whose red, green and blue all reach this value, once over white, is lost on a white page (`notes.rs` in Rust). */
+const LIGHT_ON_WHITE = 200;
+
+function isLightOnWhite({ r, g, b, a }: Rgba): boolean {
+  return [r, g, b].every((v) => Math.round((v * a + 255 * (255 - a)) / 255) >= LIGHT_ON_WHITE);
+}
+
+/** What `api.exportFacts` tells of a note of the library, for a note in memory (`export_facts_of` in Rust). */
+export function exportFacts(note: Note): ExportFacts {
+  const drawn: { layer: number; color: Rgba }[] = [
+    ...note.strokes.filter((stroke) => stroke.points.length > 0),
+    ...(note.objects ?? []).filter(isDrawnObject).filter((object) => !isTextObject(object) || object.text.trim() !== ''),
+  ];
+  const shown = drawn.filter(({ layer }) => note.layers[layer]?.visible ?? true);
+  return {
+    page: note.page,
+    visibleLayers: new Set(shown.map(({ layer }) => layer)).size,
+    hiddenContent: shown.length < drawn.length,
+    darkPaper: isDarkPaper(note.background.paper),
+    lightInk: shown.some(({ color }) => isLightOnWhite(color)),
+  };
 }
 
 /** File name of a note's export: the note file's name without `.ardoise`. */

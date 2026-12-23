@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n.svelte';
 import type { FileStamp } from '../../lib/note';
 import type { NarrationSaved, NarrationStatus } from '../../lib/video';
-import { NarrationRecorder, type RecorderCommands } from './recorder.svelte';
+import { NarrationRecorder, STATUS_POLL_MS, type RecorderCommands } from './recorder.svelte';
 
 const STAMP: FileStamp = { modified: { secs_since_epoch: 1, nanos_since_epoch: 0 }, len: 10 };
 const SAVED: NarrationSaved = { stamp: STAMP, durationMs: 1500, pages: 0 };
@@ -156,5 +156,54 @@ describe('narration recorder: a recording that cannot be saved', () => {
     narrationStatus.mockResolvedValue(status());
     await recorder.refreshPending();
     expect(recorder.pending).toBe(false);
+  });
+});
+
+describe('narration recorder: a microphone that gives no sound', () => {
+  it('tells what is wrong while it lasts, and tells each fault once per recording', async () => {
+    vi.useFakeTimers();
+    try {
+      let now: Partial<NarrationStatus> = { capture: 'receiving' };
+      const ontrouble = vi.fn();
+      const recorder = new NarrationRecorder(scripted({ narrationStatus: async () => status({ state: 'recording', ...now }) }), ontrouble);
+      const started = recorder.start(null, { kind: 'live' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await started).toBe(true);
+      const next = async (over: Partial<NarrationStatus>) => {
+        now = over;
+        await vi.advanceTimersByTimeAsync(STATUS_POLL_MS * 2);
+        return recorder.trouble;
+      };
+      expect(await next({ capture: 'waiting' })).toBeNull();
+      expect(await next({ capture: 'receiving' })).toBeNull();
+      expect(ontrouble).not.toHaveBeenCalled();
+
+      const noData = { key: 'narration.status.noData' };
+      expect(await next({ capture: 'noData' })).toEqual(noData);
+      expect(await next({ capture: 'receiving' })).toBeNull();
+      await next({ capture: 'noData' });
+      expect(ontrouble.mock.calls).toEqual([[noData]]);
+
+      const failed = { key: 'narration.status.failed', params: { detail: 'unplugged' } };
+      expect(await next({ capture: 'failed', failure: 'unplugged' })).toEqual(failed);
+      expect(ontrouble.mock.calls).toEqual([[noData], [failed]]);
+      expect(await next({ capture: 'failed' })).toEqual({ key: 'narration.status.failedUnknown' });
+      expect(ontrouble).toHaveBeenCalledTimes(2);
+      expect(await next({ capture: 'silent' })).toEqual({ key: 'narration.status.silent' });
+
+      // The recording over, nothing is wrong any more; the next one tells again.
+      await recorder.stop(true, null);
+      expect(recorder.trouble).toBeNull();
+      ontrouble.mockClear();
+      now = { capture: 'noData' };
+      const again = recorder.start(null, { kind: 'live' });
+      await vi.advanceTimersByTimeAsync(STATUS_POLL_MS);
+      expect(await again).toBe(true);
+      await vi.advanceTimersByTimeAsync(STATUS_POLL_MS);
+      expect(ontrouble.mock.calls).toEqual([[noData]]);
+      recorder.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

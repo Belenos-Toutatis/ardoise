@@ -121,7 +121,10 @@
     },
     "tagsDialog": {
       "title": "Étiquettes",
-      "ofNotes": "Étiquettes de ces notes"
+      "ofNotes": {
+        "one": "Étiquettes de cette note",
+        "other": "Étiquettes de ces notes"
+      }
     },
     "summary": {
       "button": "Sommaire",
@@ -160,7 +163,6 @@
       "from": "Emplacement d'origine",
       "deleted": "Supprimée le",
       "actions": "Actions",
-      "untitled": "(sans titre)",
       "restore": "Restaurer",
       "purge": "Supprimer définitivement",
       "confirmPurge": "Supprimer définitivement « {title} » ?",
@@ -185,7 +187,8 @@
       "running": "Assemblage…",
       "error": "Impossible d'assembler les notes : {message}",
       "done": "Nouvelle note créée : {title}",
-      "progress": "Assemblage de {count} notes…"
+      "progress": "Assemblage de {count} notes…",
+      "narrations": "Les narrations ne sont pas reprises dans la nouvelle note : elles restent dans les notes d'origine."
     },
     "duplicate": {
       "word": "copie",
@@ -416,7 +419,8 @@
         "one": "Suppression du classeur annulée : « {name} » est rétabli avec sa note.",
         "other": "Suppression du classeur annulée : « {name} » est rétabli avec ses {count} notes."
       },
-      "restoredEmpty": "Suppression du classeur annulée : « {name} » est rétabli."
+      "restoredEmpty": "Suppression du classeur annulée : « {name} » est rétabli.",
+      "orderLost": "« {name} » est rétabli, mais l'ordre que vous aviez donné à ses notes n'a pas pu être remis : {message}"
     },
     "printNone": "Sélectionnez des notes à imprimer, ou ouvrez un classeur."
   },
@@ -990,6 +994,10 @@
     "narrationTooLong": "La narration de la page et le nouveau son dépasseraient 4 heures : la narration reste telle quelle, et le nouveau son est gardé à part, dans {detail}",
     "narrationUnreadable": "La narration de la page ne peut pas être lue : elle reste telle quelle, et le nouveau son est gardé à part, dans {detail}",
     "narrationNotKept": "Le nouveau son n'a pas pu rejoindre la narration de la page, ni être gardé à part ({detail}).",
+    "narrationNoPage": "Aucune page de la séance ne contient de tracé : le son n'a rejoint aucune note, il est gardé dans {detail}",
+    "narrationPartlyKept": "Le son des pages sans tracé n'a rejoint aucune note : l'enregistrement entier est gardé dans {detail}",
+    "narrationSessionGone": "Une autre séance de mode direct a remplacé celle de cet enregistrement. Son fichier est signalé dans la bibliothèque.",
+    "keptRecordingFailed": "le fichier de l'enregistrement ne peut pas être affiché ou supprimé ({detail})",
     "openh264DownloadFailed": "le téléchargement d'OpenH264 a échoué ({detail}) ; vérifiez la connexion à internet puis réessayez",
     "noNarration": "Cette note n'a pas de narration.",
     "emptyRecording": "Le micro n'a rien enregistré.",
@@ -1065,7 +1073,8 @@
     "unsaved": "Modifications non enregistrées",
     "saveError": "Impossible d'enregistrer la note : {message}",
     "conflictTitle": "Vos modifications n'ont pas été enregistrées",
-    "conflictHint": "Vos modifications sont toujours affichées ici, mais les enregistrer écraserait l'autre version. Enregistrez-les comme une copie pour ne rien perdre, ou revenez à la bibliothèque et rouvrez la note pour voir sa dernière version.",
+    "conflictChanged": "Cette note a été modifiée ailleurs, sans doute sur un autre ordinateur : l'enregistrer écraserait l'autre version. Vos modifications sont toujours affichées ici ; enregistrez-les comme une copie pour ne rien perdre.",
+    "conflictMissing": "Cette note n'est plus dans la bibliothèque : elle a peut-être été supprimée ou déplacée sur un autre ordinateur. Vos modifications sont toujours affichées ici ; enregistrez-les comme une copie pour ne rien perdre.",
     "dismiss": "Fermer",
     "saveCopy": "Enregistrer comme copie",
     "copyTitle": "{title} (copie)",
@@ -1538,18 +1547,19 @@
       "mode": "Mode de découpe",
       "modeTime": "À un instant",
       "modeZone": "Selon une zone",
-      "timeHint": "Tout ce qui a été écrit à partir de cet instant passe dans une nouvelle note. Les traits concernés sont en couleur sur la page.",
+      "timeHint": "Tout ce qui a été écrit à partir de cet instant passe dans une nouvelle note. Ce qui part est en couleur sur la page.",
       "instant": "Instant de la découpe",
       "instantAt": "Instant : {time} sur {total}",
-      "zoneHint": "Tracez sur la page, comme avec le lasso, la zone à détacher : les traits qui s'y trouvent en grande partie passeront dans la nouvelle note.",
-      "zoneTraced": "Les traits en couleur passeront dans la nouvelle note. Tracez de nouveau pour changer la zone.",
+      "zoneHint": "Tracez sur la page, comme avec le lasso, la zone à détacher : les traits, les textes et les équations qui s'y trouvent en grande partie passeront dans la nouvelle note.",
+      "zoneTraced": "Ce qui est en couleur passera dans la nouvelle note. Tracez de nouveau pour changer la zone.",
       "retrace": "Effacer la zone",
-      "counts": "Traits qui restent ici : {kept} · traits qui partent : {moved}",
-      "nothing": "Rien à découper ainsi : chaque note doit garder au moins un trait.",
+      "counts": "Éléments qui restent ici : {kept} · éléments qui partent : {moved}",
+      "nothing": "Rien à découper ainsi : chaque note doit garder au moins un trait, un texte ou une équation.",
       "newTitle": "Titre de la nouvelle note",
       "titleTime": "{title} (suite)",
       "titleZone": "{title} (extrait)",
       "dirtyHint": "Vos modifications non enregistrées seront enregistrées avec la découpe.",
+      "narration": "La narration reste ici en entier : la nouvelle note n'en aura pas.",
       "error": "Impossible de découper la note : {message}",
       "confirm": "Découper",
       "running": "Découpe…",
@@ -1655,6 +1665,7 @@
     "dot": {
       "warn": "un calque utilisé est masqué",
       "rec": "enregistrement en cours",
+      "fault": "enregistrement en cours, mais aucun son ne vient du micro",
       "live": "projection ou partage en cours"
     },
     "help": {
@@ -1777,6 +1788,8 @@
     },
     "pending": {
       "title": "Enregistrement en attente",
+      "from": "Il a été fait dans la note « {name} ».",
+      "replaceQuestion": "Cette note a déjà une narration ({duration}). La remplacer par l'enregistrement en attente ?",
       "message": "La narration n'a pas pu être ajoutée à la note, mais elle est conservée. Réglez le problème (par exemple en rouvrant la note ou en enregistrant une copie), puis réessayez.",
       "messageElsewhere": "Un enregistrement n'a pas pu être ajouté à sa note, mais il est conservé. Ouvrez une note dans l'éditeur pour le réessayer (Relecture, puis Enregistrer une narration), ou abandonnez-le.",
       "retry": "Réessayer",
@@ -1795,6 +1808,21 @@
       "deleteNo": "Non, la garder",
       "deleted": "Narration supprimée.",
       "deleteFailed": "La narration n'a pas pu être supprimée : {message}"
+    },
+    "kept": {
+      "title": "Enregistrements du micro qui n'ont pas entièrement rejoint leurs notes : {count}",
+      "message": "Le son est gardé sur ce PC, dans un fichier que vous pouvez écouter ou copier ailleurs. Ardoise s'est fermé trop tôt, ou une partie du son n'avait pas de note où aller (une page sans tracé, par exemple).",
+      "live": "Mode direct",
+      "note": "Note « {title} »",
+      "date": "{date}",
+      "dateLength": "{date}, durée {duration}",
+      "show": "Afficher dans l'Explorateur",
+      "keep": "Ne plus signaler",
+      "keepHint": "Le fichier reste où il est ; Ardoise n'en parle plus.",
+      "delete": "Supprimer",
+      "deleteConfirm": "Supprimer définitivement cet enregistrement ?",
+      "deleteYes": "Oui, supprimer",
+      "deleteNo": "Non, le garder"
     }
   },
   "summaryChoices": {
@@ -2180,13 +2208,21 @@
     "retry": "Réessayer",
     "stop": "Terminer",
     "stopping": "Enregistrement…",
+    "savingSound": {
+      "stopping": "Le son de la séance rejoint ses notes. Pour une longue leçon, cela peut prendre une à deux minutes.",
+      "before": "Le son de la séance précédente rejoint ses notes, le mode direct démarre juste après.",
+      "closing": "Le son de la séance rejoint ses notes, puis Ardoise se ferme.",
+      "closeNow": "Fermer maintenant",
+      "closeNowHint": "Le son reste dans un fichier de ce PC, signalé dans la bibliothèque au prochain démarrage."
+    },
     "stopHint": "Termine le mode direct : chaque page est enregistrée comme une note de la bibliothèque.",
     "stopFailed": "Le mode direct ne s'est pas arrêté correctement.",
     "closeAnyway": "Fermer quand même",
     "stopped": {
       "narration": "La narration n'a pas pu être ajoutée aux pages"
     },
-    "recordingLost": "La narration en cours d'enregistrement n'a pas pu être conservée : {message}",
+    "previousNarration": "La narration de la séance précédente n'a pas pu être ajoutée à ses pages",
+    "recordingLost": "La narration n'a pas pu rejoindre ses notes : {message}",
     "saved": {
       "none": "Aucune note enregistrée pour l'instant",
       "one": "1 note enregistrée",
@@ -2346,7 +2382,11 @@
       "hint": "Le son est découpé page par page et enregistré avec chaque note ; la relecture de la note le rejoue.",
       "savedOne": "Narration enregistrée sur 1 page.",
       "savedMany": "Narration enregistrée sur {count} pages.",
-      "savedNone": "Aucune page de la séance ne contient de tracé : la narration n'a pas été conservée."
+      "savedNone": "Aucune page de la séance ne contient de tracé : la narration n'a pas été conservée.",
+      "savedNoneKept": "Aucune page de la séance ne contient de tracé : la narration n'a rejoint aucune note. Son fichier est signalé dans la bibliothèque.",
+      "leftOutKept": "Le son des pages sans tracé ({duration}) n'a rejoint aucune note : l'enregistrement entier reste dans un fichier, signalé dans la bibliothèque.",
+      "leftOut": "Le son des pages sans tracé ({duration}) n'a rejoint aucune note et n'a pas pu être gardé.",
+      "noSound": "La narration n'enregistre aucun son."
     },
     "clearDone": "Page effacée.",
     "clearUndo": "Annuler l'effacement",
@@ -2562,6 +2602,8 @@
       "remove": "Retirer l'image",
       "importing": "Import en cours…",
       "failed": "Impossible de mettre ce fichier en fond : {message}",
+      "otherPage": "« {name} » n'a pas été mis en fond : une autre page a été ouverte pendant sa préparation. Choisissez-le de nouveau sur la page voulue.",
+      "pageLocked": "« {name} » n'a pas été mis en fond : la relecture ou la découpe a été ouverte pendant sa préparation. Fermez-la, puis choisissez-le de nouveau.",
       "orientationOffer": "Cette image est en {image} et la note en {note}. Passer la note en {image} ?",
       "switchOrientation": "Passer la note en {orientation}",
       "keepOrientation": "Garder en {orientation}",

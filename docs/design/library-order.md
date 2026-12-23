@@ -75,7 +75,7 @@ their times are offsets from `created`. The same date writes nothing. Dates befo
   dropped, at most 100 000): the interface sends the notes of the binder in the order shown. An id of a note that is not
   there any more is therefore not kept: a note restored from the trash arrives at the end, like any arrival. Atomic
   (temporary file in the folder, then rename), and checked against the file it replaces (`write_atomic_checked`,
-  three attempts, then `orderConflict`). Storing the order the file already holds writes nothing. `set_binder_order_if(binder, expected, ids)` is the same write over a given order only (the undo of a rearrangement): `orderChanged` when the order read is not `expected`, nothing written.
+  three attempts, then `orderConflict`). Storing the order the file already holds writes nothing. `set_binder_order_if(binder, expected, ids)` is the same write over a given order only (the undo of a rearrangement): `orderChanged` when the order read is not `expected`, nothing written. An empty `expected` means no order (a deleted binder brought back).
 
 ### Conflicts
 
@@ -94,10 +94,12 @@ The copies are not notes and never appear among the library's conflict cards (`L
   interface.
 - The watcher snapshots the order files next to the notes and reports `LibraryChange::OrderChanged { folder }` when one
   appears, changes or goes (an order brought by Nextcloud from another computer shows at once). The interface refreshes
-  its listing on any change, as it already does.
+  its listing on any change, as it already does. It reports the binders too (`LibraryChange::BinderChanged { folder }`: a
+  folder that appears, changes name or goes, even empty).
 - Deleting a binder trashes its notes, then removes the folders left empty. A folder that holds nothing but its order file
   (and copies of it) counts as empty: the order files go with it (`remove_if_only_order_files`). A folder with another file
-  keeps its order.
+  keeps its order. The undo of the deletion writes the orders again, read before it (`interface.md`, « Undoing in the
+  library »).
 
 ### On screen
 

@@ -3,7 +3,7 @@
    * « Étiquettes… » (the card menu): adds a tag to the notes the menu acted on, removes one they carry, or picks one that
    * exists in the library; the colour of a tag is set here too. Each change is made at once.
    */
-  import { currentLocale, t } from '../../lib/i18n.svelte';
+  import { currentLocale, t, tn } from '../../lib/i18n.svelte';
   import { displayTitle, tagsOfNotes } from '../../lib/library-logic';
   import type { LibraryState } from '../../lib/library-state.svelte';
   import Modal from '../Modal.svelte';
@@ -54,7 +54,7 @@
     <p class="muted small">{t('library.selection.tagHint')}</p>
 
     {#if noteTags.length > 0}
-      <h3 class="mini-heading">{t('library.tagsDialog.ofNotes')}</h3>
+      <h3 class="mini-heading">{tn('library.tagsDialog.ofNotes', notes.length)}</h3>
       <ul class="chips">
         {#each noteTags as entry (entry.tag)}
           {@const color = lib.tagColors.of(entry.tag)}

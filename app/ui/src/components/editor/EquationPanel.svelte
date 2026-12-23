@@ -25,6 +25,7 @@
     left,
     top,
     width,
+    maxHeight,
     convert,
     onplace,
     oncancel,
@@ -43,6 +44,8 @@
     left: number;
     top: number;
     width: number;
+    /** How tall it may be there, pixels: it scrolls beyond, its buttons always in sight. */
+    maxHeight?: number;
     /** LaTeX to drawing (tests); MathJax by default. */
     convert?: TexConverter;
     onplace: (latex: string, drawing: EquationDrawing) => void;
@@ -218,6 +221,7 @@
   data-slot="equation-panel"
   data-state={ready ? 'ready' : converting ? 'converting' : problem ? 'error' : 'empty'}
   style="left: {left}px; top: {top}px; width: {width}px;"
+  style:max-height={maxHeight === undefined ? undefined : `${maxHeight}px`}
 >
   <h3 class="title" id="equation-panel-title">{editing ? t('editor.equation.titleEdit') : t('editor.equation.title')}</h3>
   <label class="field-label" for="equation-source">{t('editor.equation.field')}</label>
@@ -278,11 +282,17 @@
     flex-direction: column;
     gap: 0.4rem;
     padding: 0.75rem;
+    overflow: auto;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--surface);
     color: var(--text);
     box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
+  }
+
+  /* Too tall for its place, the panel scrolls: nothing in it is squeezed. */
+  .equation-panel > * {
+    flex-shrink: 0;
   }
 
   .title {
@@ -363,10 +373,16 @@
     overflow-wrap: anywhere;
   }
 
+  /* At the bottom of what shows of the panel, over what scrolls (the negative margins cover the panel's own padding). */
   .actions {
+    position: sticky;
+    bottom: 0;
     display: flex;
     justify-content: flex-end;
     gap: 0.5rem;
+    margin: 0 -0.75rem -0.75rem;
+    padding: 0.4rem 0.75rem 0.75rem;
+    background: var(--surface);
   }
 
   .actions .button {

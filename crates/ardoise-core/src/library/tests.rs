@@ -175,6 +175,37 @@ fn create_refuses_invalid_notes_and_binders() {
     assert_eq!(names_in(dir.path()), ["_ardoise"]);
 }
 
+/// The folder renamed, moved, or on a drive that went away: a note or a binder created then would
+/// make an empty folder under its name, not a library, and the notes would seem lost.
+#[test]
+fn nothing_is_created_in_a_library_whose_folder_went_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Notes");
+    fs::create_dir(&root).unwrap();
+    init(&root).unwrap();
+    let library = Library::open(&root).unwrap();
+    library
+        .create(Path::new("Classe"), &note_file("a", "Un"))
+        .unwrap();
+    let away = dir.path().join("Notes 2026");
+    fs::rename(&root, &away).unwrap();
+    for binder in ["", "Classe", "Nouveau"] {
+        let error = library
+            .create(Path::new(binder), &note_file("b", "Deux"))
+            .unwrap_err();
+        assert_eq!(error.code(), "libraryAccess", "{binder}: {error}");
+        let error = library.create_binder(Path::new(binder)).unwrap_err();
+        assert_eq!(error.code(), "libraryAccess", "{binder}: {error}");
+        assert!(!root.exists(), "{binder}");
+    }
+    // Back under its name, it takes notes again.
+    fs::rename(&away, &root).unwrap();
+    library
+        .create(Path::new("Classe"), &note_file("b", "Deux"))
+        .unwrap();
+    assert_eq!(library.list().notes.len(), 2);
+}
+
 #[test]
 fn list_reads_metadata_and_reports_problems() {
     let (dir, library) = new_library();
@@ -1179,8 +1210,13 @@ fn watch_reports_note_changes() {
         path: created.path.clone(),
         stamp: created.stamp,
     });
+    // Its binder is new too.
+    let binder = LibraryChange::BinderChanged {
+        folder: dir.path().join("Classe"),
+    };
     assert!(
-        seen.iter().all(|c| c.path() == created.path),
+        seen.iter()
+            .all(|c| c.path() == created.path || *c == binder),
         "unexpected changes: {seen:?}"
     );
 
@@ -1241,6 +1277,30 @@ fn watch_follows_renamed_binders_and_external_copies() {
     );
     fs::remove_file(&copy).unwrap();
     watched.wait_for(&LibraryChange::Removed { path: copy });
+}
+
+#[test]
+fn watch_reports_empty_binders_that_appear_change_name_or_go() {
+    let (dir, library) = new_library();
+    let mut watched = Watched::start(&library);
+    let folder = |name: &str| dir.path().join(name);
+    let changed = |name: &str| LibraryChange::BinderChanged {
+        folder: folder(name),
+    };
+    // Made in the Explorer, or brought by the sync: no note file changes.
+    fs::create_dir_all(folder("Classe").join("3e B")).unwrap();
+    watched.wait_for(&changed("Classe/3e B"));
+    fs::rename(folder("Classe"), folder("Cours")).unwrap();
+    let seen = watched.wait_for(&changed("Cours"));
+    assert!(seen.contains(&changed("Classe")), "{seen:?}");
+    fs::remove_dir_all(folder("Cours")).unwrap();
+    watched.wait_for(&changed("Cours"));
+    // The folders of the library itself, and hidden ones, are no binders.
+    fs::create_dir(library.meta_dir().join("autre")).unwrap();
+    fs::create_dir(folder(".cache")).unwrap();
+    fs::create_dir(folder("Fin")).unwrap();
+    let seen = watched.wait_for(&changed("Fin"));
+    assert_eq!(seen, [changed("Fin")]);
 }
 
 #[test]

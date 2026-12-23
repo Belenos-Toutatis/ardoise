@@ -11,8 +11,10 @@
  *   and the sound heard at the same wall instant then share their note time.
  * - After a recording, a new stroke goes after the end of a note-time narration too (`nextStrokeBase`, O14), so that
  *   it is not replayed during the sound; a replay narration (in replay time) keeps the editor's rule.
+ * - No time passes `MAX_NOTE_TIME`. A note may have ink there already (an Inkspace page written over more than 49 days):
+ *   what is added goes after the last ink that leaves it room, and keeps its rhythm in the replay.
  */
-import type { Note } from '../note';
+import { MAX_NOTE_TIME, type Note } from '../note';
 import type { NarrationInfo } from '../video';
 
 /**
@@ -24,17 +26,29 @@ export const WRITING_GAP_MS = 1000;
 /** Note time between the end of a note and a stroke drawn in the editor outside a recording, ms (the editor's rule). */
 export const STROKE_GAP_MS = 500;
 
-/** The time of the last sample of the note, or of its last page object (a text frame appears at its time; a bookmark is not part of the writing), every layer counted; -1 without any. */
-export function lastSampleTime(note: Note): number {
+/** Room kept before `MAX_NOTE_TIME` for a stroke drawn, and for a recording, ms. */
+export const STROKE_ROOM_MS = 3_600_000;
+const RECORDING_ROOM_MS = 24 * 3_600_000;
+
+/**
+ * The time of the last sample of the note, or of its last page object (a text frame appears at its time; a bookmark is
+ * not part of the writing), every layer counted; -1 without any. With `until`, of those no later than it.
+ */
+export function lastSampleTime(note: Note, until = Infinity): number {
   let last = -1;
-  for (const stroke of note.strokes) for (const p of stroke.points) if (p.t > last) last = p.t;
-  for (const object of note.objects ?? []) if (object.kind !== 'bookmark' && object.t > last) last = object.t;
+  for (const stroke of note.strokes) for (const p of stroke.points) if (p.t > last && p.t <= until) last = p.t;
+  for (const object of note.objects ?? []) if (object.kind !== 'bookmark' && object.t > last && object.t <= until) last = object.t;
   return last;
+}
+
+/** The time after which something `room` ms long goes: the note's last one, or the last that leaves this room before `MAX_NOTE_TIME`. */
+export function lastTimeWithRoom(note: Note, room: number): number {
+  return lastSampleTime(note, MAX_NOTE_TIME - room);
 }
 
 /** Note time at which a writing recording starts: after the note's ink (hidden layers included), or 0 without ink. */
 export function writingOrigin(note: Note): number {
-  const last = lastSampleTime(note);
+  const last = lastTimeWithRoom(note, RECORDING_ROOM_MS);
   return last < 0 ? 0 : last + WRITING_GAP_MS;
 }
 
@@ -50,7 +64,7 @@ export function noteSoundEnd(narration: NarrationInfo | null | undefined): numbe
  */
 export function nextStrokeBase(note: Note, narration: NarrationInfo | null | undefined): number {
   const end = noteSoundEnd(narration);
-  return Math.max(lastSampleTime(note), end ?? -Infinity) + STROKE_GAP_MS;
+  return Math.min(MAX_NOTE_TIME, Math.max(lastTimeWithRoom(note, STROKE_ROOM_MS), end ?? -Infinity) + STROKE_GAP_MS);
 }
 
 /** What `Canvas` asks of a clock: the note time of a pointer event. */
@@ -81,6 +95,6 @@ export class WritingClock implements StrokeClock {
 
   /** The note time of a pointer event's `timeStamp` (or of `performance.now()`). */
   noteTime(timeStamp: number): number {
-    return this.origin + (timeStamp - this.startedAt);
+    return Math.min(MAX_NOTE_TIME, this.origin + (timeStamp - this.startedAt));
   }
 }

@@ -204,6 +204,52 @@ describe('the text tool', () => {
     expect(v.undoButton().disabled).toBe(true);
   });
 
+  it('never writes an empty frame while it is typed, and the typing goes on', async () => {
+    const v = await render();
+    v.tool('Texte').click();
+    await tick();
+    await v.tap(6000, 9000);
+    await v.type('Bonjour');
+    await v.key('Escape', {}, v.field()!);
+    expect(await v.saved()).toHaveLength(1);
+    // A new frame, nothing typed yet: nothing to save, and the typing goes on.
+    await v.tap(6000, 15000);
+    expect(v.dirty()).toBe('no');
+    expect(await v.saved()).toMatchObject([{ text: 'Bonjour' }]);
+    expect(v.field()).not.toBeNull();
+    await v.type('Suite');
+    expect(await v.saved()).toMatchObject([{ text: 'Bonjour' }, { text: 'Suite' }]);
+    await v.type('');
+    expect(await v.saved()).toMatchObject([{ text: 'Bonjour' }]);
+    await v.key('Escape', {}, v.field()!);
+    expect(v.frames()).toHaveLength(1);
+    expect(v.dirty()).toBe('no');
+    // A frame of the note, emptied: it is not in the file, nothing is left to save, and one undo brings it back.
+    await v.tap(6100, 9000);
+    await v.type(' ');
+    expect(v.dirty()).toBe('yes');
+    expect(await v.saved()).toEqual([]);
+    await v.key('Escape', {}, v.field()!);
+    expect(v.dirty()).toBe('no');
+    v.undoButton().click();
+    await tick();
+    expect(await v.saved()).toMatchObject([{ text: 'Bonjour' }]);
+  });
+
+  it('saves what a frame holds while it is typed, and the typing goes on', async () => {
+    const v = await render();
+    v.tool('Texte').click();
+    await tick();
+    await v.tap(6000, 9000);
+    await v.type('Bon');
+    await v.key('s', { ctrlKey: true }, v.field()!);
+    await vi.waitFor(() => expect(v.dirty()).toBe('no'));
+    expect(v.field()).not.toBeNull();
+    await v.type('Bonjour');
+    await v.key('Escape', {}, v.field()!);
+    expect(await v.saved()).toMatchObject([{ text: 'Bonjour' }]);
+  });
+
   it('keeps every key typed in the frame away from the editor shortcuts', async () => {
     const v = await render();
     v.tool('Texte').click();

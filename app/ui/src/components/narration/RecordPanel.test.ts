@@ -11,6 +11,16 @@ import { monitorSettled } from './MicrophonePicker.svelte';
 import RecordPanel from './RecordPanel.svelte';
 import { NarrationRecorder, type RecorderCommands } from './recorder.svelte';
 
+const IDLE: NarrationStatus = {
+  state: 'idle',
+  capture: null,
+  level: { peak: 0, rms: 0 },
+  elapsedMs: 0,
+  device: null,
+  failure: null,
+  pending: false,
+};
+
 let cleanup: (() => void) | null = null;
 
 beforeEach(() => {
@@ -24,7 +34,7 @@ afterEach(async () => {
   await monitorSettled();
 });
 
-function render(props: { replaces?: boolean; replacedMs?: number | null } = {}) {
+function render(props: { replaces?: boolean; replacedMs?: number | null; recorder?: NarrationRecorder; onretry?: () => void } = {}) {
   const target = document.createElement('div');
   document.body.append(target);
   const onstart = vi.fn();
@@ -107,6 +117,61 @@ describe('the replace question', () => {
     );
     expect(action('narration-replace-yes')!.textContent?.trim()).toBe('Replace');
     expect(action('narration-replace-no')!.textContent?.trim()).toBe('Keep the old one');
+  });
+});
+
+describe('a recording that waits to be saved', () => {
+  const waiting = async (from?: string) => {
+    const commands = {
+      narrationStatus: vi.fn(async () => ({ ...IDLE, pending: true, ...(from === undefined ? {} : { pendingFrom: from }) })),
+      narrationRetry: vi.fn(),
+      narrationDiscard: vi.fn(async () => undefined),
+    };
+    const recorder = new NarrationRecorder(commands as unknown as RecorderCommands);
+    await recorder.refreshPending();
+    return recorder;
+  };
+
+  it('goes at once into a note without a narration', async () => {
+    const onretry = vi.fn();
+    const { action, q } = render({ recorder: await waiting(), onretry });
+    action('narration-retry')!.click();
+    await tick();
+    expect(onretry).toHaveBeenCalledTimes(1);
+    expect(q('[data-slot="replace-question"]')).toBeNull();
+  });
+
+  it('asks before it replaces the narration of the open note', async () => {
+    const onretry = vi.fn();
+    const { action, q } = render({ recorder: await waiting(), onretry, replaces: true, replacedMs: 83_000 });
+    action('narration-retry')!.click();
+    await tick();
+    expect(onretry).not.toHaveBeenCalled();
+    expect(q('[data-slot="replace-question"]')?.textContent).toContain(
+      "Cette note a déjà une narration (1:23). La remplacer par l'enregistrement en attente ?",
+    );
+    await vi.waitFor(() => expect(document.activeElement).toBe(action('narration-replace-no')));
+    action('narration-replace-no')!.click();
+    await tick();
+    expect(onretry).not.toHaveBeenCalled();
+    expect(q('[data-slot="replace-question"]')).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(action('narration-retry')));
+
+    action('narration-retry')!.click();
+    await tick();
+    action('narration-replace-yes')!.click();
+    expect(onretry).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the note it was made for, with or without a retry', async () => {
+    const editor = render({ recorder: await waiting('Cours de physique'), onretry: vi.fn() });
+    expect(editor.q('[data-slot="pending-from"]')?.textContent).toBe('Il a été fait dans la note « Cours de physique ».');
+    cleanup?.();
+    setLocale('en');
+    const live = render({ recorder: await waiting('Cours de physique') });
+    expect(live.q('[data-slot="pending-from"]')?.textContent).toBe('It was made in the note “Cours de physique”.');
+    cleanup?.();
+    expect(render({ recorder: await waiting() }).q('[data-slot="pending-from"]')).toBeNull();
   });
 });
 

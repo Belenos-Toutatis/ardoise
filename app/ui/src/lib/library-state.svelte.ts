@@ -7,16 +7,18 @@ import { api, errorMessage, followHandwritingStatus, onLibraryChanged } from './
 import { dragOutSupported } from './drag-out';
 import type { HandwritingHit, IndexStatus } from './handwriting';
 import { currentLocale, t, tn } from './i18n.svelte';
-import { LibraryActivity, failuresOf } from './library-activity.svelte';
-import type { BatchFailure, TurnDirection } from './library-batch';
+import { LibraryActivity } from './library-activity.svelte';
+import { sameStamp, type BatchFailure, type TurnDirection } from './library-batch';
 import { fileNameOf, placeBack, rememberOrders, withoutIds, type MovedNote, type OrderMemory } from './library-move';
 import { TagColorState } from './tag-colors.svelte';
+import type { NoteVersion } from './undone-versions';
 import {
   arrangeByBinderOrder,
   binderChain,
   binderPathBelow,
   buildBinderTree,
   displayTitle,
+  idsOf,
   isInBinder,
   listedTitles,
   mergeTags,
@@ -65,6 +67,16 @@ interface BinderMove {
   target: string;
   /** The free orders of the binders they came from, as they were. */
   memory: Map<string, OrderMemory>;
+}
+
+/** A note a drop gave something to: its file before the drop, and what the drop wrote. */
+interface GivenNote {
+  id: string;
+  /** No other file had its id when it was given. */
+  alone: boolean;
+  title: string;
+  before: NoteVersion;
+  wrote: NoteVersion;
 }
 
 /** Thumbnails kept: at least this many, and enough for the whole library (up to the maximum). */
@@ -130,7 +142,10 @@ export class LibraryState {
   /** What a screen reader is told after a card moved (an `aria-live` region of the grid). */
   announcement = $state('');
   /** Operations on several notes: progress, failures, « Annuler » (`library-activity.svelte.ts`). */
-  readonly activity = new LibraryActivity(() => this.refresh());
+  readonly activity = new LibraryActivity(
+    () => this.refresh(),
+    (write) => this.inOrder(write, false),
+  );
   /** Colours of the tags (`_ardoise/tags.json`), loaded by the sidebar (`tag-colors.svelte.ts`). */
   readonly tagColors = new TagColorState((message) => (this.error = message));
 
@@ -165,6 +180,14 @@ export class LibraryState {
   private dragPaths: string[] = [];
   private anchor: string | null = null;
   private sequence = 0;
+  /** The newest refresh asked, and the number of the one whose listing is shown. */
+  #newest: Promise<void> = Promise.resolve();
+  #shown = 0;
+  /** Counts the writes made in their turn (`inOrder`), and those the listing shown was read after. */
+  #written = 0;
+  #read = 0;
+  /** The notes on their way to the trash. */
+  #trashing = new Set<string>();
   /** The message `refresh` put in `error` when the listing could not be read: only that one goes when it is read again. */
   #refreshError: string | null = null;
   private thumbnails = new Map<string, Promise<string | null>>();
@@ -289,12 +312,24 @@ export class LibraryState {
     }
   }
 
-  async refresh(): Promise<void> {
-    const mine = ++this.sequence;
+  /**
+   * Reads the library again. Once this is over, the listing shown was read after the call, whatever other refreshes ran at
+   * the same time: an older reading never replaces a newer one, and one that failed waits for the newest.
+   */
+  refresh(): Promise<void> {
+    const reading = this.#readListing(++this.sequence);
+    this.#newest = reading;
+    return reading;
+  }
+
+  async #readListing(mine: number): Promise<void> {
     const epoch = this.#orderEpoch;
+    const written = this.#written;
     try {
       const [listing, trash] = await Promise.all([api.libraryList(), api.trashList()]);
-      if (mine !== this.sequence) return;
+      if (mine < this.#shown) return;
+      this.#shown = mine;
+      this.#read = written;
       // A move made while the listing was being read: the orders it holds are older than the grid's, which wins.
       this.listing = epoch === this.#orderEpoch || !this.listing ? listing : { ...listing, orders: this.listing.orders };
       this.trash = trash;
@@ -313,10 +348,9 @@ export class LibraryState {
       // Notes may have moved or changed: their handwriting hits too.
       if (queryWords(this.#query).length > 0) this.searchHandwritingSoon(false);
     } catch (error) {
-      if (mine === this.sequence) {
-        this.error = errorMessage(error);
-        this.#refreshError = this.error;
-      }
+      if (mine !== this.sequence) return this.#newest;
+      this.error = errorMessage(error);
+      this.#refreshError = this.error;
     }
   }
 
@@ -340,34 +374,86 @@ export class LibraryState {
   #writes: Promise<unknown> = Promise.resolve();
 
   /**
-   * Runs `job` once the writes asked before it are over and the listing was read again: a note then carries the stamp its
-   * file has now (two quick writes on one note, with the stamp of before the first, would be refused as « modified meanwhile »).
+   * Runs `job`, which writes notes, once the writes asked before it are over and the listing was read again: a note then
+   * carries the path and the stamp its file has now (two quick writes on one note, with the stamp of before the first, would
+   * be refused as « modified meanwhile »; a note moved while its tags wait would be gone). `job` never asks for a turn itself.
+   * With `read` false (one note of a long operation, which finds its note by itself), the listing is left for the next job
+   * to read.
    */
-  private inOrder<T>(job: () => Promise<T>): Promise<T> {
-    const next = this.#writes.then(job);
+  private inOrder<T>(job: () => Promise<T>, read = true): Promise<T> {
+    const next = this.#writes.then(async () => {
+      if (read && this.#read !== this.#written) await this.refresh();
+      try {
+        return await job();
+      } finally {
+        this.#written += 1;
+        if (read) await this.refresh();
+      }
+    });
     this.#writes = next.catch(() => undefined);
     return next;
   }
 
   /**
-   * Applies `action` to each note (as the library holds it when its turn comes), keeps going after a failure and reports
-   * the first one. Returns the notes it was done for.
+   * `run`, in its turn among the writes of notes (`inOrder`). The error on display goes when the action is asked, never when
+   * its turn comes: it is then that of an action asked before, which nobody has read.
    */
-  private each(notes: NoteSummary[], action: (note: NoteSummary) => Promise<unknown>): Promise<NoteSummary[]> {
+  private runInOrder<T>(action: () => Promise<T>): Promise<T | undefined> {
+    this.error = null;
     return this.inOrder(async () => {
-      this.error = null;
+      try {
+        return await action();
+      } catch (error) {
+        this.error = errorMessage(error);
+        return undefined;
+      }
+    });
+  }
+
+  /** `note` is listed, and no other file carries its id: a copy made by the sync carries the id of its original. */
+  #isAlone(note: { id: string; path: string }): boolean {
+    const same = this.notes.filter((one) => one.id === note.id);
+    return same.length === 1 && same[0].path === note.path;
+  }
+
+  /**
+   * To be called when an action is asked on `note`: returns what gives, when its turn comes, the note as the library holds
+   * it then. At its path, else (moved or renamed since) under its id, if it alone had it when the action was asked: what is
+   * asked on a copy that goes meanwhile is never done to its original. `note` itself when it is not found.
+   */
+  #follow(note: NoteSummary): () => NoteSummary {
+    const alone = this.#isAlone(note);
+    return () => {
+      const same = this.notes.filter((now) => now.id === note.id);
+      return same.find((now) => now.path === note.path) ?? (alone && same.length === 1 ? same[0] : note);
+    };
+  }
+
+  /** Where each of `notes`, asked for by its path now, is when its turn comes. */
+  #following(notes: NoteSummary[]): (path: string) => string {
+    const asked = new Map(notes.map((note) => [note.path, this.#follow(note)]));
+    return (path) => asked.get(path)?.().path ?? path;
+  }
+
+  /**
+   * Applies `action` to each note (as the library holds it when its turn comes), keeps going after a failure and reports
+   * the first one. Returns the notes it was done for, as they were, each with what `action` returned.
+   */
+  private each<R>(notes: NoteSummary[], action: (note: NoteSummary) => Promise<R>): Promise<{ note: NoteSummary; result: R }[]> {
+    const asked = notes.map((note) => this.#follow(note));
+    this.error = null;
+    return this.inOrder(async () => {
       let first: string | null = null;
-      const done: NoteSummary[] = [];
-      for (const note of notes) {
+      const done: { note: NoteSummary; result: R }[] = [];
+      for (const current of asked) {
+        const note = current();
         try {
-          await action(this.notes.find((now) => now.path === note.path) ?? note);
-          done.push(note);
+          done.push({ note, result: await action(note) });
         } catch (error) {
           first ??= errorMessage(error);
         }
       }
       if (first) this.error = first;
-      await this.refresh();
       return done;
     });
   }
@@ -646,7 +732,7 @@ export class LibraryState {
       titles.length === 1
         ? t('library.order.moved', { title: titles[0], position: change.position, count: change.count })
         : t('library.order.movedMany', { count: titles.length, position: change.position, total: change.count });
-    const before = this.visible.filter((n) => n.binder === change.binder).map((n) => n.id);
+    const before = idsOf(this.visible, change.binder);
     const step = this.#recordOrderStep({ binder: change.binder, before, after: change.ids, paths, titles }, this.announcement, repeat);
     if (this.listing) this.listing = { ...this.listing, orders: { ...this.listing.orders, [change.binder]: change.ids } };
     // One write after the other, in the order the moves were made: a key held down makes moves faster than the files
@@ -777,7 +863,7 @@ export class LibraryState {
     this.endDrag();
     if (notes.length === 0) return;
     const done = await this.each(notes, (note) => api.setNoteFavorite(note.path, true, note.stamp));
-    const given = done.map((note) => ({ id: note.id, title: displayTitle(note, currentLocale()) }));
+    const given = this.#given(done);
     if (given.length === 0) return;
     const message = tn('library.favoriteDrop.done', given.length, { title: given[0].title });
     this.activity.show(
@@ -797,7 +883,7 @@ export class LibraryState {
     this.endDrag();
     if (notes.length === 0 || added.length === 0) return;
     const done = await this.each(notes, (note) => api.setNoteTags(note.path, mergeTags(note.tags, added), note.stamp));
-    const given = done.map((note) => ({ id: note.id, title: displayTitle(note, currentLocale()) }));
+    const given = this.#given(done);
     if (given.length === 0) return;
     const message = tn('library.tagDrop.done', given.length, { title: given[0].title, tag: added[0] });
     const has = (note: NoteSummary) => note.tags.some((had) => added.some((one) => sameTag(had, one)));
@@ -811,40 +897,58 @@ export class LibraryState {
     );
   }
 
+  #given(done: { note: NoteSummary; result: FileStamp }[]): GivenNote[] {
+    return done.map(({ note, result }) => ({
+      id: note.id,
+      alone: this.#isAlone(note),
+      title: displayTitle(note, currentLocale()),
+      before: { path: note.path, stamp: note.stamp },
+      wrote: { path: note.path, stamp: result },
+    }));
+  }
+
   /**
    * The undo of a drop on « Favoris » or on a tag: `change` takes back what the drop gave to each note (`items`), read as
    * the library holds it now (null: nothing to take back, the note no longer has it). A note that is no longer in the library,
    * or that cannot be written, is listed and stays as it is; the others are done. Says what became of the notes.
    */
   private async takeBack(
-    items: { id: string; title: string }[],
+    items: GivenNote[],
     key: string,
     params: Record<string, string>,
-    change: (note: NoteSummary) => Promise<unknown> | null,
+    change: (note: NoteSummary) => Promise<FileStamp> | null,
   ): Promise<void> {
-    this.error = null;
     const failed: BatchFailure[] = [];
     const done: string[] = [];
+    this.error = null;
     try {
-      const byId = new Map((await api.libraryList()).notes.map((note) => [note.id, note]));
-      for (const item of items) {
-        const note = byId.get(item.id);
-        if (!note) {
-          failed.push({ path: item.id, title: item.title, message: t('library.undoGone') });
-          continue;
+      await this.inOrder(async () => {
+        const { notes } = await api.libraryList();
+        for (const item of items) {
+          const expected = this.activity.versions.latest(item.wrote);
+          // The file that got it: under its id only if no other file had it (a conflict copy carries the same).
+          const same = notes.filter((note) => note.id === item.id);
+          const note = same.find((one) => one.path === expected.path) ?? (item.alone && same.length === 1 ? same[0] : undefined);
+          if (!note) {
+            failed.push({ path: item.id, title: item.title, message: t('library.undoGone') });
+            continue;
+          }
+          try {
+            const stamp = await change(note);
+            if (stamp) {
+              const untouched = note.path === expected.path && sameStamp(note.stamp, expected.stamp);
+              // Changed since by a later action: that action's undo finds its note, without what this one took back.
+              this.activity.versions.handOver(untouched ? item.before : note, { path: note.path, stamp });
+            }
+            done.push(item.title);
+          } catch (error) {
+            failed.push({ path: note.path, title: item.title, message: errorMessage(error) });
+          }
         }
-        try {
-          await change(note);
-          done.push(item.title);
-        } catch (error) {
-          failed.push({ path: note.path, title: item.title, message: errorMessage(error) });
-        }
-      }
+      });
     } catch (error) {
       this.activity.refused(t(`${key}.undoError`, { message: errorMessage(error) }));
       return;
-    } finally {
-      await this.refresh();
     }
     if (failed.length > 0) this.activity.failures = { heading: tn(`${key}.undoFailed`, failed.length), items: failed };
     if (done.length > 0) this.activity.undone(tn(`${key}.undone`, done.length, { title: done[0], ...params }));
@@ -862,7 +966,11 @@ export class LibraryState {
     if (!found) {
       found = api
         .noteThumbnail(path, stamp)
-        .catch(() => null)
+        .catch(() => {
+          // A file held for a moment (a sync, an antivirus): the card asks again the next time it is refreshed.
+          this.thumbnails.delete(key);
+          return null;
+        })
         .then((url) => {
           // Only what is still cached counts (the entry may have been evicted meanwhile).
           if (url !== null && this.thumbnails.has(key) && !this.thumbnailChars.has(key)) {
@@ -922,14 +1030,21 @@ export class LibraryState {
    * the binder being shown. Notes that could not move are listed.
    */
   async moveNotes(paths: string[], binder: string): Promise<void> {
-    const asked = paths.flatMap((path) => this.notes.filter((note) => note.path === path));
     const locale = currentLocale();
-    const memory = rememberOrders(asked, this.notes, this.listing?.orders ?? {}, locale);
-    const done = await this.run(() => api.moveNotes(paths, binder));
+    const where = this.#following(this.#listed(paths));
     this.clearSelection();
+    this.activity.dismissFailures();
+    let asked: NoteSummary[] = [];
+    let memory = new Map<string, OrderMemory>();
+    const done = await this.runInOrder(() => {
+      const now = paths.map(where);
+      asked = this.#listed(now);
+      memory = rememberOrders(asked, this.notes, this.listing?.orders ?? {}, locale);
+      return api.moveNotes(now, binder);
+    });
     if (!done) return;
     const byPath = new Map(asked.map((note) => [note.path, note]));
-    this.activity.failures = failuresOf(tn('library.move.failed', done.failed.length), done.failed, (path) => {
+    this.activity.listFailures(tn('library.move.failed', done.failed.length), done.failed, (path) => {
       const note = byPath.get(path);
       return note ? displayTitle(note, locale) : fileNameOf(path);
     });
@@ -949,6 +1064,11 @@ export class LibraryState {
     );
   }
 
+  /** The notes the library lists at `paths`. */
+  #listed(paths: string[]): NoteSummary[] {
+    return paths.flatMap((path) => this.notes.filter((note) => note.path === path));
+  }
+
   /** What the notices call a binder: its path, and for the root what the move panel calls it. */
   private binderName(binder: string): string {
     return binder === '' ? t('library.root') : binder;
@@ -964,35 +1084,41 @@ export class LibraryState {
    * Says what became of the notes.
    */
   private undoMove(step: BinderMove): Promise<void> {
-    this.#orderWrites += 1;
-    this.#orderEpoch += 1;
-    const run = this.#orderChain.then(async () => {
-      try {
-        await this.#putBack(step);
-      } catch (error) {
-        this.activity.refused(t('library.move.undoError', { message: errorMessage(error) }));
-      }
-    });
-    this.#orderChain = run;
-    return run.then(async () => {
+    return this.inOrder(async () => {
+      this.#orderWrites += 1;
+      this.#orderEpoch += 1;
+      const run = this.#orderChain.then(async () => {
+        try {
+          await this.#putBack(step);
+        } catch (error) {
+          this.activity.refused(t('library.move.undoError', { message: errorMessage(error) }));
+        }
+      });
+      this.#orderChain = run;
+      await run;
       this.#orderWrites -= 1;
       this.#orderEpoch += 1;
       if (this.#orderWrites === 0) await this.refresh();
-    });
+    }, false);
   }
 
   async #putBack(step: BinderMove): Promise<void> {
     const locale = currentLocale();
     const existed = new Set(this.listing?.binders ?? []);
-    const byWhere = new Map(step.moved.map((note) => [note.to, note]));
-    const done = await api.moveNotesBack(step.moved.map((note) => ({ path: note.to, stamp: note.stamp, original: note.from })));
-    const returned = done.moved.flatMap(({ from, to }) => {
-      const note = byWhere.get(from);
-      return note ? [{ note, to }] : [];
+    const { versions } = this.activity;
+    const now = step.moved.map((note) => ({ note, ...versions.latest({ path: note.to, stamp: note.stamp }) }));
+    const byWhere = new Map(now.map((item) => [item.path, item]));
+    const done = await api.moveNotesBack(now.map(({ note, path, stamp }) => ({ path, stamp, original: note.from })));
+    const returned = done.moved.flatMap(({ from, to, stamp }) => {
+      const item = byWhere.get(from);
+      if (!item) return [];
+      // A move does not rewrite the file: before it, the note had the stamp it had after it.
+      versions.handOver({ path: item.note.from, stamp: item.note.stamp }, { path: to, stamp: stamp ?? item.stamp });
+      return [{ note: item.note, to }];
     });
     const failed: BatchFailure[] = done.failed.map(({ path, error }) => ({
       path,
-      title: byWhere.get(path)?.title ?? fileNameOf(path),
+      title: byWhere.get(path)?.note.title ?? fileNameOf(path),
       message:
         error.code === 'noteConflict'
           ? t('library.move.changed')
@@ -1041,14 +1167,28 @@ export class LibraryState {
     this.activity.undone(message);
   }
 
+  /** Puts notes in the trash; those already on their way there (Delete pressed twice) are not asked again. */
   async trashNotes(paths: string[]): Promise<void> {
-    const titles = new Map(paths.map((path) => [path, this.titleOf(path)]));
-    const done = await this.run(() => api.trashNotes(paths));
-    if (!done) return;
-    // The notes that could not go stay selected, ready for another try.
-    const gone = new Set(done.trashed.map((t) => t.path));
-    this.selected = this.selected.filter((p) => !gone.has(p));
-    this.activity.trashed(done, (path) => titles.get(path) ?? path);
+    const wanted = paths.filter((path) => !this.#trashing.has(path));
+    if (wanted.length === 0) return;
+    for (const path of wanted) this.#trashing.add(path);
+    const where = this.#following(this.#listed(wanted));
+    this.activity.dismissFailures();
+    const titles = new Map<string, string>();
+    try {
+      const done = await this.runInOrder(() => {
+        const now = wanted.map(where);
+        for (const path of now) titles.set(path, this.titleOf(path));
+        return api.trashNotes(now);
+      });
+      if (!done) return;
+      // The notes that could not go stay selected, ready for another try.
+      const gone = new Set(done.trashed.map((t) => t.path));
+      this.selected = this.selected.filter((p) => !gone.has(p));
+      this.activity.trashed(done, (path) => titles.get(path) ?? path);
+    } finally {
+      for (const path of wanted) this.#trashing.delete(path);
+    }
   }
 
   /**
@@ -1060,6 +1200,7 @@ export class LibraryState {
     await this.activity.duplicate(
       notes.map((note) => ({ path: note.path, title: displayTitle(note, currentLocale()) })),
       t('library.duplicate.word'),
+      this.#following(notes),
     );
   }
 
@@ -1086,7 +1227,14 @@ export class LibraryState {
    * back to the caller (the dialog shows it).
    */
   async setCreated(note: NoteSummary, created: number): Promise<void> {
-    await this.activity.setCreated(note.path, displayTitle(note, currentLocale()), note.created, created, note.stamp);
+    const current = this.#follow(note);
+    const { now, wrote } = await this.inOrder(async () => {
+      const now = current();
+      const wrote = await api.setNoteCreated(now.path, created, now.stamp);
+      this.#renamed(now.path, wrote.path);
+      return { now, wrote };
+    });
+    this.activity.dateChanged(displayTitle(now, currentLocale()), now.created, now, wrote);
   }
 
   /** Turns each note a quarter turn, as the editor does; offers to turn them back. */
@@ -1095,6 +1243,7 @@ export class LibraryState {
     await this.activity.turn(
       notes.map((note) => ({ path: note.path, title: displayTitle(note, currentLocale()) })),
       direction,
+      this.#following(notes),
     );
   }
 
@@ -1106,30 +1255,50 @@ export class LibraryState {
    */
   async renameBinder(binder: string, name: string): Promise<string> {
     this.error = null;
-    try {
+    return this.inOrder(async () => {
+      await this.#orderChain;
       const renamed = await api.renameBinder(binder, name.trim());
       const view = this.view;
       if (view.kind === 'binder' && isInBinder(view.binder, binder)) {
         this.view = { kind: 'binder', binder: renamed + view.binder.slice(binder.length) };
       }
       return renamed;
-    } finally {
-      await this.refresh();
-    }
+    });
   }
 
-  /** Deletes a binder: its notes go to the trash (restorable to it), then its empty folders go. */
+  /**
+   * Deletes a binder: its notes go to the trash (restorable to it), then its empty folders go. Their free orders go with
+   * them: the undo puts them back after the notes.
+   */
   async deleteBinder(binder: string, name: string): Promise<void> {
-    this.error = null;
-    try {
-      const done = await api.deleteBinder(binder);
+    let orders: [string, string[]][] = [];
+    this.activity.dismissFailures();
+    const done = await this.runInOrder(async () => {
+      await this.#orderChain;
+      orders = Object.entries(this.listing?.orders ?? {}).filter(([of]) => isInBinder(of, binder));
+      const deleted = await api.deleteBinder(binder);
       if (this.view.kind === 'binder' && isInBinder(this.view.binder, binder)) this.view = { kind: 'all' };
-      await this.refresh();
-      this.activity.binderDeleted(binder, name, done);
-    } catch (error) {
-      this.error = errorMessage(error);
-      await this.refresh();
+      return deleted;
+    });
+    if (done) this.activity.binderDeleted(binder, name, done, () => this.#putOrdersBack(orders));
+  }
+
+  /**
+   * Writes back the free orders of a binder brought back and of its sub-binders. A binder that has an order already (its
+   * folder was kept, or someone arranged it since) keeps it, and one that did not come back has none to get. Returns why an
+   * order could not be written, or null.
+   */
+  async #putOrdersBack(orders: [string, string[]][]): Promise<string | null> {
+    let refusal: string | null = null;
+    for (const [binder, ids] of orders) {
+      try {
+        await api.setBinderOrder(binder, ids, []);
+      } catch (error) {
+        const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : null;
+        if (code !== 'orderChanged' && code !== 'binderNotFound') refusal ??= errorMessage(error);
+      }
     }
+    return refusal;
   }
 
   private titleOf(path: string): string {
@@ -1138,9 +1307,10 @@ export class LibraryState {
   }
 
   async toggleFavorite(note: NoteSummary): Promise<void> {
-    await this.inOrder(() => {
-      const now = this.notes.find((one) => one.path === note.path) ?? note;
-      return this.run(() => api.setNoteFavorite(now.path, !now.favorite, now.stamp));
+    const current = this.#follow(note);
+    await this.runInOrder(() => {
+      const now = current();
+      return api.setNoteFavorite(now.path, !now.favorite, now.stamp);
     });
   }
 
@@ -1157,7 +1327,7 @@ export class LibraryState {
     if (added.length === 0) return;
     await this.each(notes, (note) => {
       const tags = mergeTags(note.tags, added);
-      return tags.length === note.tags.length ? Promise.resolve() : api.setNoteTags(note.path, tags, note.stamp);
+      return tags.length === note.tags.length ? Promise.resolve(note.stamp) : api.setNoteTags(note.path, tags, note.stamp);
     });
   }
 
@@ -1175,11 +1345,22 @@ export class LibraryState {
 
   /** Renames a note; returns its new path. The selection follows it. */
   async retitle(note: NoteSummary, title: string): Promise<string | undefined> {
-    const result = await this.run(() => api.retitleNote(note.path, title.trim(), note.stamp));
-    if (!result) return undefined;
-    this.selected = this.selected.map((p) => (p === note.path ? result.path : p));
-    if (this.anchor === note.path) this.anchor = result.path;
-    return result.path;
+    const current = this.#follow(note);
+    return this.runInOrder(async () => {
+      const now = current();
+      const { path } = await api.retitleNote(now.path, title.trim(), now.stamp);
+      this.#renamed(now.path, path);
+      return path;
+    });
+  }
+
+  /**
+   * The file `from` is now `to`: a note still selected stays so. To be called before the library is listed again, which
+   * drops from the selection the paths that are gone.
+   */
+  #renamed(from: string, to: string): void {
+    if (this.isSelected(from)) this.selected = this.selected.map((path) => (path === from ? to : path));
+    if (this.anchor === from) this.anchor = to;
   }
 
   // --- Trash ---------------------------------------------------------------------------------

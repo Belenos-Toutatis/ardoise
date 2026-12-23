@@ -3,15 +3,19 @@
 //! (`ardoise_ink::outline`) as the PNG/PDF/video exports, so both always show the same strokes
 //! (SPEC §6.2).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use ardoise_core::library::{FileStamp, Library, LibraryError};
-use ardoise_core::note::{Background, BackgroundImage, Note, PageSize, Template};
+use ardoise_core::note::{
+    Background, BackgroundImage, Note, ObjectBody, PageSize, Paper, Template,
+};
 use ardoise_device::pages::is_partial_page;
-use ardoise_ink::{Tool, outline};
+use ardoise_ink::{Rgba, Tool, outline};
 use ardoise_media::narration_header;
 use ardoise_render::{
-    Lattice, NoteView, Picture, RenderError, RenderOptions, encode_png, render_note, snap_grid,
+    Lattice, NoteView, Picture, RenderError, RenderOptions, encode_png, is_dark, paper_color,
+    render_note, snap_grid,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -256,6 +260,88 @@ pub(crate) async fn blocking<T: Send + 'static>(
 pub async fn open_note(context: State<'_, AppContext>, path: String) -> CommandResult<OpenedNote> {
     let library = library_of(&context)?;
     blocking(move || open_in(&library, Path::new(&path)).map_err(library_error)).await
+}
+
+/// What the export and print dialogs need to know of a note before they offer their choices.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportFacts {
+    /// An image of it over the largest side is refused: the resolutions offered depend on it.
+    pub page: PageSize,
+    /// How many visible layers hold something an export draws: ink, a text frame, an equation (not
+    /// a bookmark). A layer index without a layer entry counts as visible, as in the renderer.
+    pub visible_layers: usize,
+    /// A hidden layer holds such content: the export leaves it out.
+    pub hidden_content: bool,
+    /// The paper is slate or a dark colour.
+    pub dark_paper: bool,
+    /// Something the export draws is so light that it cannot be read on white ([`LIGHT_ON_WHITE`]):
+    /// without its paper, it goes on a white page.
+    pub light_ink: bool,
+}
+
+/// Content whose red, green and blue all reach this value, once over white, is lost on a white page:
+/// white chalk and pale greys, not yellow. `lib/export-options.ts` holds the same value.
+const LIGHT_ON_WHITE: u8 = 200;
+
+fn is_light_on_white(color: Rgba) -> bool {
+    let over_white = paper_color(Paper::Custom(color));
+    [over_white.r, over_white.g, over_white.b]
+        .iter()
+        .all(|&channel| channel >= LIGHT_ON_WHITE)
+}
+
+/// The [`ExportFacts`] of `note` (`exportFacts` in `lib/export-options.ts` for a note in memory).
+pub fn export_facts_of(note: &Note) -> ExportFacts {
+    let strokes = note
+        .strokes
+        .iter()
+        .filter(|stroke| !stroke.points.is_empty())
+        .map(|stroke| (stroke.layer, stroke.color));
+    let objects = note.objects.iter().filter_map(|object| match &object.body {
+        ObjectBody::Text(body) if !body.text.trim().is_empty() => Some((object.layer, body.color)),
+        ObjectBody::Equation(body) => Some((object.layer, body.color)),
+        _ => None,
+    });
+    let mut visible = BTreeSet::new();
+    let mut hidden_content = false;
+    let mut light_ink = false;
+    for (layer, color) in strokes.chain(objects) {
+        if note.layers.get(layer as usize).is_none_or(|l| l.visible) {
+            visible.insert(layer);
+            light_ink |= is_light_on_white(color);
+        } else {
+            hidden_content = true;
+        }
+    }
+    ExportFacts {
+        page: note.page,
+        visible_layers: visible.len(),
+        hidden_content,
+        dark_paper: is_dark(note.background.paper),
+        light_ink,
+    }
+}
+
+/// The [`ExportFacts`] of the notes at `paths`, in that order; `None` for one that cannot be read
+/// (the export says why). One note is in memory at a time.
+pub fn export_facts_in(library: &Library, paths: &[String]) -> Vec<Option<ExportFacts>> {
+    paths
+        .iter()
+        .map(|path| {
+            let loaded = library.read(Path::new(path)).ok()?;
+            Some(export_facts_of(&loaded.file.note))
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn note_export_facts(
+    context: State<'_, AppContext>,
+    paths: Vec<String>,
+) -> CommandResult<Vec<Option<ExportFacts>>> {
+    let library = library_of(&context)?;
+    blocking(move || Ok(export_facts_in(&library, &paths))).await
 }
 
 /// Saves the editor's note. `image_key` names the staged pixels of its background image
@@ -736,7 +822,10 @@ mod tests {
 
     /// How many files `dir` holds.
     fn files_in(dir: &Path) -> usize {
-        std::fs::read_dir(dir).map_or(0, |entries| entries.count())
+        // The sounds, without their labels.
+        let sound =
+            |entry: &std::fs::DirEntry| entry.path().extension().is_none_or(|x| x != "json");
+        std::fs::read_dir(dir).map_or(0, |entries| entries.flatten().filter(sound).count())
     }
 
     #[test]
@@ -904,6 +993,102 @@ mod tests {
         assert_eq!(after.note.title, "Changée ailleurs");
         let info = open_in(&library, &saved.path).unwrap().narration.unwrap();
         assert_eq!((info.base, info.start_ms), (BaseName::Note, 1_500));
+    }
+
+    #[test]
+    fn the_facts_of_an_export_count_what_is_drawn_layer_by_layer() {
+        use ardoise_core::note::{EquationBody, FontFamily, PageObject, TextBody};
+
+        let text = |layer, text: &str, color| {
+            let body = TextBody {
+                text: text.into(),
+                font: FontFamily::Andika,
+                bold: false,
+                size: 400.0,
+                color,
+                wrap_width: None,
+            };
+            PageObject::text("texte", layer, 0, 1000.0, 1000.0, body)
+        };
+        // Ink on a visible and on a hidden layer.
+        let mut note = note();
+        assert_eq!(
+            export_facts_of(&note),
+            ExportFacts {
+                page: A4_LANDSCAPE,
+                visible_layers: 1,
+                hidden_content: true,
+                dark_paper: false,
+                light_ink: false,
+            }
+        );
+        // A bookmark and a blank frame are not drawn; a stroke without a point neither.
+        note.strokes.retain(|stroke| stroke.layer == 0);
+        note.layers[1].visible = true;
+        note.objects = vec![
+            PageObject::bookmark("signet", 1, 0, 1000.0, 1000.0, "Partie 1"),
+            text(1, " \n", Rgba::BLACK),
+        ];
+        let mut empty = stroke(1, Rgba::BLACK);
+        empty.points.clear();
+        note.strokes.push(empty);
+        assert_eq!(export_facts_of(&note).visible_layers, 1);
+        // Typed text and an equation count as ink does, on a visible layer or on a hidden one.
+        note.objects.push(text(1, "Titre", Rgba::BLACK));
+        assert_eq!(export_facts_of(&note).visible_layers, 2);
+        note.layers[1].visible = false;
+        let facts = export_facts_of(&note);
+        assert_eq!((facts.visible_layers, facts.hidden_content), (1, true));
+        note.layers[1].visible = true;
+        let equation = EquationBody {
+            latex: "x".into(),
+            path: "M0 0L10 0L10 10Z".into(),
+            color: Rgba::BLACK,
+        };
+        note.objects = vec![PageObject::equation("eq", 1, 0, [0.0, 0.0], 1.0, equation)];
+        assert_eq!(export_facts_of(&note).visible_layers, 2);
+        // Ink on a layer the note does not list is drawn: it counts as visible.
+        note.strokes.push(stroke(7, Rgba::BLACK));
+        assert_eq!(export_facts_of(&note).visible_layers, 3);
+    }
+
+    #[test]
+    fn the_facts_of_an_export_tell_dark_paper_and_ink_lost_on_white() {
+        let facts = |paper, color, visible| {
+            let mut note = note();
+            note.background.paper = paper;
+            note.strokes = vec![stroke(0, Rgba::rgb(0xd8, 0, 0)), stroke(1, color)];
+            note.layers[1].visible = visible;
+            let facts = export_facts_of(&note);
+            (facts.dark_paper, facts.light_ink)
+        };
+        let yellow = Rgba::rgb(255, 230, 60);
+        assert_eq!(facts(Paper::Slate, Rgba::WHITE, true), (true, true));
+        assert_eq!(facts(Paper::Slate, yellow, true), (true, false));
+        // Not exported: nothing is lost.
+        assert_eq!(facts(Paper::Slate, Rgba::WHITE, false), (true, false));
+        assert_eq!(facts(Paper::Kraft, Rgba::WHITE, true), (false, true));
+        let night = Paper::Custom(Rgba::rgb(0x10, 0x20, 0x40));
+        assert_eq!(facts(night, Rgba::BLACK, true), (true, false));
+        // Black so transparent that it is a pale grey on white.
+        let faint = Rgba {
+            a: 40,
+            ..Rgba::BLACK
+        };
+        assert_eq!(facts(Paper::White, faint, true), (false, true));
+    }
+
+    #[test]
+    fn the_facts_of_an_export_come_in_order_and_skip_an_unreadable_note() {
+        let (_dir, library) = library();
+        let one = write_sample(&library, "", "Un").path;
+        let two = write_sample(&library, "", "Deux").path;
+        std::fs::write(&two, b"not a note").unwrap();
+        let paths = [&two, &one].map(|path| path.to_string_lossy().into_owned());
+        let facts = export_facts_in(&library, &paths);
+        assert_eq!(facts[0], None);
+        let note = library.read(&one).unwrap().file.note;
+        assert_eq!(facts[1], Some(export_facts_of(&note)));
     }
 
     #[test]

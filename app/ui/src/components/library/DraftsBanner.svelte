@@ -7,6 +7,7 @@
   import { api, errorMessage } from '../../lib/api';
   import type { DraftSummary } from '../../lib/editor/drafts';
   import { currentLocale, t } from '../../lib/i18n.svelte';
+  import { formatDate } from '../../lib/library-logic';
   import type { LibraryState } from '../../lib/library-state.svelte';
   import type { NoteSummary } from '../../lib/note';
 
@@ -46,8 +47,10 @@
     return new Intl.DateTimeFormat(currentLocale(), { dateStyle: 'long', timeStyle: 'short' }).format(new Date(draft.savedAt));
   }
 
+  /** The title of the draft; without one, the date of its note, as on its card. */
   function titleOf(draft: DraftSummary): string {
-    return draft.title.trim() || t('editor.untitled');
+    const note = noteOf(draft);
+    return draft.title.trim() || (note ? formatDate(note.created, currentLocale()) : t('editor.untitled'));
   }
 
   async function restoreCopy(draft: DraftSummary) {

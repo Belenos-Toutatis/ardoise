@@ -6,15 +6,15 @@ import {
   MAX_IMAGE_SIDE,
   MAX_WEBP_SIDE,
   dpiFits,
+  exportFacts,
   hasLayers,
   imageSide,
   isRaster,
   largestFittingDpi,
-  layerInk,
   loadChoice,
   saveChoice,
 } from './export-options';
-import type { Note, Stroke } from './note';
+import type { Note, PageObject, Paper, Rgba, Stroke } from './note';
 
 const A4 = { width: 29700, height: 21600 };
 /** 3 m wide: 17 717 px at 150 dpi, 11 339 px at 96 dpi, 8 504 px at 72 dpi. */
@@ -119,8 +119,23 @@ describe('layers of a note at export', () => {
     layer,
     points: Array.from({ length: points }, (_, i) => ({ x: i, y: i, pressure: 1, t: i })),
   });
-  const note = (layers: [string, boolean][], strokes: Stroke[]) =>
-    ({ layers: layers.map(([name, visible]) => ({ name, visible })), strokes }) as unknown as Note;
+  const note = (layers: [string, boolean][], strokes: Stroke[], objects: PageObject[] = [], paper: Paper = 'white') =>
+    ({
+      page: { width: 21600, height: 29700 },
+      background: { paper, template: 'blank', texture: false },
+      layers: layers.map(([name, visible]) => ({ name, visible })),
+      strokes,
+      objects,
+    }) as unknown as Note;
+  const object = (kind: string, layer: number, fields: object) => ({ kind, layer, ...fields }) as unknown as PageObject;
+  const black = { r: 0, g: 0, b: 0, a: 255 };
+  const type = { font: 'andika', bold: false, size: 400 };
+  const white = { r: 255, g: 255, b: 255, a: 255 };
+  /** What the layers of `note` hold, as the former tests read it. */
+  const layerInk = (n: Note) => {
+    const { visibleLayers, hiddenContent } = exportFacts(n);
+    return { visible: visibleLayers, hidden: hiddenContent };
+  };
 
   it('counts the visible layers that hold ink, and tells when a hidden one does', () => {
     expect(layerInk(note([['A', true]], [stroke(0)]))).toEqual({ visible: 1, hidden: false });
@@ -157,5 +172,40 @@ describe('layers of a note at export', () => {
     expect(layerInk(note([['A', true], ['B', false]], [stroke(0), stroke(1, 0)]))).toEqual({ visible: 1, hidden: false });
     expect(layerInk(note([['A', true]], [stroke(0), stroke(4)])).visible).toBe(2);
     expect(layerInk(note([], []))).toEqual({ visible: 0, hidden: false });
+  });
+
+  it('counts typed text and equations as ink, never a bookmark, a blank frame or a kind it does not know', () => {
+    const two = (visible: boolean): [string, boolean][] => [
+      ['A', true],
+      ['B', visible],
+    ];
+    const drawn = [
+      object('text', 1, { ...type, text: 'Titre', color: black }),
+      object('equation', 1, { latex: 'x', path: 'M0 0L10 0L10 10Z', color: black }),
+    ];
+    for (const one of drawn) {
+      expect(layerInk(note(two(true), [stroke(0)], [one]))).toEqual({ visible: 2, hidden: false });
+      expect(layerInk(note(two(false), [stroke(0)], [one]))).toEqual({ visible: 1, hidden: true });
+    }
+    const blank = [
+      object('bookmark', 1, { label: 'Partie 1' }),
+      object('text', 1, { ...type, text: ' \n', color: black }),
+      object('stamp', 1, {}),
+    ];
+    expect(layerInk(note(two(true), [stroke(0)], blank))).toEqual({ visible: 1, hidden: false });
+  });
+
+  it('tells dark paper, and shown ink too light to be read on white', () => {
+    const facts = (paper: Paper, color: Rgba, visible = true) => {
+      const { darkPaper, lightInk } = exportFacts(
+        note([['A', true], ['B', visible]], [stroke(0), { ...stroke(1), color }], [], paper),
+      );
+      return { darkPaper, lightInk };
+    };
+    expect(facts('slate', white)).toEqual({ darkPaper: true, lightInk: true });
+    expect(facts('slate', { r: 255, g: 230, b: 60, a: 255 })).toEqual({ darkPaper: true, lightInk: false });
+    expect(facts('slate', white, false)).toEqual({ darkPaper: true, lightInk: false });
+    expect(facts('white', { ...black, a: 40 })).toEqual({ darkPaper: false, lightInk: true });
+    expect(exportFacts(note([['A', true]], [], [object('text', 0, { ...type, text: 'Titre', color: white })])).lightInk).toBe(true);
   });
 });

@@ -75,11 +75,16 @@ export function opposite(direction: TurnDirection): TurnDirection {
  * l'écriture » does (the same `rotateQuarter`: page, ink and background image together), then
  * saves it with the stamp check: a note changed between the reading and the writing is refused
  * (`noteConflict`) and left as it was. With `expected`, a note that is no longer that version (it
- * changed since an earlier turn, which is being undone) is refused the same way. Returns the new
- * stamp.
+ * changed since an earlier turn, which is being undone) is refused the same way. Returns the stamps
+ * of the file before and after.
  */
-export async function turnNote(path: string, direction: TurnDirection, expected?: FileStamp): Promise<FileStamp> {
+export async function turnNote(
+  path: string,
+  direction: TurnDirection,
+  expected?: FileStamp,
+): Promise<{ before: FileStamp; after: FileStamp }> {
   const opened = await api.openNote(path);
   if (expected && !sameStamp(opened.stamp, expected)) throw { code: 'noteConflict', message: path };
-  return api.saveNote(path, rotateQuarter(opened.note, direction), opened.stamp);
+  const after = await api.saveNote(path, rotateQuarter(opened.note, direction), opened.stamp);
+  return { before: opened.stamp, after };
 }

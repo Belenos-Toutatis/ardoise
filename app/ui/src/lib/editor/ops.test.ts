@@ -20,7 +20,7 @@ import {
   strokesBounds,
   transformStrokes,
 } from './ops';
-import type { Note } from '../note';
+import { MAX_NOTE_TIME, type Note, type Stroke } from '../note';
 import { scalingAround, translation } from './geometry';
 import { RED, hline, line, note } from './test-fixtures';
 
@@ -369,6 +369,31 @@ describe('the background image follows page operations', () => {
     expect(out.strokes[0].points[0]).toMatchObject({ x: 200, y: 1000 });
     expect(out.backgroundImage?.opacity).toBe(0.8);
     expect('backgroundImage' in cropTo(note([hline(1000, 4000, 3000)]), { x: 800, y: 2000, width: 5000, height: 4000 })).toBe(false);
+  });
+});
+
+describe('retimedForPaste into a note that reaches the largest time a note can hold', () => {
+  const at = (times: number[]) => {
+    const stroke = line(times.map((_, i) => [1000 + i * 100, 2000]));
+    return { ...stroke, points: stroke.points.map((p, i) => ({ ...p, t: times[i] })) };
+  };
+  const times = (strokes: readonly Stroke[]) => strokes.map((s) => s.points.map((p) => p.t));
+
+  it('puts the copies after the last ink that leaves them room, in their rhythm', () => {
+    const full = note([at([0, 400]), at([MAX_NOTE_TIME, MAX_NOTE_TIME])]);
+    expect(times(retimedForPaste(full, [at([70, 90]), at([200, 300])]))).toEqual([
+      [900, 920],
+      [1030, 1130],
+    ]);
+  });
+
+  it('never passes that time, for a copy of the whole note or a paste asked at the end', () => {
+    const full = note([at([0, 400]), at([MAX_NOTE_TIME, MAX_NOTE_TIME])]);
+    expect(times(retimedForPaste(full, full.strokes))).toEqual([
+      [500, 900],
+      [MAX_NOTE_TIME, MAX_NOTE_TIME],
+    ]);
+    expect(times(retimedForPaste(full, [at([0, 400])], MAX_NOTE_TIME - 100))).toEqual([[MAX_NOTE_TIME - 100, MAX_NOTE_TIME]]);
   });
 });
 

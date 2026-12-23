@@ -233,9 +233,10 @@ with two `ardoise.toml` files) can, on the other hand, run side by side. The com
 These folders belong to each computer and are never in your library or in Nextcloud, under `%LOCALAPPDATA%\Ardoise`:
 WebView2's folder (`webview`), the thumbnails (`thumbnails`), the recognised text used by search (`handwriting`), the
 OpenH264 encoder if you downloaded it (`codecs`), and four folders of *backup copies* (`drafts` for the changes of a
-note not saved yet, see chapter 8, `live-backup` for live pages that could not be written, `narration-backup` for a
-narration that could not be added to its note, `blackboard-rescue` for Xiaomi pages when the library's `_ardoise`
-folder cannot be written). WebView2's folder, the thumbnails and the recognised text rebuild
+note not saved yet, see chapter 8, `live-backup` for live pages that could not be written, `narration-backup` for
+the sound of a recording under way, or that could not be added to its note, see chapter 9, `blackboard-rescue` for
+Xiaomi pages when the library's `_ardoise` folder cannot be written). WebView2's folder, the thumbnails and the
+recognised text rebuild
 themselves; delete the backup copies only after making sure you no longer need them.
 
 ## 3. First start
@@ -654,14 +655,17 @@ mode**, below).
   switches, in the **Projection** tab (**Projected area** block); the toolbar buttons stay, within reach.
 - **Tablet position**: four buttons that change the position at once; the current page turns with what is already
   drawn on it. With the Xiaomi tablet, they are its four positions, with its drawings (see "Live mode with the Xiaomi
-  tablet").
+  tablet"). What you wrote on the computer before the tablet connected stays upright: the page takes the shape of the
+  tablet's page, and that writing is moved or made smaller only if it does not fit on it.
 - The preview shows the whole page; a *blue rectangle* shows the projected area. Drag it to move the area, the wheel
   zooms. **Zoom in**, **Zoom out**, **Whole page** and **Width** (the page across the whole width of the projected area)
   are also offered, in the **Projection** tab, **Projected area** block.
 - **Latency**: the time between the computer receiving a point and drawing it, measured and shown (target: under
   30 ms).
 - **Record the narration** (**Sound** tab): talk during the session; the sound is cut page by page and saved with each note, and the
-  note's replay plays it (chapter 9).
+  note's replay plays it (chapter 9). After a long lesson, the sound takes a minute or two to reach its notes: **Finish** and
+  the window's X wait for it, and Ardoise says so. If you are in a hurry, **Close now** closes Ardoise at once: the sound
+  stays in its file (chapter 9). If the microphone no longer gives any sound, a notice says so, whatever tab is open.
 
 The *tablet's button* does, during live mode, what the **Tablet button in live mode** option says (new page or new
 layer). A new layer is created on top and receives the tablet's writing at once; the computer stays on its own layer.
@@ -689,7 +693,8 @@ live mode.
 
 **The badges** show when the panel is collapsed too: the *number of layers* on **Layers**; an *orange dot* when the
 tablet's layer, or the chosen layer, is hidden (the warning of the **Layers** zone says which); a *red dot* on **Sound**
-during a recording; a *blue dot* on **Projection** while a projection or a share is running.
+during a recording (orange when no sound comes from the microphone); a *blue dot* on **Projection** while a projection
+or a share is running.
 
 **Above the open tab**, whichever it is, comes the selection bar ("Selected strokes: 3", **Delete**, **Deselect**) and,
 while the **Select** or **Pen** tool is on, its one-sentence help. When strokes are chosen, the panel opens again if it
@@ -1120,7 +1125,7 @@ sidebar, or **right-click** its name:
   binder** sends its notes to the **Trash**, then removes the folder. Nothing is destroyed: each note restored from the
   trash goes back to its binder. A folder that still holds files that are not notes is kept, and the message says so.
   An **Undo** message stays on screen for a few seconds (see "The trash" below): it brings the binder back with its
-  notes.
+  notes, in the order you had given them.
 
 ### Arranging the notes of a binder in the order you want
 
@@ -1236,6 +1241,7 @@ the way they were (see "The trash").
 **Assemble** (at least two notes) creates a new note without changing the originals: **Overlay on one page** (all the
 notes on a single page, each on its own layers) or **Place end to end (long page)** (the notes one under the other).
 Give the **Title of the new note** and click **Assemble**. Only the first note's background image is kept.
+Narrations are not carried over: they stay in the original notes.
 
 ### Creating a note
 
@@ -1274,7 +1280,7 @@ mistakes on difficult handwriting.
 ### The trash
 
 **Move to trash** does not destroy anything straight away. In **Trash**, each note has a **Restore** button (it goes
-back where it was) or **Delete for good**. **Empty the trash** deletes everything, after confirmation. Notes in the
+back where it was) or **Delete for good**; an untitled note goes by its date there. **Empty the trash** deletes everything, after confirmation. Notes in the
 trash are deleted for good after 30 days.
 
 *Taking it back straight away.* After **Move to trash** (the menu entry or the `Delete` key), a message appears at the bottom
@@ -1282,7 +1288,9 @@ of the library ("3 notes moved to the trash.") with an **Undo** button that rest
 seconds (8), and as long as the mouse or the keyboard is on it. `Ctrl + Z` does the same from the library (outside a text
 field, and not in the editor, which has its own **Undo**). The **Undo** messages of **Turn**, **Duplicate**, **Change the date…**
 and deleting a binder work the same way, and `Ctrl + Z` undoes the most recent of these actions; arranging the cards of a binder
-and moving notes to another binder (or onto **Favourites** or a tag) can be undone too (see "Binder order" and "Binders"). **Every undo is followed by a message that says what was undone** ("Move to the trash
+and moving notes to another binder (or onto **Favourites** or a tag) can be undone too (see "Binder order" and "Binders"). Pressing `Ctrl + Z`
+several times steps back from one action to the one before, even when they touch the same note; a note changed meanwhile by
+another PC or another program is left as it is, and the message says so. **Every undo is followed by a message that says what was undone** ("Move to the trash
 undone: "Shopping list" is back in its binder.", "Copy undone: "Course (copy)" is in the trash.", "Date change undone: …"), read
 aloud by a screen reader and gone by itself after a few seconds. If a note cannot go to the trash (it was deleted
 meanwhile on another computer, for example), the others go anyway; that one is reported and stays selected.
@@ -1376,7 +1384,8 @@ Ardoise remembers the open tab and the collapsed state of the editor, on this PC
 another note or open the editor again. The changes made in the **Page** tab are undone with `Ctrl + Z`, as before.
 
 **The badges** show when the panel is collapsed too: the *number of layers* on **Layers**; an *orange dot* when the
-chosen layer is hidden; a *red dot* on **Sound** during a recording; a *blue dot* on **Projection** during a projection or a share.
+chosen layer is hidden; a *red dot* on **Sound** during a recording (orange when no sound comes from the microphone); a
+*blue dot* on **Projection** during a projection or a share.
 
 **Above the open tab**, whichever it is, come the split (when it is open) and the selection: "Selected strokes: 3",
 **Copy**, **Cut**, **Paste**, **Duplicate**, **Straighten shapes**, **Delete**, and the **Deselect** cross. As soon as
@@ -1721,11 +1730,12 @@ write it.
 **Split** detaches part of the note into a new note, either:
 
 - **At an instant**: drag the **Instant of the split** along the timeline; everything written from there on moves to the
-  new note (suggested title: "… (continued)"). The strokes concerned are coloured.
+  new note (suggested title: "… (continued)"). What leaves is coloured.
 - **By zone**: draw on the page, like with the lasso, the zone to detach (suggested title: "… (excerpt)").
 
-Ardoise tells you how many strokes stay and how many go, and lets you change the **Title of the new note**. Each note
-must keep at least one stroke.
+Ardoise tells you how many items (strokes, texts, equations) stay and how many go, and lets you change the **Title of the
+new note**. Each note must keep at least one stroke, text or equation; a bookmark goes with its side but is not enough. If
+the note has a narration, it stays there in full: the new note has none.
 
 ### Back to the original
 
@@ -1795,11 +1805,12 @@ holds.
 2. **Start**. If the note already has a narration, Ardoise first asks: "This note already has a narration (…). Replace it
    with this new recording?" with **Replace** or **Keep the old one** (nothing is then recorded). The same question is
    asked in the **During a replay** mode (which used to replace by merely saying so).
-3. Talk and write: "Write: your strokes follow the sound." A red dot marks the **Sound** tab.
+3. Talk and write: "Write: your strokes follow the sound." A red dot marks the **Sound** tab. It
+   turns *orange* when no sound comes from the microphone (unplugged, blocked by Windows), and a message says why.
 4. **Stop and save**: the note is *saved at once*, with the sound and what you wrote ("Sound saved (…) with your
    strokes."). **Cancel** throws the sound away and *keeps the strokes*. If saving the note fails (it changed on another
-   PC), the sound stays in memory ("The sound is kept in memory…"), the usual banner offers to reload or to **Save as a
-   copy**, and the copy gets the sound too. Reloading the note, or choosing not to save it, drops that sound.
+   PC), the sound stays in memory ("The sound is kept in memory…"), the usual banner offers to **Save as a copy**,
+   and the copy gets the sound too. Reloading the note, or choosing not to save it, drops that sound.
 
 What happens during the recording:
 
@@ -1823,13 +1834,28 @@ while the stroke is drawn. The narration follows the replay's speed and dead-tim
 **Start the replay** (in the **Sound** tab, outside a replay) starts it. *Save the note (`Ctrl + S`) first*: the sound is
 added to the note as it is on disk.
 
+If this sound cannot be added to the note (it changed on another PC, for instance), it is not lost: **Recording on
+hold** says which note it was made in and offers **Try again** or **Discard the recording**. **Try again** adds it to the
+note *open at that moment*; if that note already has a narration, Ardoise first asks whether to replace it.
+
 In both modes, **Play with narration** replays stroke and sound together, and **Delete the narration** removes it.
 
 If Windows blocks the microphone you get silence and Ardoise detects it: open *Settings > Privacy & security >
 Microphone* and turn on *Let desktop apps access your microphone* (a microphone mute switch, on some PCs, gives the
 same result).
 
-In live mode, **Record the narration** records the sound during the session, cut page by page.
+In live mode, **Record the narration** records the sound during the session, cut page by page. What you say in front of
+a page without strokes has no note to go to: beyond a few seconds, Ardoise then keeps the whole recording in a file (see
+below) and says so at the end.
+
+*If the recording is interrupted* (Ardoise closed too early, a flat battery, Windows shutting down), the sound is not
+lost. During any recording, Ardoise writes a copy of it every few seconds, on this computer, in the folder
+`%LOCALAPPDATA%\Ardoise\narration-backup` (never in your library or in Nextcloud). It takes about 350 MB an hour and goes
+away by itself as soon as the sound is in its note, or when you cancel the recording. If it is left behind, the library
+says so: "Microphone recordings that did not fully reach their notes: N", with the date, the length and the file, a sound in
+WAV or Opus format. For each one: **Show in File Explorer**, **Stop mentioning it** (the file stays where it is) or
+**Delete** (Ardoise asks first). With less than 500 MB left on the disk, the recording goes on, but without this
+copy: the room is left to your notes.
 
 A recording lasts 4 hours at most (a recording left running at the end of a lesson, for instance): it then stops by
 itself and is saved as with **Stop and save**, and Ardoise says so ("The recording stopped by itself: it reached its
@@ -1895,7 +1921,7 @@ All formats draw the strokes exactly as the screen does. For the note's layers, 
 
 ### Layers in exports
 
-When a note has at least two shown layers that hold ink, the **Export** window shows, for the **SVG** and the **PDF**, the
+When a note has at least two shown layers that hold ink, typed text or an equation, the **Export** window shows, for the **SVG** and the **PDF**, the
 **Layers** choice:
 
 - **Separate**: one layer of the file per layer of the note. In an SVG they are Inkscape layers, to show or hide in
@@ -1910,7 +1936,7 @@ two formats.
 - **An image** (PNG, JPG, WebP) has no layers: they are always merged. The window says so when a note has several
   layers.
 - **A hidden layer is never exported**, even in **Separate**: it may hold the answers. The window reminds you when a
-  note has a hidden layer that holds ink.
+  note has a hidden layer that is not empty.
 - The automatic export for the phone, **Print…** and **Copy image** have no such choice: their layers are merged, as
   before.
 
@@ -2193,7 +2219,8 @@ of every component used, with its licence.
 | Live pages could not be saved | They stay in memory. Check the library folder (space, permissions, sync); a backup copy is written to `%LOCALAPPDATA%\Ardoise\live-backup`. |
 | "Ardoise closed without saving some changes" (library banner), or a "Recovered changes" window | Ardoise stopped before you saved. Open the note again and recover the changes (chapter 8). |
 | "Unreadable files: N" | Ardoise cannot read these files and has not changed them; the reason is written next to each one (chapters 2 and 7). |
-| Windows says "Ardoise is preventing shutdown" | Live mode is running: what was written is saved, and you can shut down; or a note has unsaved changes: go back to Ardoise and save, or shut down anyway (the backup copy is already written, chapter 8). |
+| The library mentions "Microphone recordings that did not fully reach their notes" | Ardoise was interrupted during a recording, or part of the sound had no note to go to: it is in the file shown, see chapter 9 (Narration). |
+| Windows says "Ardoise is preventing shutdown" | Live mode is running: what was written is saved, and you can shut down; or a sound is being recorded: stop it in Ardoise, or shut down anyway (the sound stays in a file, chapter 9); or a note has unsaved changes: go back to Ardoise and save, or shut down anyway (the backup copy is already written, chapter 8). |
 | "Ardoise did not find Wacom Inkspace on this computer" | Click **Choose a folder…** and give Inkspace's `LocalState` folder or a copy (chapter 11). If Ardoise says to close Inkspace, close it and try again. |
 | The other computer cannot connect to the share | Same network? Address typed with `http://` and the port? Windows firewall allowed for this network (**Private networks**, or the network set to **Private**)? See "Showing the sheet on another computer of the network", chapter 6. |
 | "This site can't provide a secure connection" on the other computer or the phone | The browser opened the address with `https://`, often by completing it on its own. Ardoise's share uses `http://` (it stays on the local network, protected by the code): change the address to `http://…`. |

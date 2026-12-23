@@ -77,16 +77,25 @@ fn the_writing_narration_is_a_target_and_may_be_staged() {
         duration_ms: 1500,
         pages: 1,
         staged: Some("k1".into()),
+        kept: None,
+        left_out_ms: None,
     };
     let value = serde_json::to_value(staged).unwrap();
     assert_eq!(value["staged"], "k1");
+    assert!(value.get("kept").is_none());
+    assert!(value.get("leftOutMs").is_none());
     let plain = NarrationSaved {
         stamp: None,
         duration_ms: 1500,
         pages: 1,
         staged: None,
+        kept: Some("k.wav".into()),
+        left_out_ms: Some(900_000),
     };
-    assert!(serde_json::to_value(plain).unwrap().get("staged").is_none());
+    let value = serde_json::to_value(plain).unwrap();
+    assert!(value.get("staged").is_none());
+    assert_eq!(value["kept"], "k.wav");
+    assert_eq!(value["leftOutMs"], 900_000);
 }
 
 // --- M18: the Xiaomi blackboard, the second tablet (docs/design/blackboard.md §5, `lib/tablet.ts`) -------------------
@@ -562,6 +571,37 @@ fn the_blackboard_switch_of_the_live_window_speaks_the_words_of_the_settings() {
             serde_json::to_value(position).unwrap(),
             position.name(),
             "{position:?}"
+        );
+    }
+}
+
+/// What the export and print dialogs ask of the notes (`ExportFacts` in `lib/note.ts`): `lib/api.ts` calls
+/// `note_export_facts({ paths })` and gets one entry per path, `null` for a note that cannot be read.
+#[test]
+fn the_facts_of_an_export_have_the_names_of_the_interface() {
+    use crate::notes::ExportFacts;
+    let facts = ExportFacts {
+        page: ardoise_core::note::A4_PORTRAIT,
+        visible_layers: 2,
+        hidden_content: true,
+        dark_paper: true,
+        light_ink: false,
+    };
+    assert_eq!(
+        serde_json::to_value([Some(facts), None]).unwrap(),
+        json!([
+            { "page": { "width": 21600, "height": 29700 }, "visibleLayers": 2, "hiddenContent": true,
+              "darkPaper": true, "lightInk": false },
+            null
+        ])
+    );
+    let source = without_tests(include_str!("notes.rs"));
+    assert!(source.contains("pub async fn note_export_facts(\n    context: State<'_, AppContext>,\n    paths: Vec<String>,"));
+    let api = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/src/lib/api.ts");
+    if let Ok(api) = std::fs::read_to_string(&api) {
+        assert!(
+            api.contains("('note_export_facts', { paths })"),
+            "lib/api.ts sends `{{ paths }}`"
         );
     }
 }
