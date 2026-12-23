@@ -72,6 +72,8 @@ interface BinderMove {
 /** A note a drop gave something to: its file before the drop, and what the drop wrote. */
 interface GivenNote {
   id: string;
+  /** No other file had its id when it was given. */
+  alone: boolean;
   title: string;
   before: NoteVersion;
   wrote: NoteVersion;
@@ -405,22 +407,29 @@ export class LibraryState {
     });
   }
 
+  /** `note` is listed, and no other file carries its id: a copy made by the sync carries the id of its original. */
+  #isAlone(note: { id: string; path: string }): boolean {
+    const same = this.notes.filter((one) => one.id === note.id);
+    return same.length === 1 && same[0].path === note.path;
+  }
+
   /**
-   * `note` as the library holds it now: at its path, else (moved or renamed since) under its id, when a single file has it
-   * (a conflict copy carries the id of its original). `note` itself when it is not listed any more.
+   * To be called when an action is asked on `note`: returns what gives, when its turn comes, the note as the library holds
+   * it then. At its path, else (moved or renamed since) under its id, if it alone had it when the action was asked: what is
+   * asked on a copy that goes meanwhile is never done to its original. `note` itself when it is not found.
    */
-  #current(note: NoteSummary): NoteSummary {
-    const same = this.notes.filter((now) => now.id === note.id);
-    return same.find((now) => now.path === note.path) ?? (same.length === 1 ? same[0] : note);
+  #follow(note: NoteSummary): () => NoteSummary {
+    const alone = this.#isAlone(note);
+    return () => {
+      const same = this.notes.filter((now) => now.id === note.id);
+      return same.find((now) => now.path === note.path) ?? (alone && same.length === 1 ? same[0] : note);
+    };
   }
 
   /** Where each of `notes`, asked for by its path now, is when its turn comes. */
   #following(notes: NoteSummary[]): (path: string) => string {
-    const asked = new Map(notes.map((note) => [note.path, note]));
-    return (path) => {
-      const note = asked.get(path);
-      return note ? this.#current(note).path : path;
-    };
+    const asked = new Map(notes.map((note) => [note.path, this.#follow(note)]));
+    return (path) => asked.get(path)?.().path ?? path;
   }
 
   /**
@@ -428,12 +437,13 @@ export class LibraryState {
    * the first one. Returns the notes it was done for, as they were, each with what `action` returned.
    */
   private each<R>(notes: NoteSummary[], action: (note: NoteSummary) => Promise<R>): Promise<{ note: NoteSummary; result: R }[]> {
+    const asked = notes.map((note) => this.#follow(note));
     return this.inOrder(async () => {
       this.error = null;
       let first: string | null = null;
       const done: { note: NoteSummary; result: R }[] = [];
-      for (const asked of notes) {
-        const note = this.#current(asked);
+      for (const current of asked) {
+        const note = current();
         try {
           done.push({ note, result: await action(note) });
         } catch (error) {
@@ -887,6 +897,7 @@ export class LibraryState {
   #given(done: { note: NoteSummary; result: FileStamp }[]): GivenNote[] {
     return done.map(({ note, result }) => ({
       id: note.id,
+      alone: this.#isAlone(note),
       title: displayTitle(note, currentLocale()),
       before: { path: note.path, stamp: note.stamp },
       wrote: { path: note.path, stamp: result },
@@ -912,9 +923,9 @@ export class LibraryState {
         const { notes } = await api.libraryList();
         for (const item of items) {
           const expected = this.activity.versions.latest(item.wrote);
-          // The file that got it: a conflict copy carries the same id.
+          // The file that got it: under its id only if no other file had it (a conflict copy carries the same).
           const same = notes.filter((note) => note.id === item.id);
-          const note = same.find((one) => one.path === expected.path) ?? (same.length === 1 ? same[0] : undefined);
+          const note = same.find((one) => one.path === expected.path) ?? (item.alone && same.length === 1 ? same[0] : undefined);
           if (!note) {
             failed.push({ path: item.id, title: item.title, message: t('library.undoGone') });
             continue;
@@ -1214,8 +1225,9 @@ export class LibraryState {
    * back to the caller (the dialog shows it).
    */
   async setCreated(note: NoteSummary, created: number): Promise<void> {
+    const current = this.#follow(note);
     const { now, wrote } = await this.inOrder(async () => {
-      const now = this.#current(note);
+      const now = current();
       const wrote = await api.setNoteCreated(now.path, created, now.stamp);
       this.#renamed(now.path, wrote.path);
       return { now, wrote };
@@ -1292,8 +1304,9 @@ export class LibraryState {
   }
 
   async toggleFavorite(note: NoteSummary): Promise<void> {
+    const current = this.#follow(note);
     await this.runInOrder(() => {
-      const now = this.#current(note);
+      const now = current();
       return api.setNoteFavorite(now.path, !now.favorite, now.stamp);
     });
   }
@@ -1329,8 +1342,9 @@ export class LibraryState {
 
   /** Renames a note; returns its new path. The selection follows it. */
   async retitle(note: NoteSummary, title: string): Promise<string | undefined> {
+    const current = this.#follow(note);
     return this.runInOrder(async () => {
-      const now = this.#current(note);
+      const now = current();
       const { path } = await api.retitleNote(now.path, title.trim(), now.stamp);
       this.#renamed(now.path, path);
       return path;

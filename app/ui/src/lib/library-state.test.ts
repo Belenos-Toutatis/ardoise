@@ -9,6 +9,7 @@ import { setLocale } from './i18n.svelte';
 import { LibraryState } from './library-state.svelte';
 import { freshStamp, mockLibrary, notifyLibraryChanged, resetMockLibrary, type StoredNote } from './mock-data';
 import { mockForeignFiles } from './mock-organize';
+import type { NoteSummary } from './note';
 
 let lib: LibraryState;
 let stop: () => void;
@@ -212,6 +213,73 @@ describe('writes asked while others wait', () => {
     await change(() => lib.setCreated(listed('Courses de samedi'), Date.UTC(2026, 7, 1)));
     expect(lib.selected).toEqual([other]);
     nothingFailed();
+  });
+});
+
+describe('a copy made by the sync, which carries the id of its original', () => {
+  let original: StoredNote;
+  let copy: NoteSummary;
+  let copyPath: string;
+
+  beforeEach(async () => {
+    const { path } = listed('Réunion parents');
+    original = stored('Réunion parents');
+    copyPath = path.replace('.ardoise', ' (conflicted copy).ardoise');
+    mockLibrary().notes.set(copyPath, {
+      note: { ...structuredClone(original.note), title: 'Copie' },
+      stamp: freshStamp(),
+      binder: original.binder,
+    });
+    await lib.refresh();
+    copy = listed('Copie');
+  });
+
+  /** The original is where it was, as it was. */
+  const originalUntouched = async (asked: () => Promise<unknown>) => {
+    const before = structuredClone([...mockLibrary().notes].filter(([path]) => path !== copyPath));
+    await asked();
+    expect([...mockLibrary().notes]).toEqual(before);
+  };
+
+  it('what is asked on the copy while it goes to the trash is not done to its original', async () => {
+    await originalUntouched(() =>
+      Promise.allSettled([
+        lib.trashNotes([copyPath]),
+        lib.toggleFavorite(copy),
+        lib.addTags([copy], 'bilan'),
+        lib.retitle(copy, 'Conseil'),
+        lib.setCreated(copy, Date.UTC(2026, 7, 1)),
+        lib.moveNotes([copyPath], 'Archives'),
+        lib.turnNotes([copy], 'cw'),
+        lib.duplicateNotes([copy]),
+      ]),
+    );
+    expect(mockLibrary().trash.size).toBe(1);
+  });
+
+  it('Delete on a copy another computer has just removed does not trash its original', async () => {
+    const other = listed('Liste de courses');
+    const star = lib.toggleFavorite(other);
+    const trash = lib.trashNotes([copyPath]);
+    mockLibrary().notes.delete(copyPath);
+    await Promise.all([star, trash]);
+    expect([...mockLibrary().notes.values()]).toContain(original);
+    expect(mockLibrary().trash.size).toBe(0);
+  });
+
+  it('a date typed for a copy that went meanwhile is not given to its original', async () => {
+    mockLibrary().notes.delete(copyPath);
+    await lib.refresh();
+    await originalUntouched(() => expect(lib.setCreated(copy, Date.UTC(2026, 7, 1))).rejects.toBeDefined());
+  });
+
+  it('undoing a drop on a copy that went since changes nothing in its original', async () => {
+    lib.beginDrag(copyPath);
+    await lib.dropOnTag('physique');
+    original.note.tags = ['physique'];
+    mockLibrary().notes.delete(copyPath);
+    await originalUntouched(() => lib.activity.undo());
+    expect(lib.activity.failures?.items.map((item) => item.title)).toEqual(['Copie']);
   });
 });
 
