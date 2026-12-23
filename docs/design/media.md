@@ -399,7 +399,9 @@ A recording made during a lesson cannot be made again, so its samples never live
 - **Never in the way.** The keeper reads the recorder's samples by chunks, outside the capture thread. A folder that cannot
   be written goes to the log only, and is tried again each time from where the file stopped; the recording goes on in memory.
   The same below 500 MB free (`FREE_SPACE_FLOOR`, `fsutil::free_space`): the library is often on that disk, and its pages come
-  first.
+  first. Once the recording is over, its file takes the room there is, down to 50 MB (`LAST_FREE_SPACE_FLOOR`): it may soon be the
+  only place with the sound. When that is not enough, the file says how much it has (`KeptSound::cut`, `keptMs`), and so does the
+  interface (`narrationKeptInPart`; `narrationNotKept` without any file).
 - **Whose it is.** Next to the sound, `<sound file>.json` (`Label`: version, origin, note, start). The process keeps it open
   with an exclusive lock (`File::try_lock`) for as long as it has the sound in hand; Windows releases it when the process
   ends, however it ends. A label that can be locked is a recording left behind, one that cannot is another Ardoise's, and

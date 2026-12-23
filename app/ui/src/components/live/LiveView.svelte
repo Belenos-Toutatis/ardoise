@@ -265,21 +265,13 @@
   const selectedMonitor = $derived(monitors.find((m) => m.key === monitorKey) ?? null);
   const aspect = $derived(aspectOf(live.presentation ?? selectedMonitor));
   const microphone = $derived(chosenMicrophone === undefined ? app.microphone : chosenMicrophone);
-  const narratedText = $derived(
-    narrated === null
-      ? null
-      : narrated.pages === 0
-        ? t(narrated.kept ? 'live.narration.savedNoneKept' : 'live.narration.savedNone')
-        : narrated.pages === 1
-          ? t('live.narration.savedOne')
-          : t('live.narration.savedMany', { count: narrated.pages }),
-  );
-  /** The sound of pages without ink, which no note has. */
-  const leftOutText = $derived(
-    narrated?.leftOutMs
-      ? t(narrated.kept ? 'live.narration.leftOutKept' : 'live.narration.leftOut', { duration: clock(narrated.leftOutMs) })
-      : null,
-  );
+  const narratedText = $derived.by(() => {
+    if (narrated === null) return null;
+    const missing = missingText(narrated);
+    if (narrated.pages === 0) return missing;
+    const saved = narrated.pages === 1 ? t('live.narration.savedOne') : t('live.narration.savedMany', { count: narrated.pages });
+    return missing === null ? saved : `${saved} ${missing}`;
+  });
   /** The microphone of the recording gives no sound: why, as a sentence. */
   const soundProblem = $derived.by(() => {
     if (recorder.phase !== 'recording') return null;
@@ -617,6 +609,18 @@
   /** Sends the sound of the recording under way to its notes, or waits for it when it is on its way; null without one. */
   function settleSound(): Promise<StopResult> | null {
     return soundStop ?? (recorder.phase === 'recording' ? stopSound(true) : null);
+  }
+
+  /** The sound of a saved recording that no note has, and how much of it is in a file; null when the notes have it all. */
+  function missingText(saved: NarrationSaved): string | null {
+    let text: string;
+    if (saved.pages === 0) text = t(saved.kept ? 'live.narration.savedNoneKept' : 'live.narration.savedNone');
+    else if (saved.leftOutMs) {
+      text = t(saved.kept ? 'live.narration.leftOutKept' : 'live.narration.leftOut', { duration: clock(saved.leftOutMs) });
+    } else return null;
+    if (!saved.kept) return text;
+    const file = saved.keptMs === undefined ? t('live.narration.keptWhole') : t('live.narration.keptPart', { duration: clock(saved.keptMs) });
+    return `${text} ${file}`;
   }
 
   /** What a stop did not do, as a sentence; null when it went well or there was no sound to keep. */
@@ -1534,7 +1538,7 @@
             />
             {#if narratedText}
               <p class="pane-help" role="status" data-slot="narration-saved" data-pages={narrated?.pages ?? 0}>
-                {narratedText}{#if leftOutText}{' '}{leftOutText}{/if}
+                {narratedText}
               </p>
             {/if}
           </section>

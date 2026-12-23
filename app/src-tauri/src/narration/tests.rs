@@ -276,6 +276,7 @@ fn shapes_are_those_of_video_ts() {
         pages: 2,
         staged: None,
         kept: None,
+        kept_ms: None,
         left_out_ms: None,
     };
     assert_eq!(
@@ -288,6 +289,7 @@ fn shapes_are_those_of_video_ts() {
         pages: 1,
         staged: Some("abc".into()),
         kept: None,
+        kept_ms: None,
         left_out_ms: None,
     };
     assert_eq!(

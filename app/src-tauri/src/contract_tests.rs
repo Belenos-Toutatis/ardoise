@@ -78,11 +78,13 @@ fn the_writing_narration_is_a_target_and_may_be_staged() {
         pages: 1,
         staged: Some("k1".into()),
         kept: None,
+        kept_ms: None,
         left_out_ms: None,
     };
     let value = serde_json::to_value(staged).unwrap();
     assert_eq!(value["staged"], "k1");
     assert!(value.get("kept").is_none());
+    assert!(value.get("keptMs").is_none());
     assert!(value.get("leftOutMs").is_none());
     let plain = NarrationSaved {
         stamp: None,
@@ -90,11 +92,13 @@ fn the_writing_narration_is_a_target_and_may_be_staged() {
         pages: 1,
         staged: None,
         kept: Some("k.wav".into()),
+        kept_ms: Some(60_000),
         left_out_ms: Some(900_000),
     };
     let value = serde_json::to_value(plain).unwrap();
     assert!(value.get("staged").is_none());
     assert_eq!(value["kept"], "k.wav");
+    assert_eq!(value["keptMs"], 60_000);
     assert_eq!(value["leftOutMs"], 900_000);
 }
 

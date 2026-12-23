@@ -85,12 +85,12 @@ function fakeWindow() {
   };
 }
 
-function render() {
+function render(resume: string | null = null) {
   const target = document.createElement('div');
   document.body.append(target);
   const onclose = vi.fn();
   const win = fakeWindow();
-  const component = mount(LiveView, { target, props: { app, onclose, windowClose: win.windowClose } });
+  const component = mount(LiveView, { target, props: { app, onclose, resume, windowClose: win.windowClose } });
   cleanup = () => {
     unmount(component);
     target.remove();
@@ -106,13 +106,17 @@ type View = ReturnType<typeof render>;
 async function recording(): Promise<View> {
   const view = render();
   await vi.waitFor(() => expect(view.root().dataset.state).toBe('live'));
-  view.target.querySelector<HTMLButtonElement>('[role="tab"][data-tab="sound"]')!.click();
+  await record(view);
+  return view;
+}
+
+async function record(view: View) {
+  view.target.querySelector<HTMLButtonElement>('[role="tab"][data-tab="sound"]')?.click();
   await vi.waitFor(() => expect(view.action('narration-open')).toBeTruthy());
   view.action('narration-open')!.click();
   await vi.waitFor(() => expect(view.action('narration-start')).toBeTruthy());
   view.action('narration-start')!.click();
   await vi.waitFor(() => expect(view.action('narration-stop')).toBeTruthy());
-  return view;
 }
 
 const SAVED: NarrationSaved = { stamp: null, durationMs: 3_000_000, pages: 2 };
@@ -213,19 +217,23 @@ describe('the sound of a lesson on its way to its notes', () => {
     const view = await recording();
     vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, pages: 0, kept: 'C:\\demo\\son.wav' });
     view.action('narration-stop')!.click();
-    await vi.waitFor(() => expect(view.slot('narration-saved')?.textContent).toContain('Son fichier est signalé dans la bibliothèque'));
+    await vi.waitFor(() => expect(view.slot('narration-saved')?.textContent).toContain("n'a rejoint aucune note. L'enregistrement entier est gardé dans un fichier"));
   });
 });
 
 describe('a long talk over a page without ink', () => {
+  const FILE = 'C:\\demo\\son.wav';
+
   it.each([
-    ['fr', 'C:\\demo\\son.wav', "Narration enregistrée sur 2 pages. Le son des pages sans tracé (15:00) n'a rejoint aucune note : l'enregistrement entier reste dans un fichier"],
-    ['fr', undefined, "n'a rejoint aucune note et n'a pas pu être gardé."],
-    ['en', 'C:\\demo\\son.wav', 'Narration saved on 2 pages. The sound of the pages without strokes (15:00) reached no note: the whole recording stays in a file'],
-  ] as const)('is said with the page count (%s)', async (locale, kept, text) => {
+    ['fr', { kept: FILE }, "Narration enregistrée sur 2 pages. Le son des pages sans tracé (15:00) n'a rejoint aucune note. L'enregistrement entier est gardé dans un fichier"],
+    ['fr', { kept: FILE, keptMs: 600_000 }, "n'a rejoint aucune note. Le disque n'a pu prendre que le début de l'enregistrement (10:00)"],
+    ['fr', {}, "Le son des pages sans tracé (15:00) n'a rejoint aucune note et n'a pas pu être gardé."],
+    ['en', { kept: FILE }, 'Narration saved on 2 pages. The sound of the pages without strokes (15:00) reached no note. The whole recording is kept in a file'],
+    ['en', { kept: FILE, keptMs: 600_000 }, 'The disk could only take the beginning of the recording (10:00)'],
+  ] as const)('is said with the page count, and what is kept of it (%s, %o)', async (locale, file, text) => {
     setLocale(locale);
     const view = await recording();
-    vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, leftOutMs: 900_000, kept });
+    vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, leftOutMs: 900_000, ...file });
     view.action('narration-stop')!.click();
     await vi.waitFor(() => expect(view.slot('narration-saved')?.textContent).toContain(text));
   });

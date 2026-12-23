@@ -147,10 +147,13 @@ fn narration_failure(finished: CommandResult<NarrationSaved>) -> Option<CommandE
         Err(error) => Some(error),
         Ok(NarrationSaved {
             kept: Some(kept),
+            kept_ms,
             pages,
             ..
         }) => {
-            let code = if pages == 0 {
+            let code = if kept_ms.is_some() {
+                narration::NARRATION_KEPT_IN_PART
+            } else if pages == 0 {
                 narration::NARRATION_NO_PAGE
             } else {
                 narration::NARRATION_PARTLY_KEPT

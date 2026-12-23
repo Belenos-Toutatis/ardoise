@@ -143,6 +143,8 @@ export interface NarrationSaved {
   staged?: string;
   /** Live target: the file the whole recording stays in, when no page took the sound (none has ink), or not all of it. */
   kept?: string;
+  /** With `kept`: how much of the recording the file has, from its beginning, when the disk did not take all of it. */
+  keptMs?: number;
   /** Live target: how much was said while pages without ink were shown, which no note has; absent when short, or without `pages`. */
   leftOutMs?: number;
 }
