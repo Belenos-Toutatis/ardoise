@@ -2936,6 +2936,52 @@ fn a_screen_stored_again_updates_its_note() {
     run.service.shutdown();
 }
 
+/// SPEC §4.1, a day without the PC: the screen of a note is written on and stored twice with no
+/// host near, never erased. The page in between left the tablet unseen; the last one, which names
+/// it, still updates the note.
+#[test]
+fn a_screen_stored_twice_between_two_syncs_updates_its_note() {
+    let _report = common::report("blackboard: a screen stored twice between two syncs");
+    let library = new_library();
+    let board = SimBoard::blackboard();
+    added_beforehand(&board, library.path());
+    let pages = reference_board_pages();
+    let mut run = Running::start(
+        vec![SimDevice::Board(board.clone())],
+        library.path(),
+        TabletOptions::default(),
+        Arc::new(ardoise_sim::SimHooks::for_board(board.clone())),
+        store_with(|_| Ok(())),
+    );
+    run.wait(|s| s.connection == Connection::Connected);
+    board.write(&pages[0]);
+    board.press_store();
+    let first = board.stored_pages()[0].clone();
+    let status = run.wait(|s| s.last_sync.is_some());
+    let (path, _) = the_note(library.path());
+
+    board.power_off();
+    run.wait(|s| s.connection != Connection::Connected);
+    board.clock().advance(Duration::from_secs(60));
+    board.write(&pages[1]);
+    board.press_store();
+    let missed = board.stored_pages()[0].clone();
+    board.clock().advance(Duration::from_secs(60));
+    board.write(&pages[0]);
+    board.press_store();
+    let stored = board.stored_pages();
+    assert_eq!(stored.len(), 1, "the page in between is replaced");
+    assert!(first.time < missed.time && missed.time < stored[0].time);
+    board.power_on();
+    let status = run.wait(|s| synced_after(s, &status.last_sync));
+    assert_eq!(status.last_sync.unwrap().error, None);
+    let (after, file) = the_note(library.path());
+    assert_eq!(after, path, "the same file");
+    assert_eq!(file.original.as_ref(), Some(&stored[0].bytes));
+    assert_eq!(file.note.created, i64::from(first.time) * 1000);
+    run.service.shutdown();
+}
+
 /// SPEC §4.1: the earlier note is updated only when it was not edited since its import and the
 /// new page holds it whole; otherwise a new note, as for any page. Edited ink, the note in the
 /// trash, a page that does not start with the earlier one: two notes (each guard checked by

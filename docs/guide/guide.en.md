@@ -478,6 +478,11 @@ contains the earlier one whole. Its title, tags, favourite mark and binder do no
 and so are its file and its creation date. In the other cases (the note's ink, layers, paper or background was changed,
 it is in the trash or was deleted, or the new page does not contain it), a new note is added, as for any page.
 
+The same goes for a screen stored **several times away from the PC**: the tablet only keeps the last store, and Ardoise
+finds the note of that screen by what is written on it. At the slightest doubt it adds a new note: the library and its
+trash hold several notes of that screen, the note holds almost nothing (a dot, a short line), or nothing was written
+since.
+
 #### The Xiaomi tablet's limits
 
 - It talks to **one application at a time**: close Mi Home or turn off the phone's Bluetooth.

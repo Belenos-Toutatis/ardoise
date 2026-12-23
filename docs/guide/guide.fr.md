@@ -513,6 +513,11 @@ comme des modifications : ils sont gardés, comme son fichier et sa date de cré
 calques, le papier ou le fond de la note ont été modifiés, elle est à la corbeille ou a été supprimée, ou la nouvelle
 page ne la contient pas), une nouvelle note est ajoutée, comme pour n'importe quelle page.
 
+C'est pareil si vous avez enregistré l'écran **plusieurs fois loin du PC** : la tablette ne garde que le dernier
+enregistrement, et Ardoise retrouve la note de cet écran par ce qui y est écrit. Au moindre doute, il ajoute une nouvelle
+note : la bibliothèque et sa corbeille contiennent plusieurs notes de cet écran, la note ne contient presque rien (un
+point, un petit trait), ou rien n'a été écrit depuis.
+
 #### Les limites de la tablette Xiaomi
 
 - Elle ne parle qu'à **une application à la fois** : fermez Mi Home ou coupez le Bluetooth du téléphone.
