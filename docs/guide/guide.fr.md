@@ -699,7 +699,9 @@ pendant le direct**, plus bas).
   d'outils restent, pour les avoir sous la main.
 - **Position de la tablette** : quatre boutons qui changent aussitôt la position ; la page en cours tourne avec ce
   qui y est déjà dessiné. Avec la tablette Xiaomi, ce sont ses quatre positions, avec ses dessins (voir « Le mode
-  direct avec la tablette Xiaomi »).
+  direct avec la tablette Xiaomi »). Ce que vous avez écrit sur l'ordinateur avant que la tablette se connecte reste à
+  l'endroit : la page prend la forme de celle de la tablette, et cette écriture n'est déplacée ou réduite que si elle
+  n'y tient pas.
 - L'aperçu montre la page entière ; un *rectangle bleu* indique la zone projetée. Faites-le glisser pour déplacer la
   zone, la molette zoome. **Agrandir**, **Réduire**, **Page entière** et **Largeur** (la page sur toute la largeur de la
   zone projetée) sont aussi proposés, dans l'onglet **Projection**, bloc **Zone projetée**.

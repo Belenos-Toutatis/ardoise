@@ -464,6 +464,18 @@ bottom left, button at the bottom right); to be confirmed with the real tablet (
   are removed when the page index, the page size or the orientation changes (a switch keeps the index). The Xiaomi
   blackboard has its own switch on the same path (`tablet_set_board_position`, `Reoriented` after its `Started`;
   docs/design/blackboard.md §10 and §11, `docs/questions.md` Q19).
+- **Ink from before the tablet.** The computer's pen writes as soon as the session runs, before any tablet streams.
+  A session starts with the page of the tablet it waits for (`first_page` in `live.rs`: the one connected, else the
+  blackboard when it is the only one known, else the Slate; size and position of the same tablet), but another may come,
+  or be held another way. A page written on so far (`Page.before_tablet`) shows its ink upright already: it is **never
+  turned**, by the `Started` nor by a switch; it takes the tablet's page (`Page::fit`), so that everything the tablet can
+  write lands on it. The ink stays where it is when it has room there, else it is moved by the least and, only when it
+  is wider or higher than the page, reduced (`StrokeTransform::onto`; the widths too). What an undo or a redo can give
+  back goes with it (`History::transform`), and the page has a new revision. What the ink went through is kept, so that
+  a switch and back gives it back as it was written. The other pages follow when they are shown again (`follow`), while the
+  session runs: looked at after the stop, a page stays as it was saved. From
+  the tablet's first stroke on a page, the page turns with all its ink, as above. `Page::fit` also gives the tablet's
+  size to a page of the session whose image was removed.
 - **Relation to `device.json`'s `orientation`**: `identity.rs` only has a test keeping an `"orientation": "left-handed"`
   field "from a newer version" in the record's `extra`; it is not a field of the record and nothing reads it. The
   setting lives in `ardoise.toml` ([tablet]), shared by the PCs, not with the tablet's registration.
@@ -570,8 +582,9 @@ and the stroke in progress are lost.
   and gives back the ink it replaced. On a resumed sheet the page in memory shows slate while the file keeps its paper: slate is
   written only once ink was added under the blackboard (`Resumed.ink_on_board`, also on a sheet it was not turned on over), for
   white chalk, and until that ink is gone. A blackboard left on at « Finish » or turned off on another page changes nothing in the
-  file; shown again with it off, the sheet has its paper back in memory too (`settle_paper`). Ordinary pages are only ever white or
-  slate: same behaviour as before.
+  file; shown again with it off, the sheet has its paper back in memory too (`settle_paper`). An ordinary page
+  that was not on screen when the blackboard was turned on is slate from the first ink written on it under the blackboard, for
+  the same chalk (`Page::finish`); turning the blackboard off on it gives its own paper back, as on any page.
 - **Editor.** Never mounted with live (Home.svelte): the editor saves and closes first (package 4). A draft left for the note (a
   crash) keeps the older stamp: once live mode wrote the note, `recoveryOf` (`lib/editor/drafts.ts`) offers it only as a new
   note. Nothing to change; tested on the Rust side.

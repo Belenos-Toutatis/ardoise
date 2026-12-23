@@ -175,11 +175,18 @@ describe('live state: pages, layers, clearing', () => {
     expect(live.current?.layer).toBe(1);
   });
 
-  it('merges the saved notes, whichever way Rust reports them', () => {
+  it('shows the notes of the session as the last list of them says', () => {
     const live = ready({ saved: ['a'] });
     live.receive(batch({ type: 'saved', paths: ['a', 'b'] }));
+    expect(live.saved).toEqual(['a', 'b']);
+    // A page written as a new note: its path takes the place of the one before.
+    live.receive(batch({ type: 'saved', paths: ['a', 'b (2)'] }));
+    expect(live.saved).toEqual(['a', 'b (2)']);
+    // A new session, the window still open: nothing saved yet.
+    live.receive(batch({ type: 'snapshot', snapshot: snapshot({ page: page('p9'), saved: [] }) }));
+    expect(live.saved).toEqual([]);
     live.receive(batch({ type: 'saved', paths: ['c'] }));
-    expect(live.saved).toEqual(['a', 'b', 'c']);
+    expect(live.saved).toEqual(['c']);
   });
 
   it('keeps the pages that could not be written until a save succeeds', () => {

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use ardoise_core::format::NoteFile;
 use ardoise_core::library::Library;
-use ardoise_core::note::{Note, PageSize};
+use ardoise_core::note::{A4_LANDSCAPE, Note, PageSize};
 use ardoise_core::settings::{BoardPosition, LiveButton, Orientation, SettingsStore};
 use ardoise_device::identity::{self, BLACKBOARD_FORMAT, BLACKBOARD_PROTOCOL, BlackboardRecord};
 use ardoise_device::pages::{BLACKBOARD_PAGE, board_page, orient_board};
@@ -24,7 +24,8 @@ use ardoise_proto::stroke::Point;
 use ardoise_sim::{PenScript, SimBoard, SimBoardConfig, SimDevice, SimFactory};
 
 use super::hub::{LiveHub, Start, StartOptions};
-use super::model::{LiveCommandKind, LiveEvent, LiveSessionState};
+use super::model::{LiveCommandKind, LiveEvent, LiveSessionState, LiveStyle};
+use super::pen::{ComputerPenInput, ComputerSample};
 use super::tests::{Window, config, fixed, wait_until};
 use crate::AppContext;
 use crate::library::blank_note;
@@ -381,6 +382,69 @@ fn the_switch_turns_the_page_and_its_ink_and_what_follows_comes_upright() {
         assert_eq!(note.strokes.len(), 6, "{case}");
         upright(note, &format!("{case}: the note"));
         println!("{case}: {} × {}", note.page.width, note.page.height);
+    }
+}
+
+/// The teacher writes with the computer's pen on the page of a session made for the Slate (A4) before
+/// the blackboard streams: the page takes the blackboard's shape, that ink stays upright on it, what
+/// the hand then writes on the blackboard is beside it, upright too, and so is the note.
+#[test]
+fn ink_from_before_the_blackboard_streams_stays_upright_on_its_page() {
+    let style = LiveStyle::default();
+    for held in [ButtonsBottom, ButtonsLeft, ButtonsTop, ButtonsRight] {
+        let stack = Stack::new(held, gamma(held), false);
+        let options = StartOptions {
+            size: A4_LANDSCAPE,
+            ..stack.start_options()
+        };
+        let Start::New { sink, .. } = stack.hub.start(options).unwrap() else {
+            panic!("a session is already running");
+        };
+        // A "Γ" as large as the page: up on the left, then right along the top.
+        let gamma: [[(f64, f64); 2]; 2] = [
+            [(500.0, 21_000.0), (500.0, 600.0)],
+            [(500.0, 600.0), (29_000.0, 600.0)],
+        ];
+        for (stroke, ends) in (1..).zip(gamma) {
+            let samples = ends
+                .iter()
+                .map(|&(x, y)| ComputerSample {
+                    x,
+                    y,
+                    p: 0.5,
+                    ms: 0.0,
+                })
+                .collect();
+            let begin = ComputerPenInput::Begin {
+                stroke,
+                page_index: 0,
+                style,
+                samples,
+                now: 0.0,
+            };
+            assert!(stack.hub.computer_pen(begin).unwrap());
+            let end = ComputerPenInput::End {
+                stroke,
+                samples: Vec::new(),
+                now: 0.0,
+            };
+            assert!(stack.hub.computer_pen(end).unwrap());
+        }
+        stack
+            .runtime
+            .with_service(move |service| service.start_live(Box::new(sink)))
+            .unwrap();
+        stack.strokes(4);
+        let case = format!("held {held:?}");
+        let snapshot = stack.hub.snapshot();
+        assert_eq!(snapshot.page.page, board_page(held), "{case}");
+        assert_eq!(snapshot.board_position, Some(held), "{case}");
+        upright(&snapshot.page, &case);
+        let notes = stack.stop();
+        assert_eq!(notes.len(), 1, "{case}");
+        assert_eq!(notes[0].page, board_page(held), "{case}: the note's page");
+        assert_eq!(notes[0].strokes.len(), 4, "{case}");
+        upright(&notes[0], &format!("{case}: the note"));
     }
 }
 

@@ -718,13 +718,183 @@ fn a_stopped_session_no_longer_changes_its_notes() {
     assert_eq!(hub.snapshot().page_count, 2);
 }
 
+/// The page of a new session is that of the tablet it waits for, held as that tablet is: the one
+/// connected, else the blackboard when it is the only one known, else the Slate (the choice of the
+/// live window, `onBoard` in `LiveView.svelte`).
+#[test]
+fn a_session_starts_with_the_page_of_the_tablet_it_waits_for() {
+    use ardoise_core::note::A4_LANDSCAPE;
+    use ardoise_core::settings::BoardPosition;
+    use ardoise_device::pages::{BLACKBOARD_PAGE, board_page, oriented_size};
+    use ardoise_device::service::{
+        DeviceDetails, KnownTablet, RegisteredTablet, TabletOptions, TabletStatus,
+    };
+
+    let known = |kind: TabletKind, size: PageSize| KnownTablet {
+        kind,
+        name: String::new(),
+        address: String::new(),
+        added: String::new(),
+        width: size.width,
+        height: size.height,
+        model: String::new(),
+    };
+    let device = |kind: TabletKind, size: PageSize| DeviceDetails {
+        kind,
+        name: String::new(),
+        firmware: String::new(),
+        battery_percent: 80,
+        charging: false,
+        width: size.width,
+        height: size.height,
+        stored_pages: 0,
+        model: String::new(),
+        read_at: 0,
+        memory: None,
+    };
+    let slate = known(TabletKind::Slate, A5);
+    let board = known(TabletKind::Blackboard, BLACKBOARD_PAGE);
+    let way = Orientation::PortraitRight;
+    for position in BoardPosition::ALL {
+        let status = |known: &[&KnownTablet], last: Option<DeviceDetails>, active| TabletStatus {
+            known: known.iter().map(|&tablet| tablet.clone()).collect(),
+            device: last,
+            active,
+            ..TabletStatus::initial(
+                false,
+                TabletOptions {
+                    board_position: position,
+                    ..TabletOptions::default()
+                },
+            )
+        };
+        let page = |status: &TabletStatus| {
+            let (size, orientation) = super::first_page(status, way);
+            (oriented_size(size, orientation), orientation)
+        };
+        let on_board = (
+            board_page(position),
+            Orientation::from_quarter_turns(position.quarter_turns()),
+        );
+        let on_slate = (oriented_size(A5, way), way);
+        let board_details = || Some(device(TabletKind::Blackboard, BLACKBOARD_PAGE));
+        let slate_details = || Some(device(TabletKind::Slate, A5));
+
+        // The blackboard alone: switched off so far, seen earlier, connected.
+        assert_eq!(page(&status(&[&board], None, None)), on_board);
+        assert_eq!(page(&status(&[&board], board_details(), None)), on_board);
+        let connected = status(&[&board], board_details(), Some(TabletKind::Blackboard));
+        assert_eq!(page(&connected), on_board);
+        // The Slate alone.
+        assert_eq!(page(&status(&[&slate], None, None)), on_slate);
+        assert_eq!(page(&status(&[&slate], slate_details(), None)), on_slate);
+        // Both: the one connected, else the Slate, whichever was there last.
+        let both = [&slate, &board];
+        let connected = status(&both, board_details(), Some(TabletKind::Blackboard));
+        assert_eq!(page(&connected), on_board);
+        let connected = status(&both, slate_details(), Some(TabletKind::Slate));
+        assert_eq!(page(&connected), on_slate);
+        assert_eq!(page(&status(&both, None, None)), on_slate);
+        assert_eq!(page(&status(&both, board_details(), None)), on_slate);
+        // The blackboard being connected, its details not read yet; the Slate's are the last.
+        let connecting = status(&both, slate_details(), Some(TabletKind::Blackboard));
+        assert_eq!(page(&connecting), on_board);
+        // A Slate registered this very moment, not among the tablets known yet.
+        let registered = TabletStatus {
+            registered: Some(RegisteredTablet {
+                name: String::new(),
+                address: String::new(),
+                width: A5.width,
+                height: A5.height,
+                registered: String::new(),
+            }),
+            ..status(&[&board], None, None)
+        };
+        assert_eq!(page(&registered), on_slate);
+        // None known: the page of an A4 Slate.
+        assert_eq!(
+            page(&status(&[], None, None)),
+            (oriented_size(A4_LANDSCAPE, way), way)
+        );
+    }
+}
+
+/// The chalk of a page that was already there when the blackboard was turned on, on another page:
+/// its note is on slate, or the chalk would be white on white everywhere but in live mode.
+#[test]
+fn chalk_on_a_page_from_before_the_blackboard_is_saved_on_slate() {
+    let (_dir, library) = library();
+    let hub = LiveHub::new(config());
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    hub.command(LiveCommandKind::NewPage).unwrap();
+    let view = LiveViewState {
+        board: true,
+        ..hub.snapshot().view
+    };
+    hub.set_view(view).unwrap();
+    hub.command(LiveCommandKind::PreviousPage).unwrap();
+    stroke(&mut sink, 3000, 5);
+    let saved = hub.stop().unwrap();
+    assert_eq!(saved.len(), 1);
+    let note = library.read(Path::new(&saved[0])).unwrap().file.note;
+    assert_eq!(note.strokes[0].tool, LiveStyle::chalk().tool);
+    assert_eq!(note.background.paper, Paper::Slate);
+}
+
+/// The library folder renamed, moved or on a drive that went away while live mode runs: no save
+/// makes an empty folder in its place. The page is not saved, and says so; it goes on in its own
+/// note once the folder is back, or to the backup folder when the app closes before.
+#[test]
+fn a_library_folder_that_went_away_is_not_made_again_by_a_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Notes");
+    let away = dir.path().join("Notes 2026");
+    std::fs::create_dir(&root).unwrap();
+    ardoise_core::library::init(&root).unwrap();
+    let library = Library::open(&root).unwrap();
+    let hub = LiveHub::new(config());
+    let window = Arc::new(Window::default());
+    hub.subscribe("main", window.clone());
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    stroke(&mut sink, 3000, 5);
+    wait_until("the note", || notes_in(&library).len() == 1);
+    let note = notes_in(&library)[0].clone();
+    let rename = |from: &Path, to: &Path| {
+        let _held = hub.hold_saves();
+        std::fs::rename(from, to).unwrap();
+    };
+
+    rename(&root, &away);
+    stroke(&mut sink, 4000, 5);
+    wait_until("the failure", || !save_failures(&window).is_empty());
+    std::thread::sleep(config().save_interval * 4);
+    assert!(!root.exists(), "no folder in its place");
+    assert_eq!(save_failures(&window), [0]);
+
+    rename(&away, &root);
+    wait_until("the page in its own note", || {
+        stroke_count(&library, &note) == Some(2)
+    });
+    assert_eq!(notes_in(&library), [note]);
+
+    // A page without a note yet, and the app closed while the folder is away.
+    rename(&root, &away);
+    hub.command(LiveCommandKind::NewPage).unwrap();
+    stroke(&mut sink, 5000, 5);
+    let backup = dir.path().join("live-backup");
+    let unsaved = super::close_session(&hub, &backup);
+    assert!(!root.exists(), "no folder in its place");
+    assert_eq!(unsaved.len(), 1);
+    let copy = unsaved[0].1.as_ref().unwrap();
+    let copy = ardoise_core::format::read_note(copy).unwrap().note;
+    assert_eq!(copy.strokes.len(), 1);
+}
+
 /// Makes the folder of the library at `root` unusable (a file takes its place), or usable again.
 ///
-/// The saver of `hub` is held meanwhile. Each way takes two steps, and the folder is absent
-/// between them: a pass of the saver at that moment takes the page's note for deleted and writes
-/// the page as a new note, in a folder it creates again. The page then never goes to its own note
-/// (`a_page_that_cannot_be_written_has_a_complete_backup_copy` failed that way about once in a
-/// hundred runs, more often on a busy PC), or the folder cannot be put back.
+/// The saver of `hub` is held meanwhile: Windows does not rename a folder in which a file is open,
+/// and a pass between the two steps of either way would fail for another reason than the one a
+/// test sets up.
 pub(super) fn break_folder(hub: &LiveHub, root: &Path, broken: bool) {
     let _held = hub.hold_saves();
     let away = root.with_extension("away");

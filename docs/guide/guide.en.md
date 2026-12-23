@@ -650,7 +650,8 @@ mode**, below).
   switches, in the **Projection** tab (**Projected area** block); the toolbar buttons stay, within reach.
 - **Tablet position**: four buttons that change the position at once; the current page turns with what is already
   drawn on it. With the Xiaomi tablet, they are its four positions, with its drawings (see "Live mode with the Xiaomi
-  tablet").
+  tablet"). What you wrote on the computer before the tablet connected stays upright: the page takes the shape of the
+  tablet's page, and that writing is moved or made smaller only if it does not fit on it.
 - The preview shows the whole page; a *blue rectangle* shows the projected area. Drag it to move the area, the wheel
   zooms. **Zoom in**, **Zoom out**, **Whole page** and **Width** (the page across the whole width of the projected area)
   are also offered, in the **Projection** tab, **Projected area** block.
