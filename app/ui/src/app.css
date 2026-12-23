@@ -1292,11 +1292,12 @@ select {
 /* A long name without spaces wraps rather than push the buttons out of the window. */
 .trash-table tbody th,
 .trash-table tbody td:nth-child(2),
-.trash-table .row-actions span {
+.trash-table .row-question > span {
   overflow-wrap: anywhere;
 }
 
-.row-actions {
+.row-actions,
+.row-question {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

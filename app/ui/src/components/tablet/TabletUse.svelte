@@ -8,6 +8,7 @@
    * window's shared status (`tablet-state.svelte.ts`).
    */
   import { errorMessage } from '../../lib/api';
+  import { question } from '../../lib/focus';
   import { currentLocale, t, tn } from '../../lib/i18n.svelte';
   import { formatDate } from '../../lib/library-logic';
   import type { TabletKind } from '../../lib/tablet';
@@ -250,14 +251,23 @@
           </button>
         </div>
       {:else if confirmingSync}
-        <div class="confirm" role="alertdialog" aria-label={t('tablet.sync.boardTitle')} data-slot="sync-confirm">
+        <div
+          class="confirm"
+          role="alertdialog"
+          aria-label={t('tablet.sync.boardTitle')}
+          data-slot="sync-confirm"
+          use:question={{
+            oncancel: () => (confirmingSync = false),
+            back: () => document.querySelector<HTMLElement>('.tablet-panel [data-action="sync"]'),
+          }}
+        >
           <p><strong>{t('tablet.sync.boardTitle')}</strong></p>
           <p>{t('tablet.sync.boardConfirm')}</p>
           <div class="actions">
             <button type="button" class="button primary" data-action="sync-confirm" data-autofocus onclick={syncConfirmed}>
               {t('tablet.sync.boardConfirmYes')}
             </button>
-            <button type="button" class="button" data-action="sync-cancel" onclick={() => (confirmingSync = false)}>
+            <button type="button" class="button" data-action="sync-cancel" data-cancel onclick={() => (confirmingSync = false)}>
               {t('settings.cancel')}
             </button>
           </div>

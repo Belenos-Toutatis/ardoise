@@ -14,6 +14,7 @@
     type StepId,
     type StepStatus,
   } from '../lib/diagnostic';
+  import { panelFocus } from '../lib/focus';
   import { t } from '../lib/i18n.svelte';
   import { beginWork } from '../lib/work';
 
@@ -177,10 +178,10 @@
   {/if}
 {/snippet}
 
-<aside class="panel wide" aria-label={t('diagnostic.title')}>
+<aside class="panel wide" aria-label={t('diagnostic.title')} use:panelFocus>
   <header class="panel-header">
     <h2>{t('diagnostic.title')}</h2>
-    <button class="button ghost" onclick={onclose}>{t('common.close')}</button>
+    <button class="button ghost" data-panel-close onclick={onclose}>{t('common.close')}</button>
   </header>
 
   <p class="muted">{t('diagnostic.intro')}</p>

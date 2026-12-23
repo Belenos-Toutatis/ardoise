@@ -94,15 +94,20 @@ describe('settings: tablet section', () => {
 
   it('forgets the tablet only after a confirmation', async () => {
     const { target, button } = await render('fr');
+    // As a browser does: the button pressed has the focus.
+    button('Oublier la tablette').focus();
     button('Oublier la tablette').click();
     await settle();
     expect(target.querySelector('[role="alertdialog"]')?.textContent).toContain('Oublier la tablette « Bamboo Slate » ?');
     expect(await api.tabletInfo()).not.toBeNull();
+    // Enter must not forget: the harmless button has the focus, and gives it back.
+    expect(document.activeElement?.textContent?.trim()).toBe('Annuler');
 
     button('Annuler').click();
     await settle();
     expect(target.querySelector('[role="alertdialog"]')).toBeNull();
     expect(await api.tabletInfo()).not.toBeNull();
+    expect(document.activeElement).toBe(button('Oublier la tablette'));
 
     button('Oublier la tablette').click();
     await settle();
