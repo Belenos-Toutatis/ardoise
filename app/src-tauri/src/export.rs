@@ -8,8 +8,9 @@
 //! Every file is written atomically (`ardoise_core::fsutil`). Rendering, encoding and writing
 //! failures are `exportFailed` (`imageTooLarge` when the image would exceed the size limit); no note
 //! at all to export is `nothingToExport`; reading a note of the library fails with the library's codes. The export can be cancelled
-//! (`cancel_export`): it then stops between two notes and before any write, keeping the files
-//! already written in a folder, and fails with `cancelled`.
+//! (`cancel_export`): it then stops before the next note it would read or draw (the next page of
+//! a PDF) and before any write, keeping the files already written in a folder, and fails with
+//! `cancelled`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -429,12 +430,13 @@ pub(crate) fn nothing_to_export() -> CommandError {
 }
 
 /// A rendering or encoding failure: `imageTooLarge` when the image side would exceed the limit,
-/// else `exportFailed`.
+/// `cancelled` when it was stopped, else `exportFailed`.
 pub(crate) fn render_error(error: RenderError) -> CommandError {
     match error {
         RenderError::Size { width, height } if width > 0 && height > 0 => {
             CommandError::new(IMAGE_TOO_LARGE, RenderError::Size { width, height })
         }
+        RenderError::Stopped => cancelled(),
         other => export_error(other),
     }
 }
@@ -443,10 +445,14 @@ pub(crate) fn render_error(error: RenderError) -> CommandError {
 #[derive(Debug, Default, Clone)]
 pub struct ExportCancel(pub Arc<AtomicBool>);
 
+fn cancelled() -> CommandError {
+    CommandError::new(CANCELLED, "export cancelled")
+}
+
 /// `cancelled` once the user asked to stop.
 fn check_cancelled(cancel: &AtomicBool) -> CommandResult<()> {
     if cancel.load(Ordering::Relaxed) {
-        Err(CommandError::new(CANCELLED, "export cancelled"))
+        Err(cancelled())
     } else {
         Ok(())
     }
@@ -496,9 +502,19 @@ pub fn load_sources(
     library: Option<&Library>,
     sources: Vec<ExportSource>,
 ) -> CommandResult<Vec<LoadedSource>> {
+    load_sources_unless(library, sources, &AtomicBool::new(false))
+}
+
+/// [`load_sources`] that stops before the next note once `cancel` is set (`cancelled`).
+fn load_sources_unless(
+    library: Option<&Library>,
+    sources: Vec<ExportSource>,
+    cancel: &AtomicBool,
+) -> CommandResult<Vec<LoadedSource>> {
     sources
         .into_iter()
         .map(|source| {
+            check_cancelled(cancel)?;
             let path = Path::new(&source.path);
             let key = source.image_key.as_deref();
             let (note, picture) = match source.note {
@@ -594,11 +610,13 @@ pub fn image_bytes<'a>(
 
 /// The PDF of `sources`, a page each, with `outline` and the `summary` pages in front: the pixels of each note's
 /// background image are decoded as its page is written, and let go before the next page's are.
+/// Stops before the next page once `cancel` is set ([`RenderError::Stopped`]).
 pub fn sources_to_pdf(
     sources: &[LoadedSource],
     options: &PdfOptions,
     outline: &[OutlineEntry],
     summary: Option<(&Summary, &str)>,
+    cancel: &AtomicBool,
 ) -> Result<Vec<u8>, RenderError> {
     let notes: Vec<&Note> = sources.iter().map(|source| &source.note).collect();
     notes_to_pdf_page_by_page(
@@ -607,6 +625,7 @@ pub fn sources_to_pdf(
         options,
         outline,
         summary,
+        &|| cancel.load(Ordering::Relaxed),
     )
 }
 
@@ -646,9 +665,9 @@ pub fn write_new_file(
 }
 
 /// Exports `sources` to `destination` (see the module documentation); returns the paths
-/// written, in the order of the sources. `cancel` is checked between notes and before each
-/// write: once set, nothing more is written (a single file or a PDF is not written at all;
-/// the files of a folder already written stay) and the error is `cancelled`.
+/// written, in the order of the sources. `cancel` is checked between notes, those of a PDF
+/// included, and before each write: once set, nothing more is written (a single file or a PDF is
+/// not written at all; the files of a folder already written stay) and the error is `cancelled`.
 pub fn export(
     sources: &[LoadedSource],
     format: ExportFormat,
@@ -706,6 +725,7 @@ pub fn export_with_outline(
                 &pdf_options(options),
                 &entries,
                 front.as_ref().map(|(summary, title)| (summary, *title)),
+                cancel,
             )
             .map_err(render_error)?;
             check_cancelled(cancel)?;
@@ -769,7 +789,7 @@ pub fn export_sources_with_outline(
     // Refuse bad options before reading any note.
     check_options(format, options)?;
     check_cancelled(cancel)?;
-    let loaded = load_sources(library, sources)?;
+    let loaded = load_sources_unless(library, sources, cancel)?;
     export_with_outline(&loaded, format, options, destination, cancel, binder)
 }
 
@@ -2030,6 +2050,37 @@ pub(crate) mod tests {
         empty.page.width = 0;
         let error = image_bytes(&empty, ExportFormat::Png, &options(150, true)).unwrap_err();
         assert_eq!(error.code(), EXPORT_FAILED);
+    }
+
+    /// Pressed while the notes are read, or while the pages of the PDF are made: the export does
+    /// not go to its end first.
+    #[test]
+    fn a_cancel_does_not_wait_for_the_whole_pdf() {
+        let (_dir, library) = library();
+        let path = write_sample(&library, "", "Un").path;
+        let cancel = AtomicBool::new(true);
+        let missing = library.root().join("absente.ardoise");
+        let error = load_sources_unless(
+            Some(&library),
+            vec![from_library(&missing), from_library(&path)],
+            &cancel,
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), CANCELLED, "no note was read");
+
+        let loaded = load_sources(Some(&library), vec![from_library(&path); 3]).unwrap();
+        let pdf = |cancel: &AtomicBool| {
+            sources_to_pdf(
+                &loaded,
+                &pdf_options(&options(150, true)),
+                &[],
+                None,
+                cancel,
+            )
+        };
+        let error = pdf(&cancel).unwrap_err();
+        assert_eq!(render_error(error).code(), CANCELLED);
+        assert_eq!(pdf_pages(&pdf(&NOT_CANCELLED).unwrap()).len(), 3);
     }
 
     #[test]

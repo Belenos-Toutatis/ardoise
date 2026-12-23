@@ -119,7 +119,7 @@ Pure functions on `Note` (no I/O); ids, titles and dates of new notes come from 
   `nothingToMerge`, `pageTooLarge`, `invalidFolder`, `imageTooLarge` (an image side above 16 384 px: lower the
   resolution or use PDF/SVG), `cancelled` (the user stopped an export), plus the existing library codes.
 - `cancel_export` (no arguments, returns nothing) sets a shared flag; `export_notes` resets it when it starts and
-  checks it between notes and before each write. A cancelled export writes nothing more (a single file or a PDF
+  checks it before each note it reads or draws (each page of a PDF) and before each write. A cancelled export writes nothing more (a single file or a PDF
   is not written at all; the files of a folder already written stay) and fails with `cancelled`.
 - Settings: `[auto_export]` in `ardoise.toml` (`format = "off"|"pdf"|"png"`, `folder = "Exports"`), shared by
   every PC (the library is shared). The folder is relative to the library root (no `..`, not `_ardoise`); it is
