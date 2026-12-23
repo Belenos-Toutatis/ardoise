@@ -540,7 +540,8 @@
     const sound = settleSound();
     if (sound) {
       afterSound = true;
-      previousNarration = soundLost(await sound);
+      const result = await sound;
+      previousNarration = result.ok ? lossText(result.saved) : soundLost(result);
     } else {
       void api.narrationStatus().then(
         (status) => (afterSound = starting && status.saving === true),
@@ -623,6 +624,11 @@
     return `${text} ${file}`;
   }
 
+  /** The same, only when some of it is lost: no file has it whole. The library announces the others. */
+  function lossText(saved: NarrationSaved | null): string | null {
+    return saved === null || (saved.kept && saved.keptMs === undefined) ? null : missingText(saved);
+  }
+
   /** What a stop did not do, as a sentence; null when it went well or there was no sound to keep. */
   function soundLost(result: StopResult): string | null {
     if (result.ok || NOTHING_TO_KEEP.includes(result.code ?? '')) return null;
@@ -651,6 +657,8 @@
     if (stopping) return;
     stopping = true;
     stopError = null;
+    /** What no note and no file has of the recording: the view stays to say it. */
+    let lostSound: string | null = null;
     // The narration is handed to the session, which writes it with the pages: it stops first.
     const sound = settleSound();
     if (sound) {
@@ -665,6 +673,7 @@
       }
       // A recording with nothing in it (silent or blocked microphone) is nothing to keep: leaving goes on.
       narrated = result.saved;
+      lostSound = lossText(result.saved);
     }
     let answer: LiveStopped | null = null;
     try {
@@ -683,7 +692,7 @@
         return;
       }
     }
-    leaveAfterStop(answer);
+    leaveAfterStop(answer, lostSound);
   }
 
   /** The view goes: the library is shown again, with `message` if there is one to say. */
@@ -735,8 +744,11 @@
    */
   async function releaseRecording(): Promise<string | null> {
     const sound = settleSound();
-    const lost = sound && soundLost(await sound);
-    return lost === null ? null : t('live.recordingLost', { message: lost });
+    if (sound === null) return null;
+    const result = await sound;
+    const lost = soundLost(result);
+    if (lost !== null) return t('live.recordingLost', { message: lost });
+    return result.ok ? lossText(result.saved) : null;
   }
 
   /**
