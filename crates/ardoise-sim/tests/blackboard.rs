@@ -2070,6 +2070,56 @@ fn a_live_run_whose_tablet_is_forgotten_elsewhere_ends_and_the_other_tablet_writ
     run.service.shutdown();
 }
 
+/// A file of a known tablet that cannot be read for a moment is not a tablet forgotten: live mode
+/// waiting for it goes on, and the other tablet, switched on, is left alone.
+#[test]
+fn live_mode_keeps_waiting_for_a_tablet_whose_file_cannot_be_read_for_a_moment() {
+    let _report = common::report("live mode keeps its tablet: its file cannot be read");
+    for kind in [TabletKind::Slate, TabletKind::Blackboard] {
+        let library = new_library();
+        let (tablet, board) = both_known(library.path());
+        let switch = |of: TabletKind, on: bool| match (of, on) {
+            (TabletKind::Slate, true) => tablet.power_on(),
+            (TabletKind::Slate, false) => tablet.power_off(),
+            (TabletKind::Blackboard, true) => board.power_on(),
+            (TabletKind::Blackboard, false) => board.power_off(),
+        };
+        switch(kind, true);
+        let mut run = Running::start(
+            vec![
+                SimDevice::Slate(tablet.clone()),
+                SimDevice::Board(board.clone()),
+            ],
+            library.path(),
+            TabletOptions::default(),
+            Arc::new(ardoise_sim::SimHooks::for_board(board.clone())),
+            store_with(|_| Ok(())),
+        );
+        run.wait(|s| s.connection == Connection::Connected && s.active == Some(kind));
+        let (sender, inputs) = mpsc::channel();
+        run.service.start_live(Box::new(ChannelSink(sender)));
+        until_without_stop(&inputs, kind, |i| *i == LiveInput::State(LiveState::Live));
+        switch(kind, false);
+        until_without_stop(&inputs, kind, |i| {
+            *i == LiveInput::State(LiveState::Reconnecting)
+        });
+        let file = match kind {
+            TabletKind::Slate => identity::device_file(library.path()),
+            TabletKind::Blackboard => identity::blackboard_file(library.path()),
+        };
+        let good = std::fs::read(&file).unwrap();
+        std::fs::write(&file, "{ not json").unwrap();
+        searched_for(&tablet.clock(), Duration::from_secs(20));
+        assert_eq!(run.service.status().known.len(), 2, "{kind:?}");
+        std::fs::write(&file, good).unwrap();
+        switch(kind, true);
+        until_without_stop(&inputs, kind, |i| *i == LiveInput::State(LiveState::Live));
+        run.service.stop_live();
+        records_until(&inputs, |i| *i == LiveInput::State(LiveState::Stopped));
+        run.service.shutdown();
+    }
+}
+
 /// What the real tablet does (research note §6): the page of a screen not erased since it was
 /// stored (here with the host connected and idle) is described in the long form (`12 0d 05`, 12
 /// bytes instead of 8), and leaves the tablet by itself once downloaded. The sync once took that

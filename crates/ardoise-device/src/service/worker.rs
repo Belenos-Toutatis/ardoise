@@ -143,7 +143,8 @@ struct SyncRun {
     /// Said at its end when nothing else is ([`Worker::finish_sync`]).
     partial: Vec<PartialPage>,
     /// The notes of this sync whose automatic export could not be written (as `saved` names
-    /// them), with why: said at its end, beside what else is ([`LastSync::export_failed`]).
+    /// them), with why, after those of the sync it follows ([`Worker::exports_untold`]): said at its
+    /// end, beside what else is ([`LastSync::export_failed`]).
     export_failures: Vec<(String, ExportFailure)>,
 }
 
@@ -264,8 +265,10 @@ pub(super) struct Worker {
     /// The blackboard said a page was stored with its button: its pages are counted again as
     /// soon as nothing else runs.
     stored_event: bool,
-    /// `blackboard.json` could not be read (noted once): no blackboard is known until one is
-    /// added, which replaces the file.
+    /// The error shown because `device.json` could not be read: it goes once the file is read.
+    record_error: Option<StatusError>,
+    /// `blackboard.json` could not be read (noted once): the blackboard known so far, if any,
+    /// stays; adding one replaces the file.
     board_record_unreadable: bool,
     /// Pages of the blackboard the tablet may no longer hold whose rescue copy could be written
     /// nowhere: written out (or imported) at the next sync of the blackboard.
@@ -280,6 +283,10 @@ pub(super) struct Worker {
     /// a sync that follows at once (a page finished meanwhile) says them again, or nobody would
     /// have had time to read it.
     partial_told: Vec<PartialPage>,
+    /// The automatic exports not written that the last sync said, while nobody may have had time to
+    /// read it (it failed, its link was lost, or a page finished meanwhile is synced at once): the
+    /// next sync says them again. Empty once the pages are counted and no sync follows.
+    exports_untold: Vec<(String, ExportFailure)>,
     stop: bool,
 }
 
@@ -318,11 +325,13 @@ impl Worker {
             counted_at: None,
             count_now: false,
             stored_event: false,
+            record_error: None,
             board_record_unreadable: false,
             held: Vec::new(),
             doubtful_untold: Vec::new(),
             partial_untold: Vec::new(),
             partial_told: Vec::new(),
+            exports_untold: Vec::new(),
             stop: false,
         }
     }
@@ -468,8 +477,8 @@ impl Worker {
         }
     }
 
-    /// A live run whose tablet is no longer known (its file gone or unreadable: forgotten from
-    /// another computer through the shared library) while the other tablet is known ends: the
+    /// A live run whose tablet is no longer known (its file gone: forgotten from another computer
+    /// through the shared library) while the other tablet is known ends: the
     /// other one would otherwise be searched for, and must not take the run (its page has that
     /// tablet's size and way of holding). As `forget` does here: the sink is told live mode
     /// stopped, nothing else shown. With no tablet known at all the run waits, as before the
@@ -739,6 +748,7 @@ impl Worker {
         } else if recounted {
             // No sync follows the last one at once: what it said of its pages stays shown.
             self.partial_told.clear();
+            self.exports_untold.clear();
         }
         let pending = self.pending();
         self.publisher.update(|status| {
@@ -900,7 +910,7 @@ impl Worker {
             board: BoardSync::default(),
             deferred: None,
             partial: Vec::new(),
-            export_failures: Vec::new(),
+            export_failures: std::mem::take(&mut self.exports_untold),
         };
         if to_read == 0 {
             self.finish_sync(run, None);
@@ -937,6 +947,7 @@ impl Worker {
                 let shown = sync_error(&other);
                 // This failure replaces what the last sync said of its pages.
                 self.partial_untold.append(&mut self.partial_told);
+                let export_failed = export_failed(&self.exports_untold);
                 self.publisher.update(|status| {
                     status.sync = None;
                     status.last_sync = Some(LastSync {
@@ -944,7 +955,7 @@ impl Worker {
                         saved: Vec::new(),
                         deleted: 0,
                         error: Some(shown.clone()),
-                        export_failed: None,
+                        export_failed,
                     });
                     status.error = Some(shown);
                 });
@@ -1180,6 +1191,9 @@ impl Worker {
             self.partial_untold.append(&mut partial);
         } else if self.count_now {
             self.partial_told = partial;
+        }
+        if self.count_now || !counts {
+            self.exports_untold.clone_from(&run.export_failures);
         }
         let error = error.map(sync_error);
         // Whichever tablet still holds the link: the blackboard too.
@@ -1772,6 +1786,7 @@ impl Worker {
             self.close_session("the registration is forgotten");
             self.want_sync = false;
             self.board_permission = None;
+            self.exports_untold.clear();
         }
         identity::forget(&root).map_err(|e| DeviceError::Storage(e.to_string()))?;
         self.record = None;
@@ -1821,6 +1836,7 @@ impl Worker {
         // Their notes are in the library left.
         self.partial_untold.clear();
         self.partial_told.clear();
+        self.exports_untold.clear();
         if !reset {
             return;
         }
@@ -1902,7 +1918,9 @@ impl Worker {
 
     // --- helpers ----------------------------------------------------------------------------
 
-    /// Reads `device.json` and `blackboard.json` of the identity root.
+    /// Reads `device.json` and `blackboard.json` of the identity root. A file that cannot be read
+    /// (another program holds it, the shared folder is being synced) says nothing of its tablet:
+    /// what was known stays. Only a file that is gone means a tablet forgotten.
     fn load_record(&mut self) {
         let Some(root) = self.config.identity_root.clone() else {
             self.record = None;
@@ -1912,26 +1930,26 @@ impl Worker {
         let mut error = None;
         match identity::load(&root) {
             Ok(record) => self.record = record,
-            Err(failure) => {
-                self.record = None;
-                error = Some(StatusError::new("libraryAccess", failure));
-            }
+            Err(failure) => error = Some(StatusError::new("libraryAccess", failure)),
         }
+        let shown = std::mem::replace(&mut self.record_error, error.clone());
         match identity::load_blackboard(&root) {
             Ok(record) => {
                 self.board_record = record;
                 self.board_record_unreadable = false;
             }
-            // No blackboard known (a Slate goes on working), nothing shown: noted once in the
-            // diagnostic log, the file left as it is until a blackboard is added again (which
-            // replaces it).
+            // Nothing shown (a Slate goes on working): noted once in the diagnostic log, the file
+            // left as it is until a blackboard is added again (which replaces it).
             Err(failure) => {
-                self.board_record = None;
                 if !self.board_record_unreadable && self.journal.is_some() {
                     self.board_record_unreadable = true;
+                    let known = if self.board_record.is_some() {
+                        "the blackboard known so far stays"
+                    } else {
+                        "no blackboard is known until one is added"
+                    };
                     self.note(format!(
-                        "blackboard.json cannot be read ({failure}): no blackboard is known until \
-                         one is added"
+                        "blackboard.json cannot be read ({failure}): {known}"
                     ));
                     self.keep("blackboard.json cannot be read");
                     self.write_journal();
@@ -1949,6 +1967,8 @@ impl Worker {
             status.pending = pending;
             if error.is_some() {
                 status.error = error;
+            } else if shown.is_some() && status.error == shown {
+                status.error = None;
             }
         });
     }
@@ -2217,10 +2237,9 @@ fn keep_page_as(
                         failure.path, failure.reason
                     )
                 });
-            // A note stored twice in one sync (a screen stored again) counts once.
-            if let Some(failure) = stored.export_failure
-                && !run.export_failures.iter().any(|(note, _)| *note == shown)
-            {
+            // A note stored twice (a screen stored again) counts once, as its last export went.
+            run.export_failures.retain(|(note, _)| *note != shown);
+            if let Some(failure) = stored.export_failure {
                 run.export_failures.push((shown, failure));
             }
             let kept = match stored.how {

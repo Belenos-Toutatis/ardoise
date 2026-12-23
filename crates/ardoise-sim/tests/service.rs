@@ -1532,6 +1532,39 @@ fn the_sync_that_waits_for_the_slate_outlasts_the_blackboard_and_its_live_mode()
     run.service.shutdown();
 }
 
+/// `device.json` that cannot be read for a moment (another program holds it, the shared folder is
+/// being synced) says nothing of the registration: the tablet stays known, the sync that waits for
+/// it too, and the error shown goes as soon as the file is read again, no tablet connected.
+#[test]
+fn a_registration_that_cannot_be_read_for_a_moment_stays_and_its_error_goes() {
+    let _report = common::report("service: device.json cannot be read for a moment");
+    let library = new_library();
+    let (tablet, _board, mut run) = both_away(library.path(), 0);
+    run.wait(|s| s.connection == Connection::Searching);
+    run.service.sync_now(false).unwrap();
+    run.wait(|s| s.pending == Some(Pending::SlateSync));
+    let file = identity::device_file(library.path());
+    let good = std::fs::read(&file).unwrap();
+
+    std::fs::write(&file, "{ not json").unwrap();
+    let broken = run.wait(|s| s.error.is_some());
+    assert_eq!(broken.error.as_ref().unwrap().code, "libraryAccess");
+    std::fs::write(&file, good).unwrap();
+    let status = run.wait(|s| s.error.is_none());
+    assert_eq!(status.connection, Connection::Searching);
+    assert_eq!(tablet.stats().connections, 0);
+    for status in [&broken, &status] {
+        assert!(status.registered.is_some(), "{status:#?}");
+        assert_eq!(status.known.len(), 2);
+        assert_eq!(status.pending, Some(Pending::SlateSync));
+    }
+
+    tablet.power_on();
+    let status = run.wait(|s| s.last_sync.is_some());
+    assert_eq!(status.last_sync.unwrap().saved.len(), 1);
+    run.service.shutdown();
+}
+
 /// The sync that waits for the Slate past the blackboard (Q28) is dropped by the user's cancel,
 /// or with the Slate forgotten; cancelling the blackboard's own sync leaves it.
 #[test]
@@ -1635,19 +1668,76 @@ fn with_only_the_blackboard_known_a_sync_asked_while_away_is_dropped_at_its_conn
 }
 
 /// Why the automatic export failed, as Windows says it.
+/// The automatic exports of the first notes fail, then the sync goes on elsewhere: a link lost
+/// during the second page, or a page finished meanwhile and synced at once. The sync that follows
+/// replaces what the first said, so it says those notes again; the one after it does not.
+#[test]
+fn an_export_not_written_is_said_again_by_the_sync_that_follows_at_once() {
+    let _report = common::report("service: exports not written, said again");
+    for lost in [true, false] {
+        let library = new_library();
+        let tablet = SimTablet::slate_large();
+        with_pages(&tablet, if lost { 4 } else { 1 });
+        registered_beforehand(&tablet, library.path());
+        let other = tablet.clone();
+        let before = move |n: u16| match (lost, n) {
+            (true, 2) => other.disconnect_after(Duration::ZERO),
+            (false, 1) => with_later_pages(&other, 2),
+            _ => {}
+        };
+        let failing = if lost { 2 } else { 1 };
+        let mut run = Running::virtual_time(
+            &tablet,
+            library.path(),
+            TabletOptions::default(),
+            store_export_failing_until(failing, library_store(None, Some(Box::new(before)))),
+        );
+        let first = run.wait(|s| s.last_sync.is_some()).last_sync.unwrap();
+        say!("first sync: {first:?}");
+        assert_eq!(first.error.is_some(), lost);
+        let told = first.export_failed.clone().unwrap();
+        assert_eq!(told.notes, failing);
+        let second = run
+            .wait(|s| s.last_sync.as_ref().is_some_and(|l| l.saved != first.saved))
+            .last_sync
+            .unwrap();
+        say!("second sync: {second:?}");
+        assert_eq!(second.error, None);
+        assert_eq!(second.export_failed, Some(told), "lost: {lost}");
+        assert_eq!(tablet.stored_page_count(), 0);
+
+        // Read by now: a later sync does not come back to it.
+        run.service.sync_now(false).unwrap();
+        let last = run
+            .wait(|s| s.last_sync.as_ref().is_some_and(|l| l.saved.is_empty()))
+            .last_sync
+            .unwrap();
+        assert_eq!((last.error, last.export_failed), (None, None));
+        run.service.shutdown();
+    }
+}
+
 const EXPORT_REASON: &str = "Access is denied. (os error 5)";
 
 /// [`library_store`], the automatic export of every note failing as the app's store says it
 /// (`StoredPage::export_failure`, Q28).
 fn store_export_failing(refuse: Option<u16>) -> PageStore {
-    let mut store = library_store(refuse, None);
+    store_export_failing_until(u16::MAX, library_store(refuse, None))
+}
+
+/// `store`, the automatic export of its first `last` notes failing.
+fn store_export_failing_until(last: u16, mut store: PageStore) -> PageStore {
+    let mut count = 0;
     Box::new(
         move |root: &Path, page: DownloadedPage, context: &PageContext| {
             let mut stored = store(root, page, context)?;
-            stored.export_failure = Some(ExportFailure {
-                path: format!("Exports\\{}.pdf", stem(&stored.path)),
-                reason: EXPORT_REASON.into(),
-            });
+            count += 1;
+            if count <= last {
+                stored.export_failure = Some(ExportFailure {
+                    path: format!("Exports\\{}.pdf", stem(&stored.path)),
+                    reason: EXPORT_REASON.into(),
+                });
+            }
             Ok(stored)
         },
     )
