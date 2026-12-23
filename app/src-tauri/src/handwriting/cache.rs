@@ -390,19 +390,26 @@ impl CacheDir {
         }
     }
 
-    /// Every correction in the folder, by note id and strokes hash. Read at each search: the
-    /// MCP server may be another process than the app, and there are few of them.
-    pub fn corrections(&self) -> HashMap<(String, String), Correction> {
+    /// The corrections of the notes `ids`, by note id and strokes hash. Read at each search: the
+    /// MCP server may be another process than the app. The other notes' files, which stay for
+    /// good, are told by their names and not opened.
+    pub fn corrections<'a>(
+        &self,
+        ids: impl IntoIterator<Item = &'a str>,
+    ) -> HashMap<(String, String), Correction> {
         let Ok(listing) = fs::read_dir(&self.dir) else {
             return HashMap::new();
         };
+        let ids: HashSet<String> = ids.into_iter().map(safe_id).collect();
         listing
             .flatten()
             .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|name| name.ends_with(CORRECTION_SUFFIX))
+                // `<id>-<strokes>-fix.json`
+                let name = entry.file_name();
+                name.to_str()
+                    .and_then(|name| name.strip_suffix(CORRECTION_SUFFIX))
+                    .and_then(|name| name.rsplit_once('-'))
+                    .is_some_and(|(id, _)| ids.contains(id))
             })
             .filter_map(|entry| {
                 let json: Correction =
@@ -738,6 +745,32 @@ mod tests {
         );
     }
 
+    /// Corrections pile up over the years: a search reads those of the notes it looks at.
+    #[test]
+    fn only_the_corrections_of_the_notes_asked_for_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = CacheDir::new(dir.path());
+        let (one, two) = ("1111111111111111", "2222222222222222");
+        // Ids that start alike, and one that is not a file name as it is.
+        for (id, strokes) in [("a-1", one), ("a-1", two), ("a-1-2", one), ("a:1", one)] {
+            disk.write_correction(&Correction::new(id, strokes, Language::Fr, "relu"))
+                .unwrap();
+        }
+        let read = |ids: &[&str]| {
+            let mut keys: Vec<_> = disk.corrections(ids.iter().copied()).into_keys().collect();
+            keys.sort();
+            keys
+        };
+        let key = |id: &str, strokes: &str| (id.to_owned(), strokes.to_owned());
+        assert_eq!(read(&["a-1", "b"]), [key("a-1", one), key("a-1", two)]);
+        assert_eq!(
+            read(&["a-1-2", "a:1"]),
+            [key("a-1-2", one), key("a:1", one)]
+        );
+        assert!(read(&["a", "b"]).is_empty());
+        assert!(read(&[]).is_empty());
+    }
+
     #[test]
     fn corrections_are_bound_to_the_ink_and_old_caches_stay_readable() {
         let dir = tempfile::tempdir().unwrap();
@@ -754,7 +787,8 @@ mod tests {
         let entry = key(&written.id, &strokes_hash(&written.strokes), Language::Fr);
         disk.write_entry(&entry, &recognition("le chat", Language::Fr));
         assert_eq!(disk.read_entry(&entry).unwrap().text(), "le chat");
-        assert!(disk.corrections().is_empty());
+        let all = || disk.corrections([written.id.as_str()]);
+        assert!(all().is_empty());
 
         disk.set_correction_for(&written, Language::En, "the cat\nsleeps")
             .unwrap();
@@ -763,7 +797,7 @@ mod tests {
             (found.text.as_str(), found.language),
             ("the cat\nsleeps", Language::En)
         );
-        assert_eq!(disk.corrections().len(), 1);
+        assert_eq!(all().len(), 1);
         // The recognition is a text without positions that the search reads like the engine's.
         let read = found.recognition();
         assert_eq!(read.text(), "the cat\nsleeps");
@@ -789,7 +823,7 @@ mod tests {
         )
         .unwrap();
         assert!(disk.correction_for(&written).is_none());
-        assert!(disk.corrections().is_empty());
+        assert!(all().is_empty());
         disk.set_correction_for(&written, Language::Fr, "x")
             .unwrap();
         disk.set_correction_for(&written, Language::Fr, "").unwrap();
