@@ -15,6 +15,7 @@
     preview,
     title = $bindable(),
     dirty,
+    narrated,
     busy,
     error,
     onmode,
@@ -34,6 +35,8 @@
     title: string;
     /** The note has unsaved changes, which the split saves with it. */
     dirty: boolean;
+    /** The note has a narration: it stays with the note. */
+    narrated: boolean;
     busy: boolean;
     error: string | null;
     onmode: (mode: SplitMode) => void;
@@ -107,6 +110,9 @@
       <span>{t('editor.split.newTitle')}</span>
       <input type="text" bind:value={title} disabled={busy} oninput={onedittitle} />
     </label>
+    {#if narrated}
+      <p class="muted small" data-slot="split-narration">{t('editor.split.narration')}</p>
+    {/if}
     {#if dirty}
       <p class="muted small">{t('editor.split.dirtyHint')}</p>
     {/if}

@@ -238,6 +238,26 @@ describe('the Son tab outside a replay', () => {
   });
 });
 
+describe('splitting a note that has a narration', () => {
+  const said = (target: Element) => target.querySelector('.split-panel [data-slot="split-narration"]')?.textContent;
+  const split = async (target: Element) => {
+    [...target.querySelectorAll<HTMLButtonElement>('.toolbar button')].find((b) => b.textContent?.includes('Découper'))!.click();
+    await vi.waitFor(() => expect(target.querySelector('.split-panel')).not.toBeNull());
+  };
+
+  it('says that the new note does not get it, and nothing for a note without one', async () => {
+    const silent = await render();
+    await split(silent.target);
+    expect(said(silent.target)).toBeUndefined();
+    cleanup?.();
+    vi.useRealTimers();
+    setMockNarration(demoPath(TITLE), { durationMs: 2000, base: 'note', speed: 1, maxPauseMs: null, startMs: 0 });
+    const { target } = await render();
+    await split(target);
+    expect(said(target)).toBe("La narration reste ici en entier : la nouvelle note n'en aura pas.");
+  });
+});
+
 describe('a recording while writing', () => {
   it('starts with the writing target, times the strokes on the sound, and « Arrêter » saves note and sound at once', async () => {
     const realStart = api.narrationStart;

@@ -187,7 +187,8 @@
       "running": "Assemblage…",
       "error": "Impossible d'assembler les notes : {message}",
       "done": "Nouvelle note créée : {title}",
-      "progress": "Assemblage de {count} notes…"
+      "progress": "Assemblage de {count} notes…",
+      "narrations": "Les narrations ne sont pas reprises dans la nouvelle note : elles restent dans les notes d'origine."
     },
     "duplicate": {
       "word": "copie",
@@ -1547,6 +1548,7 @@
       "titleTime": "{title} (suite)",
       "titleZone": "{title} (extrait)",
       "dirtyHint": "Vos modifications non enregistrées seront enregistrées avec la découpe.",
+      "narration": "La narration reste ici en entier : la nouvelle note n'en aura pas.",
       "error": "Impossible de découper la note : {message}",
       "confirm": "Découper",
       "running": "Découpe…",

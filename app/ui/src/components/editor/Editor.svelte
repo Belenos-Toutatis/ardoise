@@ -3246,6 +3246,7 @@
           {preview}
           bind:title={split.title}
           dirty={dirty}
+          narrated={strokeNarration !== null}
           busy={split.busy}
           error={split.error}
           onmode={setSplitMode}

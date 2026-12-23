@@ -187,7 +187,8 @@
       "running": "Assembling…",
       "error": "Couldn't assemble the notes: {message}",
       "done": "New note created: {title}",
-      "progress": "Assembling {count} notes…"
+      "progress": "Assembling {count} notes…",
+      "narrations": "Narrations are not carried over to the new note: they stay in the original notes."
     },
     "duplicate": {
       "word": "copy",
@@ -1547,6 +1548,7 @@
       "titleTime": "{title} (continued)",
       "titleZone": "{title} (excerpt)",
       "dirtyHint": "Your unsaved changes will be saved along with the split.",
+      "narration": "The narration stays here in full: the new note will have none.",
       "error": "Couldn't split the note: {message}",
       "confirm": "Split",
       "running": "Splitting…",
