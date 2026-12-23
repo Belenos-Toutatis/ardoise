@@ -2,6 +2,13 @@
 
 ## Non publié
 
+### Choix de l'utilisateur après le second audit (Q29)
+
+- **Le tableau noir cache la fiche** : en direct, allumer le tableau noir (`B`) sur une page qui a une image ou un PDF en fond montre une ardoise vide, sur laquelle la craie se lit partout ; l'éteindre fait revenir la fiche. L'onglet **Fond** le dit, et l'image peut être changée pendant ce temps. Reprendre en direct une fiche posée sur du papier ardoise ne la cache pas : le tableau noir reste éteint.
+- **La craie se voit après le tableau noir** : la craie blanche est dessinée en noir quand la page est claire (papier blanc, fiche ou photo claire), et redevient blanche sur l'ardoise. C'est pareil à l'écran, au vidéoprojecteur, sur les écrans du partage, dans l'éditeur, les vignettes, la relecture, les vidéos et les exports. La couleur enregistrée dans la note ne change pas.
+- **L'encre blanche d'un papier sombre sort en noir quand le fond n'est ni imprimé, ni exporté, ni copié.** Les fenêtres **Exporter** et **Imprimer** le disent au lieu d'avertir que cette encre ne se verra pas. Les autres couleurs ne changent pas ; l'encre blanche qui sert de correcteur sur du papier blanc, ou écrite sur du kraft ou sur une photo sombre, reste blanche.
+- Dans l'éditeur, une page au papier sombre couverte d'une fiche claire est traitée comme une page claire : le surligneur y est visible.
+
 ### Corrigé et modifié (second audit complet, 2026-12-23, demandé par l'utilisateur ; `docs/questions.md` Q29)
 
 Tout le code relu une seconde fois, l'affichage mesuré écran par écran, l'exe piloté au hasard et les bibliothèques Rust nourries de données au hasard : environ quatre-vingt-dix défauts relevés, corrigés avec un test quand ils se laissent tester, puis les corrections relues à leur tour. Les essais au hasard n'ont fait perdre aucune note. Rien n'a été essayé à la main, ni avec les vraies tablettes, ni avec un vrai micro.
@@ -56,7 +63,7 @@ Import, réglages et écriture :
 
 Exports et impression :
 
-- Les fenêtres Exporter et Imprimer avertissent quand une encre claire ne se verra pas sans son papier sombre (la page pouvait sortir blanche).
+- Les fenêtres Exporter et Imprimer avertissent quand une encre claire ne se verra pas sans son papier sombre (la page pouvait sortir blanche). Depuis, l'encre blanche sort en noir : voir plus haut.
 - Annuler l'export d'un long PDF agit dès la page suivante. L'export d'une vidéo MP4 au nom très long n'échoue plus. La fenêtre Exporter compte le texte tapé et les équations dans les calques, et ne charge plus les notes entières.
 - Un dessin glissé hors de la page n'empêche plus d'enregistrer le texte en Markdown ou en Word ; un prix en dollars n'y est plus pris pour une formule.
 

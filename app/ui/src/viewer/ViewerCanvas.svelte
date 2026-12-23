@@ -6,7 +6,8 @@
    * the viewer does not do: no pointer, no latency, no call to Rust. Drawing is `lib/live-render.ts`; this component sizes the canvas (CSS pixels ×
    * `devicePixelRatio`), shows the paper image it is given instead of `render_background`
    * (`background`: a URL an image can load, null for plain paper, which `LiveRenderer` fills with the
-   * paper colour), and paints on the next animation frame after a change.
+   * paper colour), and paints on the next animation frame after a change. When that image holds the page's
+   * (`LiveState.paperImage`), its mean colour is the ground of the ink (`lib/ink-ground.ts`).
    * The view drawn is the PC's or this screen's own (`ViewerView`: `view.current`). The mouse wheel
    * zooms around the pointer (as in the editor), a drag with the mouse or the pen and one finger
    * move the page, two fingers pinch it (`TouchGestures`); each takes the own view.
@@ -18,6 +19,7 @@
   import type { Vec } from '../lib/editor/geometry';
   import { TouchGestures, pointerKind, type TouchAction } from '../lib/gestures';
   import type { Ink } from '../lib/ink';
+  import { meanColor, type Rgb } from '../lib/ink-ground';
   import { LiveRenderer, buildScene, type Ctx2D, type LiveSource, type Surface } from '../lib/live-render';
   import type { LiveState } from '../lib/live-state.svelte';
   import { DEFAULT_ASPECT, type Size } from '../lib/live-view';
@@ -52,6 +54,8 @@
   let pixelRatio = $state(currentPixelRatio());
   /** The paper image once loaded. */
   let backgroundImage: HTMLImageElement | null = null;
+  /** Its mean colour, taken when it is first drawn with the page's image on it. */
+  let backgroundTone: Rgb | null = null;
   /** Bumped by each paper change: only the latest image is shown. */
   let backgroundRequest = 0;
   let context: Ctx2D | null = null;
@@ -116,6 +120,7 @@
       hover: live.hover,
       view: view.current,
     };
+    if (backgroundImage && live.paperImage) backgroundTone ??= meanColor(backgroundImage);
     const startedAt = performance.now();
     const report = renderer.paint(
       context,
@@ -125,6 +130,7 @@
         pixelRatio,
         aspect: DEFAULT_ASPECT,
         backgroundImage,
+        backgroundTone: live.paperImage ? backgroundTone : null,
         marks: live.marks,
       }),
     );
@@ -272,6 +278,7 @@
     const request = ++backgroundRequest;
     if (backgroundImage) {
       backgroundImage = null;
+      backgroundTone = null;
       schedule();
     }
     if (!url || typeof Image === 'undefined') return;

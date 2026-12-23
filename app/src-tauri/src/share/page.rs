@@ -70,6 +70,10 @@ pub struct SharedPage {
     /// The text frames drawn ([`shared_objects`]); absent when there is none, as in `note.json`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<PageObject>,
+    /// The picture of its paper holds an image, of which nothing else is told; absent when it does
+    /// not.
+    #[serde(rename = "paperImage", skip_serializing_if = "std::ops::Not::not")]
+    pub paper_image: bool,
 }
 
 impl SharedPage {
@@ -93,6 +97,7 @@ impl SharedPage {
                 .collect(),
             strokes,
             objects,
+            paper_image: note.background_image.is_some(),
         }
     }
 
@@ -104,6 +109,7 @@ impl SharedPage {
             && self.background == other.background
             && self.layers == other.layers
             && self.objects == other.objects
+            && self.paper_image == other.paper_image
     }
 }
 

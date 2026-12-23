@@ -27,7 +27,7 @@
   } from '../lib/export-options';
   import { t, tn } from '../lib/i18n.svelte';
   import type { SummaryChoices, SummaryRow } from '../lib/library-logic';
-  import { factsOf, lostOnWhite } from '../lib/light-ink';
+  import { factsOf, turnedBlack } from '../lib/light-ink';
   import type { ExportFacts, ExportFormat, ExportOptions, ExportSource } from '../lib/note';
   import { beginWork } from '../lib/work';
   import Modal from './Modal.svelte';
@@ -141,7 +141,7 @@
     };
   });
 
-  /** The facts of a binder's notes, read only once their paper is left out: whether their ink stays visible. */
+  /** The facts of a binder's notes, read only once their paper is left out: whether their white ink comes out black. */
   let binderFacts = $state.raw<ExportFacts[]>([]);
   $effect(() => {
     if (!binder || options.background) return;
@@ -155,8 +155,8 @@
       alive = false;
     };
   });
-  /** How many notes have light ink that only their dark paper shows, once the paper is left out. */
-  const lightInk = $derived(options.background ? 0 : lostOnWhite(binder ? binderFacts : (facts ?? [])));
+  /** How many notes have white ink that comes out black, once the paper is left out. */
+  const whiteInk = $derived(options.background ? 0 : turnedBlack(binder ? binderFacts : (facts ?? [])));
 
   // A remembered resolution that no longer fits gives way to the largest one that does.
   $effect(() => {
@@ -385,8 +385,8 @@
         {t('export.background')}
       </label>
       <p class="muted small">{t(`export.backgroundHints.${format}`)}</p>
-      {#if lightInk > 0}
-        <p class="banner notice inline" role="status" data-slot="light-ink">{tn('export.lightInk', lightInk)}</p>
+      {#if whiteInk > 0}
+        <p class="muted small" role="status" data-slot="white-ink">{tn('export.whiteInk', whiteInk)}</p>
       {/if}
     </fieldset>
 

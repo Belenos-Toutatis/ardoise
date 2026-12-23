@@ -1954,9 +1954,9 @@
       "svg": "Décoché : seul le tracé est exporté, sans papier.",
       "pdf": "Décoché : seul le tracé est exporté, sans papier."
     },
-    "lightInk": {
-      "one": "L'encre claire d'une note au papier sombre ne se verra pas sur un fond blanc. Cochez « Inclure le fond » pour la garder visible.",
-      "other": "L'encre claire de {count} notes au papier sombre ne se verra pas sur un fond blanc. Cochez « Inclure le fond » pour la garder visible."
+    "whiteInk": {
+      "one": "Sans le fond, l'encre blanche d'une note sortira en noir. La note elle-même ne change pas.",
+      "other": "Sans le fond, l'encre blanche de {count} notes sortira en noir. Les notes elles-mêmes ne changent pas."
     },
     "layers": {
       "legend": "Calques",
@@ -1997,9 +1997,9 @@
     "options": "Réglages",
     "background": "Imprimer le fond (papier, lignes, texture, image de fond)",
     "backgroundHint": "Décoché : seule l'écriture est imprimée, sur papier blanc.",
-    "lightInk": {
-      "one": "L'encre claire d'une note au papier sombre ne se verra pas sur la feuille blanche. Cochez « Imprimer le fond » pour la garder visible.",
-      "other": "L'encre claire de {count} notes au papier sombre ne se verra pas sur la feuille blanche. Cochez « Imprimer le fond » pour la garder visible."
+    "whiteInk": {
+      "one": "Sans le fond, l'encre blanche d'une note s'imprime en noir. La note elle-même ne change pas.",
+      "other": "Sans le fond, l'encre blanche de {count} notes s'imprime en noir. Les notes elles-mêmes ne changent pas."
     },
     "fit": "Taille sur la feuille",
     "fitActual": "Taille réelle (réduite seulement si la note dépasse la feuille)",
@@ -2445,7 +2445,8 @@
       "back": "Pour revenir en arrière, rechoisissez l'ancien réglage : Ctrl+Z n'annule que ce qu'écrit l'ordinateur."
     },
     "background": {
-      "help": "Sous l'écriture de la page en cours : une fiche ou un document à compléter devant la classe. La page suivante n'a pas d'image."
+      "help": "Sous l'écriture de la page en cours : une fiche ou un document à compléter devant la classe. La page suivante n'a pas d'image.",
+      "board": "Tableau noir : l'image est cachée et reviendra quand il sera éteint (B). Elle peut déjà être changée."
     },
     "xiaomi": {
       "label": "Position de la tablette Xiaomi",

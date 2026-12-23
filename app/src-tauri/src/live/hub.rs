@@ -528,8 +528,8 @@ pub(super) fn file_fingerprint(file: &NoteFile) -> Option<u64> {
 /// as they are, new ink or not, as in the editor). Its page objects are always the page's (live
 /// mode moves them only with their layers): objects that differ from the sheet's keep the page's
 /// layers too, which they refer to. Its paper is, in order: the slate that ink
-/// written under the blackboard needs (`on_board`, white chalk being invisible on most paper, and
-/// only as long as that ink makes a difference); else its own paper when the Page tab changed it
+/// written under the blackboard needs (`on_board`: white chalk stays white and coloured chalk can
+/// be read, and only as long as that ink makes a difference); else its own paper when the Page tab changed it
 /// (`paper_edited`, M17: not the slate of a blackboard merely pressed in front of it); else the
 /// paper read. Its template, texture and image are written as the page has them: only the Page
 /// and Fond tabs change them, on purpose.

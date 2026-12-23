@@ -9,9 +9,6 @@ import {
   PREVIEW_MARGIN,
   buildScene,
   drawingOrder,
-  effectiveBackground,
-  isDarkPaper,
-  paperRgb,
   type LiveSource,
   type Scene,
 } from './live-render';
@@ -231,13 +228,6 @@ describe('live drawing', () => {
   });
 
   it('puts slate paper under the blackboard, and screens the highlighter on dark paper', () => {
-    expect(effectiveBackground(WHITE, true).paper).toBe('slate');
-    expect(effectiveBackground(WHITE, false)).toBe(WHITE);
-    expect(isDarkPaper('slate')).toBe(true);
-    expect(isDarkPaper('kraft')).toBe(false);
-    expect(paperRgb({ custom: { r: 0, g: 0, b: 0, a: 0 } })).toEqual([255, 255, 255]);
-    expect(isDarkPaper({ custom: { r: 10, g: 10, b: 60, a: 255 } })).toBe(true);
-
     const { renderer, target, cache } = setup();
     const marker = stroke(1000, { tool: 'highlighter', width: 500, color: { r: 255, g: 230, b: 0, a: 128 } });
     renderer.paint(target, scene(source({ strokes: [marker] })));
@@ -248,6 +238,47 @@ describe('live drawing', () => {
     expect(renderer.paint(target, scene(board)).full).toBe(true);
     expect(cache().ctx.ops('fillRect')[1].fillStyle).toBe('rgb(42, 50, 48)');
     expect(cache().ctx.ops('fill')[0].composite).toBe('screen');
+  });
+
+  it('draws the chalk black once the blackboard is off, finished or being written, and white again on it', () => {
+    const { renderer, target, cache } = setup();
+    const white = { r: 255, g: 255, b: 255, a: 255 };
+    const live = source({ strokes: [stroke(1000, { tool: 'chalk', color: white })], current: stroke(4000, { tool: 'chalk', color: white }) });
+    const colours = (one: LiveSource) => {
+      cache()?.ctx.reset();
+      target.reset();
+      renderer.paint(target, scene(one));
+      return [cache().ctx, target].map((ctx) => ctx.ops('fill').map((c) => c.fillStyle));
+    };
+    const black = [['rgb(0, 0, 0)'], ['rgb(0, 0, 0)']];
+    expect(colours(live)).toEqual(black);
+    expect(colours({ ...live, view: { ...live.view, board: true } })).toEqual([['rgb(255, 255, 255)'], ['rgb(255, 255, 255)']]);
+    expect(colours(live)).toEqual(black);
+    // The strokes themselves keep their colour.
+    expect(live.strokes[0].color).toBe(white);
+  });
+
+  it('goes by the tone of the rendered paper when an image is on it, never under a paper that is not drawn yet', () => {
+    const { renderer, target, cache } = setup();
+    const white = { r: 255, g: 255, b: 255, a: 255 };
+    const marker = stroke(1000, { tool: 'highlighter', width: 500, color: { r: 255, g: 230, b: 0, a: 128 } });
+    const live = source({ background: { ...WHITE, paper: 'slate' }, strokes: [stroke(1000, { color: white }), marker] });
+    const image = { fake: 'worksheet' } as unknown as CanvasImageSource;
+    const options = { mode: 'preview' as const, viewport: { width: 800, height: 560 }, pixelRatio: 1, aspect: 1.6, selection: [0] };
+    const looks = (backgroundImage: CanvasImageSource | null, backgroundTone: readonly [number, number, number] | null) => {
+      cache()?.ctx.reset();
+      const report = renderer.paint(target, buildScene(live, { ...options, backgroundImage, backgroundTone }));
+      expect(report.full).toBe(true);
+      expect(report.selectionDrawn).toBe(true);
+      return cache().ctx.ops('fill').map((c) => [c.fillStyle, c.composite]);
+    };
+    const onSlate = [['rgb(255, 255, 255)', 'source-over'], ['rgb(255, 230, 0)', 'screen']];
+    const onSheet = [['rgb(0, 0, 0)', 'source-over'], ['rgb(255, 230, 0)', 'multiply']];
+    expect(looks(null, null)).toEqual(onSlate);
+    expect(looks(image, [250, 250, 250])).toEqual(onSheet);
+    expect(looks(null, [250, 250, 250])).toEqual(onSlate);
+    // A dark photo.
+    expect(looks(image, [60, 50, 70])).toEqual(onSlate);
   });
 
   it('draws the paper image over the paper colour once it is loaded', () => {

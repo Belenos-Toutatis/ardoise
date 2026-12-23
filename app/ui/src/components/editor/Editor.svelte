@@ -110,7 +110,6 @@
   } from '../../lib/editor/objects';
   import type { Vec } from '../../lib/editor/geometry';
   import type { EquationDrawing } from '../../lib/equation';
-  import { isDarkPaper, paperRgb } from '../../lib/live-render';
   import { LINE_HEIGHT, registerTextFonts } from '../../lib/text';
   import type { PixelsRef } from '../../lib/background';
   import { pixelsOf, removeBackgroundImage, setBackgroundImage, setImageFit, setImageOpacity } from '../../lib/editor/image';
@@ -183,6 +182,7 @@
   import { EditorProjection } from '../../lib/editor/projection.svelte';
   import { STROKE_ROOM_MS, WritingClock, lastTimeWithRoom, nextStrokeBase, noteSoundEnd, writingOrigin } from '../../lib/editor/writing-clock';
   import { largestFittingDpi } from '../../lib/export-options';
+  import { inkColor, isDarkGround, type InkGround } from '../../lib/ink-ground';
   import { currentLocale, t } from '../../lib/i18n.svelte';
   import { share } from '../../lib/share-state.svelte';
   import { layerWarnings } from '../../lib/layers-zone';
@@ -519,13 +519,6 @@
     const object = id && doc ? objectsOf(doc.note).find((o) => o.id === id) : undefined;
     return object && isEquationObject(object) ? object.color : tools.color;
   });
-  /** The note's paper, under the panel's preview. */
-  const paperCss = $derived.by(() => {
-    const [r, g, b] = doc ? paperRgb(doc.note.background.paper) : [255, 255, 255];
-    return `rgb(${r}, ${g}, ${b})`;
-  });
-  /** The note's paper is dark: what the panel writes over it is light. */
-  const paperDark = $derived(doc ? isDarkPaper(doc.note.background.paper) : false);
   /** The split panel is open or a replay runs: the tabs that edit the note are disabled. */
   const locked = $derived(split !== null || replaying);
   /** The rail's badges (docs/design/side-panel.md, §4): layers, a layer in use hidden, recording (or its microphone giving no sound), a share running. */
@@ -3276,16 +3269,16 @@
         </SidePanel>
       </aside>
     </div>
-    {#snippet equationPanel(place: { left: number; top: number; width: number; maxHeight: number })}
+    {#snippet equationPanel(place: { left: number; top: number; width: number; maxHeight: number }, ground: InkGround)}
       {#if equationEdit}
         {#key equationEdit.session}
           <EquationPanel
             bind:this={equationView}
             latex={equationEdit.latex}
             editing={equationEdit.id !== null}
-            color={equationColor}
-            paper={paperCss}
-            darkPaper={paperDark}
+            color={inkColor(ground, null, equationColor)}
+            paper="rgb({ground.tone.join(', ')})"
+            darkPaper={isDarkGround(ground)}
             left={place.left}
             top={place.top}
             width={place.width}

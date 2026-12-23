@@ -1,5 +1,5 @@
-// Light ink (the chalk of the blackboard) is only visible on its dark paper: what the export and print dialogs need to
-// warn when the paper is left out.
+// White ink (the chalk of the blackboard) comes out black where its dark paper is left out (`lib/ink-ground.ts`): what
+// the export and print dialogs need to say so.
 import { api } from './api';
 import { exportFacts } from './export-options';
 import type { ExportFacts, ExportSource } from './note';
@@ -12,7 +12,7 @@ export async function factsOf(sources: ExportSource[]): Promise<ExportFacts[]> {
   return [...inMemory, ...read.filter((note) => note !== null)];
 }
 
-/** How many of these notes have light ink on dark paper: without the paper, on white, that ink is not visible. */
-export function lostOnWhite(facts: ExportFacts[]): number {
-  return facts.filter((note) => note.darkPaper && note.lightInk).length;
+/** How many of these notes have white ink that comes out black without their paper. */
+export function turnedBlack(facts: ExportFacts[]): number {
+  return facts.filter((note) => note.whiteTurnsBlack).length;
 }

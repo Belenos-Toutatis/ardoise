@@ -14,7 +14,8 @@
 // where the PDF's square lands (contained, so the sides are the paper's cream), another `paperKey`; opacity 50 %; with the
 // template select focused, Page Down turns the page (so does Page Up), the same with the opacity slider focused; the new
 // page is cream Seyès with texture and no image, coming back finds the image; the blackboard: the swatches wait and
-// `paper-board` says so, Lined chosen under the board shows at once, the board off gives the cream back; « Terminer »: the
+// `paper-board` says so, Lined chosen under the board shows at once, the PDF is hidden (the Fond tab says so), the board
+// off gives the cream and the PDF back and shows the chalk written meanwhile in black; « Terminer »: the
 // first note holds the paper, the image's description and a `background.png` member, the second the paper alone.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,6 +40,7 @@ const PDF_POINTS = { width: 595, height: 842 };
 const SQUARE_CENTRE = { x: 140, y: 140 };
 const CREAM = [250, 244, 226];
 const WHITE = [255, 255, 255];
+const SLATE = [42, 50, 48];
 
 const near = (rgb, want, tolerance = 14) => rgb.every((value, i) => Math.abs(value - want[i]) <= tolerance);
 
@@ -86,6 +88,16 @@ function lastPaperKey(stream) {
   for (const entry of stream.messages) {
     if (entry.msg.type !== 'live') continue;
     for (const event of entry.msg.batch?.events ?? []) if (event.type === 'snapshot') found = event.snapshot.paperKey ?? null;
+  }
+  return found;
+}
+
+/** The page of the last snapshot of the stream: its size, its strokes with their tool and points. */
+function lastPage(stream) {
+  let found = null;
+  for (const entry of stream.messages) {
+    if (entry.msg.type !== 'live') continue;
+    for (const event of entry.msg.batch?.events ?? []) if (event.type === 'snapshot') found = event.snapshot.page;
   }
   return found;
 }
@@ -343,10 +355,29 @@ export const livePaperJourneys = [
         if (Number(value) !== 50) throw new Error(`the opacity is ${value} after the remote's keys`);
       });
 
-      await check('tableau noir : les pastilles attendent (paper-board), Lignes choisi se voit tout de suite, éteint le crème revient', async () => {
+      await check('tableau noir : la fiche est cachée, les pastilles attendent (paper-board), Lignes choisi se voit tout de suite ; éteint, le crème et la fiche reviennent, la craie est en noir', async () => {
         await openTab(app, 'projection');
         await app.click(`${tabPanel('projection')} input[data-field="board"]`);
         await presentation.waitFor(`document.querySelector('canvas.live-canvas').dataset.paper === 'slate'`, 'the projector to turn slate', 15_000);
+        // The PDF is hidden with its page: slate where its square and its white were, on both windows, and a sentence says so.
+        for (const [target, which] of [[presentation, 'the projector'], [app, 'the control window']]) {
+          await target.waitFor(`document.querySelector('canvas.live-canvas').dataset.image === ''`, `${which} to hide the image under the blackboard`, 15_000);
+          await target.waitFor(`document.querySelector('canvas.live-canvas').dataset.paperReady === 'true'`, `${which} to draw the slate`, 15_000);
+        }
+        const board0 = await drawn(presentation);
+        const slate = [];
+        for (const dx of [-60, -30, 0, 30, 60]) {
+          for (const dy of [-60, -30, 0, 30, 60]) slate.push(await board0.pdf(SQUARE_CENTRE.x + dx, SQUARE_CENTRE.y + dy));
+          slate.push(await board0.pdf(400 + dx, 500));
+        }
+        // The simulated pen writes over it meanwhile: most of the points are between its strokes.
+        if (slate.filter((v) => near(v, SLATE, 24)).length < slate.length / 2) throw new Error(`the projector does not show plain slate: ${j(slate)}`);
+        await openTab(app, 'background');
+        const hidden = await app.evaluate(`document.querySelector(${j(`${FOND} [data-slot="image-hidden"]`)})?.textContent?.trim() ?? null`);
+        if (hidden !== l('live.background.board')) throw new Error(`the Fond tab says ${j(hidden)} under the blackboard`);
+        // The pen goes on, in white chalk.
+        const before = Number(await app.evaluate(canvasData('strokes')));
+        await app.waitFor(`Number(${canvasData('strokes')}) > ${before + 1}`, 'the simulated pen to write in chalk', 30_000);
         await openTab(app, 'page');
         for (const id of ['white', 'cream', 'kraft', 'slate']) {
           if ((await app.evaluate(isDisabled(swatch(id)))) !== true) throw new Error(`the ${id} swatch is enabled under the blackboard`);
@@ -368,6 +399,21 @@ export const livePaperJourneys = [
         await openTab(app, 'background');
         const name = await app.evaluate(`document.querySelector(${j(`${FOND} [data-slot="background-image-name"]`)})?.textContent?.trim() ?? null`);
         if (!name?.includes(PDF_NAME)) throw new Error(`the image is no longer on the first page: ${j(name)}`);
+        if ((await app.evaluate(`document.querySelector(${j(`${FOND} [data-slot="image-hidden"]`)}) !== null`)) === true) throw new Error('the Fond tab still says that the image is hidden');
+        await presentation.waitFor(`document.querySelector('canvas.live-canvas').dataset.image === ${j(PDF_NAME)}`, 'the projector to show the image again', 15_000);
+        await presentation.waitFor(`document.querySelector('canvas.live-canvas').dataset.paperReady === 'true'`, 'the picture of the paper with the image, again', 30_000);
+        // The chalk: white in the page, black on the projector now that the paper is light.
+        const page = await until(() => {
+          const last = lastPage(stream);
+          return last?.background.paper === 'cream' && last.strokes.some((s) => s.tool === 'chalk') ? last : null;
+        }, 'the chalk in the snapshot that follows the blackboard', 20_000);
+        const chalk = page.strokes.filter((s) => s.tool === 'chalk').sort((a, b) => b.points.length - a.points.length)[0];
+        if (![chalk.color.r, chalk.color.g, chalk.color.b].every((v) => v > 200)) throw new Error(`the chalk is no longer white in the page: ${j(chalk.color)}`);
+        const after = await drawn(presentation);
+        const spots = Array.from({ length: 9 }, (_, i) => chalk.points[Math.floor(((i + 1) * chalk.points.length) / 11)]);
+        const inks = [];
+        for (const p of spots) inks.push(await after.side(p.x / page.page.width, p.y / page.page.height));
+        if (inks.filter((v) => v.every((c) => c < 70)).length < 6) throw new Error(`the chalk is not black on the projector: ${j(inks)}`);
       });
 
       await check('Terminer : la première note a le papier, la description de l’image et un membre background.png, la seconde le papier seul', async () => {

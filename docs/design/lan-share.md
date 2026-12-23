@@ -267,7 +267,8 @@ reconnects gets a fresh snapshot. Messages (`type` field; TypeScript in `app/ui/
 | `{"type":"end"}` | the share stops: the viewer closes the stream and shows "sharing ended" |
 
 `SharedPage = { id, page: PageSize, background: Background, layers: Layer[], strokes: Stroke[] }` (the `Note`
-shapes of `note.ts`; layer names are emptied, the viewer only needs `visible`; strokes of a hidden layer are left out). A `note` message **without**
+shapes of `note.ts`; layer names are emptied, the viewer only needs `visible`; strokes of a hidden layer are left out;
+`paperImage: true` when the picture of its paper holds an image, below). A `note` message **without**
 `background` (sent to the viewers already showing a note, when only the page changed) keeps the paper shown: the
 picture, which may weigh megabytes (texture, background image), goes only when the paper changes, to a viewer that
 joins, and when the viewers come back from another content.
@@ -414,7 +415,7 @@ share start, a few hundred KB.
   `strokes`; `created` and `modified` are 0 (a resumed note keeps its date on the PC). Strokes of a hidden layer are left out here as in `SharedPage` (a teacher hides an "answers" layer to
   keep it to themselves); the layer list stays whole so that stroke indices stay valid. The background image's
   description (file name, PDF page, place) is not sent either: only `paperKey`, next to the page, when the paper is not
-  plain (below). `strokesEdited` (M12) carries only `pageIndex`, `removed`, `inserted`, `recoloured`, numbered as in the
+  plain, and `paperImage` when its picture holds an image (below). `strokesEdited` (M12) carries only `pageIndex`, `removed`, `inserted`, `recoloured`, numbered as in the
   viewer's list: `ViewerIndices`, worked out with the edit on a page with a hidden layer (no revision, no history: nothing
   there is drawn).
 - Serialising runs on the hub's flusher thread, as for the windows' channels, and never waits. A `Memo` shared by
@@ -430,12 +431,15 @@ them, and the hub's events carry no pixels. A page whose paper is **plain** (bla
 another colour, or slate with the blackboard, which the viewer fills with the paper colour) gets **nothing below**: no key,
 no message, no thread (a test checks it). Until M17 this was true of every page of a session that was not resumed; now an
 ordinary page with a Seyès template, a texture or an image gets a key and a picture like a resumed sheet, and a white blank
-page still costs nothing.
+page still costs nothing. The blackboard hides the page's image (Q29): the paper is then the slate with its template and
+texture, plain when it has neither.
 
 - **The key** (`paper_key`, `share/live_paper.rs`). `SharedSnapshot` has `paperKey`: 16 hex digits, a digest of the note's
   id, the page size, the paper as drawn (slate while the blackboard is on, like `effectiveBackground`), the template, the
-  texture, the image's description and, since M17, the key of the image's pixels (`imagePixels.key`, a digest of the bytes:
-  another file under the same name and in the same place is another picture). Absent on plain paper. It is opaque and tells nothing of the note; it costs a
+  texture, the image's description (none while the blackboard is on, like `effectiveImage`) and, since M17, the key of the image's pixels (`imagePixels.key`, a digest of the bytes:
+  another file under the same name and in the same place is another picture). Absent on plain paper. Next to it,
+  `paperImage` (`true`, or absent) says that the picture holds an image, and nothing more of it: the ink then goes by the
+  picture's mean colour instead of the paper's (`lib/ink-ground.ts`). `SharedPage` has the same for the editor's note. It is opaque and tells nothing of the note; it costs a
   hash per snapshot of such a page.
 - **The picture does not travel in the stream.** `livePaper` says only `key` and `version`; the viewer fetches the PNG with
   `GET /paper/<key>`. It used to be a data URL in the message, which trapped a slow viewer, measured on 2026-11-04 over
@@ -480,7 +484,7 @@ page still costs nothing.
   the pixels are the page's own (`PageImage`, `live/paper.rs`: the member written with the page, decoded on demand, the last
   two decoded pictures kept), not the editor's staging area. If the hub's image changed after the snapshot asked for it,
   the picture is skipped and the next snapshot asks again. The two last pictures are
-  kept (`LivePapers::pictures`): the sheet and the sheet on the blackboard.
+  kept (`LivePapers::pictures`): the sheet and the blackboard over it.
 - **Threads.** `ShareSink::send`, on the hub's flusher, calls `LivePapers::saw` for each snapshot in a batch: a comparison
   under a small lock of its own. Only when the paper changed does it start the `share-paper` thread, which ends when
   there is nothing more to do. That thread takes the hub's lock once, to find the file (`LiveHub::page_image`, no pixels

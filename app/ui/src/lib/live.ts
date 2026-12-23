@@ -139,6 +139,11 @@ export interface LiveSnapshot {
    * absent on plain paper (ordinary live pages), where the paper colour is drawn.
    */
   paperKey?: string;
+  /**
+   * The share's viewers only: that picture holds an image (`true`, or absent), whose colour the ink goes by
+   * (`lib/ink-ground.ts`) instead of the paper's.
+   */
+  paperImage?: boolean;
   pageIndex: number;
   pageCount: number;
   /**

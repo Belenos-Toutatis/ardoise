@@ -9,7 +9,7 @@
   import { api, errorMessage } from '../lib/api';
   import { binderContent } from '../lib/binder-options';
   import { t, tn } from '../lib/i18n.svelte';
-  import { factsOf, lostOnWhite } from '../lib/light-ink';
+  import { factsOf, turnedBlack } from '../lib/light-ink';
   import type { ExportSource, PrintOptions } from '../lib/note';
   import { PRINT_PER_SHEET, loadPrintChoice, savePrintChoice } from '../lib/print-options';
   import { beginWork } from '../lib/work';
@@ -46,15 +46,15 @@
   let pages = $state(0);
   let error = $state<string | null>(null);
 
-  /** How many notes have light ink that only their dark paper shows, once the paper is left out. */
-  let lightInk = $state(0);
+  /** How many notes have white ink that comes out black, once the paper is left out. */
+  let whiteInk = $state(0);
   $effect(() => {
-    lightInk = 0;
+    whiteInk = 0;
     if (options.background) return;
     let alive = true;
     factsOf(sources)
       .then((facts) => {
-        if (alive) lightInk = lostOnWhite(facts);
+        if (alive) whiteInk = turnedBlack(facts);
       })
       .catch(() => {});
     return () => {
@@ -122,8 +122,8 @@
         {t('print.background')}
       </label>
       <p class="muted small">{t('print.backgroundHint')}</p>
-      {#if lightInk > 0}
-        <p class="banner notice inline" role="status" data-slot="light-ink">{tn('print.lightInk', lightInk)}</p>
+      {#if whiteInk > 0}
+        <p class="muted small" role="status" data-slot="white-ink">{tn('print.whiteInk', whiteInk)}</p>
       {/if}
       <div class="export-row" role="radiogroup" aria-label={t('print.fit')}>
         <span>{t('print.fit')}</span>

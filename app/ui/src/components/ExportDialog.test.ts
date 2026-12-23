@@ -94,29 +94,29 @@ async function render(titles: string[], locale: 'fr' | 'en' = 'fr') {
   return { target, sources, onclose, dialog, button, radio, choose, select, resolutionSelect, qualityRange, background, remount };
 }
 
-describe('export dialog: light ink on dark paper', () => {
-  it('warns that it is lost without the paper', async () => {
+describe('export dialog: white ink on dark paper', () => {
+  it('says that it comes out black without the paper', async () => {
     chalk('Liste de courses');
-    const warning = (ui: { target: HTMLElement }) => ui.target.querySelector('[data-slot="light-ink"]')?.textContent?.trim();
+    const sentence = (ui: { target: HTMLElement }) => ui.target.querySelector('[data-slot="white-ink"]')?.textContent?.trim();
     const ui = await render(['Liste de courses', 'Réunion parents']);
-    expect(warning(ui)).toBeUndefined();
+    expect(sentence(ui)).toBeUndefined();
     ui.background().click();
     await settle();
     // Whatever the format: white, or transparent and most often put on white.
     for (const format of ['PNG (image)', 'PDF']) {
       await ui.choose(format);
-      expect(warning(ui)).toBe(
-        "L'encre claire d'une note au papier sombre ne se verra pas sur un fond blanc. Cochez «\u00a0Inclure le fond\u00a0» pour la garder visible.",
+      expect(sentence(ui)).toBe(
+        "Sans le fond, l'encre blanche d'une note sortira en noir. La note elle-même ne change pas.",
       );
     }
     ui.background().click();
     await settle();
-    expect(warning(ui)).toBeUndefined();
+    expect(sentence(ui)).toBeUndefined();
     cleanup?.();
     const plain = await render(['Réunion parents']);
     plain.background().click();
     await settle();
-    expect(warning(plain)).toBeUndefined();
+    expect(sentence(plain)).toBeUndefined();
   });
 });
 

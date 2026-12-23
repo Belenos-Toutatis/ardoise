@@ -146,7 +146,8 @@
   import { nextStrokeBase, type StrokeClock } from '../../lib/editor/writing-clock';
   import { t } from '../../lib/i18n.svelte';
   import type { Ink, InkPoint } from '../../lib/ink';
-  import { isDarkPaper, toolOpacity } from '../../lib/live-render';
+  import { groundOf, inkColor, isDarkGround, pictureTone, type InkGround, type Rgb } from '../../lib/ink-ground';
+  import { toolOpacity } from '../../lib/live-render';
   import {
     MAX_NOTE_TIME,
     cssColor,
@@ -251,8 +252,11 @@
     onequation?: (request: { kind: 'new'; at: Vec } | { kind: 'edit'; index: number; at: Vec }) => void;
     /** The page point the equation panel stands by (where the new equation goes, or under the one rewritten); null: closed. */
     equationAnchor?: Vec | null;
-    /** The equation panel, given where to stand in the canvas area (pixels), how wide, and how tall it may be there. */
-    equationPanel?: Snippet<[{ left: number; top: number; width: number; maxHeight: number }]>;
+    /**
+     * The equation panel, given where to stand in the canvas area (pixels), how wide, how tall it may be there, and what
+     * lies under the ink of the page (its preview shows the equation on it).
+     */
+    equationPanel?: Snippet<[{ left: number; top: number; width: number; maxHeight: number }, InkGround]>;
     /** The bookmark being typed: its index in the note's objects, and a number that changes with each editing; null: none. */
     bookmarkEditing?: { index: number; session: number } | null;
     /** A tap with the bookmark tool (or a double click on a bookmark): a new bookmark at `at`, or the one at `index` to edit. */
@@ -331,10 +335,15 @@
   const presence = new PenPresence();
   const fingers = new TouchGestures();
   let background = $state<string | null>(null);
+  /** The mean colour of `background` when the page's image is on it, null when it is the paper alone; the `backgroundKey` it was taken for. */
+  let tone = $state.raw<Rgb | null>(null);
+  let toneFor = '';
 
   const shown = $derived(transient ?? doc);
   const page = $derived(shown.note.page);
-  const darkPaper = $derived(isDarkPaper(doc.note.background.paper));
+  /** What lies under the ink: the colours it is drawn with depend on it (`lib/ink-ground.ts`). */
+  const ground = $derived(groundOf(doc.note.background.paper, tone));
+  const darkGround = $derived(isDarkGround(ground));
   const pageKey = $derived(`${doc.note.page.width}x${doc.note.page.height}`);
   // The paper and the background image with the key of its pixels (undo can bring another back).
   const backgroundKey = $derived(JSON.stringify([doc.note.background, placedImage(doc) ?? null]));
@@ -431,7 +440,7 @@
           i: item.index,
           // An equation's drawing, read with Rust's grammar and written out again (`equationPathData`).
           d: isTextObject(object) ? glyphPath(object) : equationPathData(object),
-          fill: cssColor(object.color),
+          fill: cssColor(inkColor(ground, null, object.color)),
           highlighter: false,
           selected: selectedObjects.has(item.index),
           faded: false,
@@ -445,7 +454,7 @@
       const stroke = note.strokes[i];
       const base = {
         i,
-        fill: cssColor(stroke.color),
+        fill: cssColor(inkColor(ground, stroke.tool, stroke.color)),
         highlighter: stroke.tool === 'highlighter',
         alpha: toolOpacity(stroke.tool),
         selected: selected.has(i),
@@ -694,15 +703,23 @@
   // bucket changes.
   $effect(() => {
     void pageKey;
-    void backgroundKey;
+    const key = backgroundKey;
     const width = bgWidth;
     const current = untrack(() => doc);
     const note = current.note;
+    const image = placedImage(current);
     let cancelled = false;
     api
-      .renderBackground(note.page, note.background, width, placedImage(current))
-      .then((url) => {
-        if (!cancelled) background = url;
+      .renderBackground(note.page, note.background, width, image)
+      .then(async (url) => {
+        if (cancelled) return;
+        background = url;
+        // Once for a background, whatever the zoom: the tone of the one before stays until it is known.
+        if (key === toneFor) return;
+        const mean = image ? await pictureTone(url) : null;
+        if (cancelled) return;
+        tone = mean;
+        toneFor = key;
       })
       .catch(() => {
         // The white sheet stays; drawing still works.
@@ -1324,7 +1341,7 @@
     class="canvas mode-{split?.tracing ? 'zone' : tools.mode}"
     class:space={spacePan}
     class:eraser-end={eraserEnd}
-    class:dark-paper={darkPaper}
+    class:dark-ground={darkGround}
     class:dragging={dragKind === 'pan'}
     role="application"
     aria-label={t('editor.canvas')}
@@ -1404,7 +1421,7 @@
           class="live"
           class:highlighter={tools.tool === 'highlighter'}
           d={livePath}
-          fill={cssColor(tools.color)}
+          fill={cssColor(inkColor(ground, tools.tool, tools.color))}
           fill-opacity={toolOpacity(tools.tool)}
           fill-rule="nonzero"
         />
@@ -1487,6 +1504,7 @@
     {#key editing.session}
       <TextField
         object={editedObject}
+        color={inkColor(ground, null, editedObject.color)}
         {view}
         engine={ink.text}
         caret={editing.caret}
@@ -1496,7 +1514,7 @@
     {/key}
   {/if}
   {#if panelPlace && equationPanel}
-    {@render equationPanel(panelPlace)}
+    {@render equationPanel(panelPlace, ground)}
   {/if}
   {#if bookmarkEditing && editedBookmark}
     {#key bookmarkEditing.session}
@@ -1616,8 +1634,8 @@
     mix-blend-mode: multiply;
   }
 
-  /* A highlighter multiplied with a dark paper is nearly invisible: it is screened there, as in the exports and the live view. */
-  .dark-paper .highlighter {
+  /* A highlighter multiplied with a dark ground is nearly invisible: it is screened there, as in the exports and the live view. */
+  .dark-ground .highlighter {
     mix-blend-mode: screen;
   }
 

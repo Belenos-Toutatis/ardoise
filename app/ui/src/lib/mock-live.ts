@@ -1544,7 +1544,9 @@ function stopTimers(s: Session): void {
 function addPage(s: Session): void {
   // The paper of the page on screen goes on (its own paper, not the slate of the board; no image).
   const from = s.pages[s.pageIndex];
-  const own = from ? ownPaper(s, from) : undefined;
+  let own = from ? ownPaper(s, from) : undefined;
+  // The slate a worksheet hides on a sheet resumed is not what the class saw: the next page is white, as in Rust.
+  if (from?.backgroundImage && own === 'slate' && s.resumed.has(from.id) && !s.view.board) own = 'white';
   const page = blankPage(s, s.view.board, from && own ? { paper: own, template: from.background.template, texture: from.background.texture } : undefined);
   if (own) s.own.set(page.id, own);
   s.pages.push(page);
@@ -1672,8 +1674,10 @@ function openSession(first: { page: Note; sheet: ResumedSheet } | null): LiveSna
     s.pageStart.set(page.id, s.record);
     s.resumed.set(page.id, sheet);
     if (page.backgroundImage) s.images.set(page.id, pixelsOfImage(page.backgroundImage, `resume-${page.id}`));
-    // The blackboard is on only for a slate sheet; new ink goes on the last visible layer.
-    s.view = { ...s.view, x: page.page.width / 2, y: page.page.height / 2, board: page.background.paper === 'slate' };
+    // The blackboard is on only for a slate sheet, without an image that it would hide (the mock's images are light
+    // worksheets: Rust tells a dark photo, written on with chalk); new ink goes on the last visible layer.
+    const board = page.background.paper === 'slate' && !page.backgroundImage;
+    s.view = { ...s.view, x: page.page.width / 2, y: page.page.height / 2, board };
     if (s.view.board) s.style = CHALK_STYLE;
     if (!page.layers.some((layer) => layer.visible)) page.layers.push({ name: `Calque ${page.layers.length + 1}`, visible: true });
     // The tablet goes on the last visible layer, the computer with it.

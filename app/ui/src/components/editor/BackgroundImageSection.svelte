@@ -38,6 +38,7 @@
     disabled = false,
     offerOrientation = true,
     hint,
+    hidden = null,
     claim,
     onset,
     onturn,
@@ -54,6 +55,8 @@
     offerOrientation?: boolean;
     /** The sentence under the title (default: the editor's). */
     hint?: string;
+    /** Why the page does not show its image now (live's blackboard), said under that sentence; null: it shows it. */
+    hidden?: string | null;
     /**
      * Called when a file starts to be prepared (it may take seconds): the answer says, once the file named `name` is ready,
      * whether it may still be put, having told the user why not. Absent: it always may.
@@ -151,6 +154,9 @@
 <section class="pane-block" data-section="background-image" aria-labelledby="editor-background-image-heading">
   <h3 class="pane-title" id="editor-background-image-heading">{t('background.editor.title')}</h3>
   <p class="pane-help">{hint ?? t('background.editor.hint')}</p>
+  {#if hidden}
+    <p class="pane-help" role="status" data-slot="image-hidden">{hidden}</p>
+  {/if}
 
   {#if offer}
     {@const current = orientationOf(page)}

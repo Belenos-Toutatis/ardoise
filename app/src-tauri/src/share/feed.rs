@@ -13,7 +13,7 @@ use ardoise_ink::{Rgba, Stroke, Tool};
 use ardoise_share::{LiveFeed, LiveViewer};
 use serde::Serialize;
 
-use super::live_paper::{LivePapers, paper_key};
+use super::live_paper::{LivePapers, paper_image, paper_key};
 use super::page::{is_drawn, shared_objects};
 use crate::live::LiveHub;
 use crate::live::hub::BatchSink;
@@ -395,6 +395,10 @@ struct SharedSnapshot<'a> {
     /// absent on plain paper.
     #[serde(skip_serializing_if = "Option::is_none")]
     paper_key: Option<String>,
+    /// That picture holds an image ([`paper_image`]), of which nothing else is told: absent when it
+    /// does not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    paper_image: bool,
     page_index: usize,
     page_count: usize,
     orientation: Orientation,
@@ -414,6 +418,7 @@ impl<'a> SharedSnapshot<'a> {
             state: snapshot.state,
             page: SharedLivePage::of(snapshot),
             paper_key: paper_key(snapshot),
+            paper_image: paper_image(snapshot),
             page_index: snapshot.page_index,
             page_count: snapshot.page_count,
             orientation: snapshot.orientation,

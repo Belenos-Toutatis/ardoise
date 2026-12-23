@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use ardoise_core::format::NoteFile;
 use ardoise_core::library::LoadedNote;
-use ardoise_core::note::{Note, PageSize};
+use ardoise_core::note::{Note, PageSize, Paper};
 use ardoise_core::settings::Orientation;
 #[cfg(doc)]
 use ardoise_device::pages::BLACKBOARD_PAGE;
@@ -19,6 +19,7 @@ use ardoise_device::pages::{is_blackboard_page, turn_point};
 use ardoise_device::transport::TabletKind;
 use ardoise_media::replay::{ReplayOptions, Timeline};
 use ardoise_media::{Narration, NarrationHeader, narration_header};
+use ardoise_render::{Ground, NoteView};
 
 use super::hub::file_fingerprint;
 use super::paper::PageImage;
@@ -67,11 +68,25 @@ pub struct ResumeSeed {
     /// without an image, or when its member is missing or its header cannot be read (the member
     /// then stays in the file as it is, and nothing is drawn).
     pub image: Option<Arc<PageImage>>,
+    /// What the ink lies on when the sheet's paper is slate and an image is drawn over it: the
+    /// blackboard would hide that image, so the session does not start with it
+    /// ([`LiveSession::resuming`](super::session::LiveSession::resuming)). `None` on another paper
+    /// (nothing is decided by it) and without an image drawn.
+    pub over_slate: Option<Ground>,
+}
+
+/// What the ink of `note` lies on, when its slate is under `image` (decoded here).
+fn over_slate(note: &Note, image: Option<&PageImage>) -> Option<Ground> {
+    if note.background.paper != Paper::Slate {
+        return None;
+    }
+    let picture = image?.picture()?;
+    Some(NoteView::new(note, Some(&picture)).ground())
 }
 
 impl ResumeSeed {
     /// Before the hub's lock is taken: hashing the image's bytes and reading its header take a
-    /// moment.
+    /// moment, decoding it over slate paper a longer one (the windows then find it decoded).
     pub fn of(loaded: LoadedNote) -> ResumeSeed {
         let saved = SavedFile {
             content: file_fingerprint(&loaded.file),
@@ -87,11 +102,13 @@ impl ResumeSeed {
             .and(loaded.file.background.as_ref())
             .and_then(PageImage::of_member)
             .map(Arc::new);
+        let over_slate = over_slate(&loaded.file.note, image.as_deref());
         ResumeSeed {
             base: Arc::new(ResumeBase::new(loaded.file)),
             saved,
             time_base,
             image,
+            over_slate,
         }
     }
 }

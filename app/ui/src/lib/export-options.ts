@@ -1,5 +1,6 @@
 /** The export dialog's choices, remembered on this computer between two exports. */
-import { isDarkPaper } from './live-render';
+import type { Tool } from './ink';
+import { groundOf, groundWithoutPaper, inkColor } from './ink-ground';
 import { isDrawnObject, isTextObject, type ExportFacts, type ExportFormat, type ExportOptions, type Note, type PageSize, type Rgba } from './note';
 
 export const DPI_CHOICES = [96, 150, 300] as const;
@@ -101,26 +102,31 @@ export function saveChoice(choice: ExportChoice): void {
   }
 }
 
-/** Content whose red, green and blue all reach this value, once over white, is lost on a white page (`notes.rs` in Rust). */
-const LIGHT_ON_WHITE = 200;
-
-function isLightOnWhite({ r, g, b, a }: Rgba): boolean {
-  return [r, g, b].every((v) => Math.round((v * a + 255 * (255 - a)) / 255) >= LIGHT_ON_WHITE);
+/**
+ * Whether what `tool` (null: typed text, an equation) wrote in `color` is drawn black once the note's paper is left
+ * out, while it is not on it (`turns_black` in `notes.rs`, which says why an image under the page is enough).
+ */
+function turnsBlack(note: Note, tool: Tool | null, color: Rgba): boolean {
+  const { paper } = note.background;
+  if (inkColor(groundWithoutPaper(paper), tool, color) === color) return false;
+  return !!note.backgroundImage || inkColor(groundOf(paper), tool, color) === color;
 }
 
 /** What `api.exportFacts` tells of a note of the library, for a note in memory (`export_facts_of` in Rust). */
 export function exportFacts(note: Note): ExportFacts {
-  const drawn: { layer: number; color: Rgba }[] = [
+  const drawn: { layer: number; color: Rgba; tool: Tool | null }[] = [
     ...note.strokes.filter((stroke) => stroke.points.length > 0),
-    ...(note.objects ?? []).filter(isDrawnObject).filter((object) => !isTextObject(object) || object.text.trim() !== ''),
+    ...(note.objects ?? [])
+      .filter(isDrawnObject)
+      .filter((object) => !isTextObject(object) || object.text.trim() !== '')
+      .map(({ layer, color }) => ({ layer, color, tool: null })),
   ];
   const shown = drawn.filter(({ layer }) => note.layers[layer]?.visible ?? true);
   return {
     page: note.page,
     visibleLayers: new Set(shown.map(({ layer }) => layer)).size,
     hiddenContent: shown.length < drawn.length,
-    darkPaper: isDarkPaper(note.background.paper),
-    lightInk: shown.some(({ color }) => isLightOnWhite(color)),
+    whiteTurnsBlack: shown.some(({ tool, color }) => turnsBlack(note, tool, color)),
   };
 }
 

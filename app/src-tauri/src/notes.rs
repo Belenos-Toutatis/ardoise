@@ -7,15 +7,13 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use ardoise_core::library::{FileStamp, Library, LibraryError};
-use ardoise_core::note::{
-    Background, BackgroundImage, Note, ObjectBody, PageSize, Paper, Template,
-};
+use ardoise_core::note::{Background, BackgroundImage, Note, ObjectBody, PageSize, Template};
 use ardoise_device::pages::is_partial_page;
 use ardoise_ink::{Rgba, Tool, outline};
 use ardoise_media::narration_header;
 use ardoise_render::{
-    Lattice, NoteView, Picture, RenderError, RenderOptions, encode_png, is_dark, paper_color,
-    render_note, snap_grid,
+    Ground, Lattice, NoteView, Picture, RenderError, RenderOptions, encode_png, render_note,
+    snap_grid,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -273,22 +271,20 @@ pub struct ExportFacts {
     pub visible_layers: usize,
     /// A hidden layer holds such content: the export leaves it out.
     pub hidden_content: bool,
-    /// The paper is slate or a dark colour.
-    pub dark_paper: bool,
-    /// Something the export draws is so light that it cannot be read on white ([`LIGHT_ON_WHITE`]):
-    /// without its paper, it goes on a white page.
-    pub light_ink: bool,
+    /// Some of what the export draws is white on the page and comes out black without its paper
+    /// ([`turns_black`]).
+    pub white_turns_black: bool,
 }
 
-/// Content whose red, green and blue all reach this value, once over white, is lost on a white page:
-/// white chalk and pale greys, not yellow. `lib/export-options.ts` holds the same value.
-const LIGHT_ON_WHITE: u8 = 200;
-
-fn is_light_on_white(color: Rgba) -> bool {
-    let over_white = paper_color(Paper::Custom(color));
-    [over_white.r, over_white.g, over_white.b]
-        .iter()
-        .all(|&channel| channel >= LIGHT_ON_WHITE)
+/// Whether what `tool` (`None` for typed text or an equation) wrote in `color` is drawn black once
+/// the note's paper is left out, while it is not on it: the chalk of the blackboard, white ink on
+/// a dark paper. The files do not say how light an image is: with one, the paper alone being
+/// left out is enough.
+fn turns_black(note: &Note, tool: Option<Tool>, color: Rgba) -> bool {
+    let paper = note.background.paper;
+    let changes = |ground: Ground| ground.ink(tool, color) != color;
+    changes(Ground::without_paper(paper))
+        && (note.background_image.is_some() || !changes(Ground::paper(paper)))
 }
 
 /// The [`ExportFacts`] of `note` (`exportFacts` in `lib/export-options.ts` for a note in memory).
@@ -297,19 +293,21 @@ pub fn export_facts_of(note: &Note) -> ExportFacts {
         .strokes
         .iter()
         .filter(|stroke| !stroke.points.is_empty())
-        .map(|stroke| (stroke.layer, stroke.color));
+        .map(|stroke| (stroke.layer, Some(stroke.tool), stroke.color));
     let objects = note.objects.iter().filter_map(|object| match &object.body {
-        ObjectBody::Text(body) if !body.text.trim().is_empty() => Some((object.layer, body.color)),
-        ObjectBody::Equation(body) => Some((object.layer, body.color)),
+        ObjectBody::Text(body) if !body.text.trim().is_empty() => {
+            Some((object.layer, None, body.color))
+        }
+        ObjectBody::Equation(body) => Some((object.layer, None, body.color)),
         _ => None,
     });
     let mut visible = BTreeSet::new();
     let mut hidden_content = false;
-    let mut light_ink = false;
-    for (layer, color) in strokes.chain(objects) {
+    let mut white_turns_black = false;
+    for (layer, tool, color) in strokes.chain(objects) {
         if note.layers.get(layer as usize).is_none_or(|l| l.visible) {
             visible.insert(layer);
-            light_ink |= is_light_on_white(color);
+            white_turns_black |= turns_black(note, tool, color);
         } else {
             hidden_content = true;
         }
@@ -318,8 +316,7 @@ pub fn export_facts_of(note: &Note) -> ExportFacts {
         page: note.page,
         visible_layers: visible.len(),
         hidden_content,
-        dark_paper: is_dark(note.background.paper),
-        light_ink,
+        white_turns_black,
     }
 }
 
@@ -552,7 +549,7 @@ mod tests {
     use crate::narration::{BaseName, Source};
     use crate::thumbnails::tests::png_of;
     use ardoise_core::format::{BackgroundFile, Member, NoteFile, write_note};
-    use ardoise_core::note::{A4_LANDSCAPE, Background, Layer, Origin, Timing};
+    use ardoise_core::note::{A4_LANDSCAPE, Background, ImageRect, Layer, Origin, Timing};
     use ardoise_core::note::{A4_PORTRAIT, Paper, Template};
     use ardoise_ink::{Point, Rgba, Stroke};
     use ardoise_media::microphone::simulated_narration;
@@ -1018,8 +1015,7 @@ mod tests {
                 page: A4_LANDSCAPE,
                 visible_layers: 1,
                 hidden_content: true,
-                dark_paper: false,
-                light_ink: false,
+                white_turns_black: false,
             }
         );
         // A bookmark and a blank frame are not drawn; a stroke without a point neither.
@@ -1053,29 +1049,49 @@ mod tests {
     }
 
     #[test]
-    fn the_facts_of_an_export_tell_dark_paper_and_ink_lost_on_white() {
-        let facts = |paper, color, visible| {
+    fn the_facts_of_an_export_tell_white_ink_that_turns_black_without_its_paper() {
+        let facts = |paper, tool, color, visible| {
             let mut note = note();
             note.background.paper = paper;
             note.strokes = vec![stroke(0, Rgba::rgb(0xd8, 0, 0)), stroke(1, color)];
+            note.strokes[1].tool = tool;
             note.layers[1].visible = visible;
-            let facts = export_facts_of(&note);
-            (facts.dark_paper, facts.light_ink)
+            export_facts_of(&note).white_turns_black
         };
-        let yellow = Rgba::rgb(255, 230, 60);
-        assert_eq!(facts(Paper::Slate, Rgba::WHITE, true), (true, true));
-        assert_eq!(facts(Paper::Slate, yellow, true), (true, false));
-        // Not exported: nothing is lost.
-        assert_eq!(facts(Paper::Slate, Rgba::WHITE, false), (true, false));
-        assert_eq!(facts(Paper::Kraft, Rgba::WHITE, true), (false, true));
+        let (pen, chalk) = (Tool::Ballpoint, Tool::Chalk);
+        assert!(facts(Paper::Slate, pen, Rgba::WHITE, true));
+        assert!(facts(Paper::Slate, chalk, Rgba::WHITE, true));
         let night = Paper::Custom(Rgba::rgb(0x10, 0x20, 0x40));
-        assert_eq!(facts(night, Rgba::BLACK, true), (true, false));
-        // Black so transparent that it is a pale grey on white.
-        let faint = Rgba {
-            a: 40,
-            ..Rgba::BLACK
-        };
-        assert_eq!(facts(Paper::White, faint, true), (false, true));
+        assert!(facts(night, pen, Rgba::rgb(210, 215, 220), true));
+        // Coloured chalk keeps its colour, and the highlighter too.
+        assert!(!facts(Paper::Slate, chalk, Rgba::rgb(255, 230, 60), true));
+        assert!(!facts(Paper::Slate, Tool::Highlighter, Rgba::WHITE, true));
+        assert!(!facts(night, pen, Rgba::BLACK, true));
+        // Not exported: nothing to say.
+        assert!(!facts(Paper::Slate, pen, Rgba::WHITE, false));
+        // Chalk seen white on kraft; on white paper, it is black already, and white ballpoint
+        // stays white.
+        assert!(facts(Paper::Kraft, chalk, Rgba::WHITE, true));
+        assert!(!facts(Paper::White, chalk, Rgba::WHITE, true));
+        assert!(!facts(Paper::White, pen, Rgba::WHITE, true));
+        // White chalk on a photo: the image goes with the paper.
+        let mut photo = note();
+        photo.strokes = vec![stroke(0, Rgba::WHITE)];
+        photo.strokes[0].tool = chalk;
+        assert!(!export_facts_of(&photo).white_turns_black);
+        photo.background_image = Some(BackgroundImage {
+            name: "photo.jpg".into(),
+            pdf_page: None,
+            rect: ImageRect {
+                x: 0.0,
+                y: 0.0,
+                width: 1000.0,
+                height: 1000.0,
+            },
+            quarter_turns: 0,
+            opacity: 1.0,
+        });
+        assert!(export_facts_of(&photo).white_turns_black);
     }
 
     #[test]
