@@ -568,8 +568,9 @@ and the stroke in progress are lost.
   and gives back the ink it replaced. On a resumed sheet the page in memory shows slate while the file keeps its paper: slate is
   written only once ink was added under the blackboard (`Resumed.ink_on_board`, also on a sheet it was not turned on over), for
   white chalk, and until that ink is gone. A blackboard left on at « Finish » or turned off on another page changes nothing in the
-  file; shown again with it off, the sheet has its paper back in memory too (`settle_paper`). Ordinary pages are only ever white or
-  slate: same behaviour as before.
+  file; shown again with it off, the sheet has its paper back in memory too (`settle_paper`). An ordinary page
+  that was not on screen when the blackboard was turned on is slate from the first ink written on it under the blackboard, for
+  the same chalk (`Page::finish`); turning the blackboard off on it gives its own paper back, as on any page.
 - **Editor.** Never mounted with live (Home.svelte): the editor saves and closes first (package 4). A draft left for the note (a
   crash) keeps the older stamp: once live mode wrote the note, `recoveryOf` (`lib/editor/drafts.ts`) offers it only as a new
   note. Nothing to change; tested on the Rust side.

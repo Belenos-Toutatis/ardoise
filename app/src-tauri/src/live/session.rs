@@ -650,13 +650,14 @@ impl Page {
         if self.file.is_none() {
             self.urgent = true;
         }
-        // White chalk needs the slate it was written on, also on a sheet that was not on the
-        // blackboard when it was turned on (windows draw slate either way).
-        if drawing.on_board
-            && let Some(resumed) = &mut self.resumed
-        {
-            resumed.ink_on_board = true;
+        // White chalk needs the slate it was written on, also on a page that was not the one on
+        // screen when the blackboard was turned on (windows draw slate either way). Its own paper
+        // comes back when the blackboard is turned off on it.
+        if drawing.on_board {
             self.note.background.paper = Paper::Slate;
+            if let Some(resumed) = &mut self.resumed {
+                resumed.ink_on_board = true;
+            }
         }
         place
     }

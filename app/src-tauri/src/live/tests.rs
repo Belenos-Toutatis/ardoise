@@ -718,6 +718,28 @@ fn a_stopped_session_no_longer_changes_its_notes() {
     assert_eq!(hub.snapshot().page_count, 2);
 }
 
+/// The chalk of a page that was already there when the blackboard was turned on, on another page:
+/// its note is on slate, or the chalk would be white on white everywhere but in live mode.
+#[test]
+fn chalk_on_a_page_from_before_the_blackboard_is_saved_on_slate() {
+    let (_dir, library) = library();
+    let hub = LiveHub::new(config());
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    hub.command(LiveCommandKind::NewPage).unwrap();
+    let view = LiveViewState {
+        board: true,
+        ..hub.snapshot().view
+    };
+    hub.set_view(view).unwrap();
+    hub.command(LiveCommandKind::PreviousPage).unwrap();
+    stroke(&mut sink, 3000, 5);
+    let saved = hub.stop().unwrap();
+    assert_eq!(saved.len(), 1);
+    let note = library.read(Path::new(&saved[0])).unwrap().file.note;
+    assert_eq!(note.strokes[0].tool, LiveStyle::chalk().tool);
+    assert_eq!(note.background.paper, Paper::Slate);
+}
+
 /// The library folder renamed, moved or on a drive that went away while live mode runs: no save
 /// makes an empty folder in its place. The page is not saved, and says so; it goes on in its own
 /// note once the folder is back, or to the backup folder when the app closes before.
