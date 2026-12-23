@@ -80,6 +80,11 @@
     <button class="button ghost" onclick={onclose}>{t('common.close')}</button>
   </header>
 
+  <!-- At the top and staying there while the panel scrolls: a refused change is seen from any section. -->
+  {#if error}
+    <p class="error panel-error" role="alert">{genericError(error)}</p>
+  {/if}
+
   <LanguagePicker {app} {onchange} onerror={(message) => (error = message)} />
 
   <label class="field">
@@ -181,12 +186,19 @@
     <dd><code>{app.settingsPath}</code></dd>
   </dl>
 
-  {#if error}
-    <p class="error" role="alert">{genericError(error)}</p>
-  {/if}
 </aside>
 
 <style>
+  .panel-error {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0.5rem 0 0;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius);
+    background: var(--danger-bg);
+  }
+
   .options-title {
     margin: 1rem 0 0.4rem;
     font-size: 0.9rem;

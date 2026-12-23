@@ -44,6 +44,15 @@ function render(props: { device?: string | null; monitor?: boolean; disabled?: b
 }
 
 describe('microphone picker', () => {
+  it('shows the microphone in force again when the choice is refused', async () => {
+    const view = render({ device: 'mock-mic-2' });
+    view.onchange.mockResolvedValue(false);
+    await vi.waitFor(() => expect(view.select().options.length).toBe(3));
+    view.select().value = 'mock-mic-1';
+    view.select().dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(view.select().value).toBe('mock-mic-2'));
+  });
+
   it('lists the microphones after the system default, and reports a choice', async () => {
     const view = render({ device: 'mock-mic-2' });
     await vi.waitFor(() => expect(view.select().options.length).toBe(3));

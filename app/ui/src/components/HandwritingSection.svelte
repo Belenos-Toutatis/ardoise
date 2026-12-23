@@ -59,12 +59,15 @@
     }
   }
 
-  function chooseLanguage(event: Event) {
-    const language = (event.currentTarget as HTMLSelectElement).value as HandwritingSetting;
-    void run(async () => {
+  async function chooseLanguage(event: Event) {
+    const select = event.currentTarget as HTMLSelectElement;
+    const language = select.value as HandwritingSetting;
+    await run(async () => {
       info = await api.setHandwritingLanguage(language);
       status = info.status;
     });
+    // A refused save changes nothing: the field must not go on showing the choice.
+    if (info) select.value = info.setting;
   }
 
   function languageName(language: 'fr' | 'en'): string {

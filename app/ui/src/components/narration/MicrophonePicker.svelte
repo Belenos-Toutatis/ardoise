@@ -38,7 +38,7 @@
   }: {
     /** Chosen microphone id; null for the system's default. */
     device: string | null;
-    onchange: (device: string | null) => void;
+    onchange: (device: string | null) => unknown;
     /** Show a live level meter (starts a level-only capture while mounted). */
     monitor?: boolean;
     /** The choice is frozen (a recording is under way). */
@@ -141,9 +141,10 @@
     };
   });
 
-  function choose(e: Event) {
-    const value = (e.currentTarget as HTMLSelectElement).value;
-    onchange(value === '' ? null : value);
+  async function choose(e: Event) {
+    const select = e.currentTarget as HTMLSelectElement;
+    // False: the choice was refused, and the list must show the microphone in force again.
+    if ((await onchange(select.value === '' ? null : select.value)) === false) select.value = device ?? '';
   }
 </script>
 
