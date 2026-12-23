@@ -465,6 +465,8 @@ pub fn run() {
                     .title("Ardoise")
                     .inner_size(1200.0, 800.0)
                     .min_inner_size(800.0, 560.0)
+                    // No taller or wider than the screen without its taskbar (a small laptop, or 150 %).
+                    .prevent_overflow()
                     .center()
                     // The page handles its own drags (a note dragged onto a binder): with the window's
                     // file-drop handler on, WebView2 refuses every drag started in the page (the
