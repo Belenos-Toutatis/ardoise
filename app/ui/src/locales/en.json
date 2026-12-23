@@ -128,7 +128,7 @@
       "hint": "Binder summary: its sub-binders, notes and bookmarks, as you choose, in the binder's order",
       "title": "Summary of the binder \"{name}\"",
       "intro": {
-        "one": "1 line, in the binder's order. Choose it to open the note (at the bookmark's spot, for a bookmark).",
+        "one": "{count} line, in the binder's order. Choose it to open the note (at the bookmark's spot, for a bookmark).",
         "other": "{count} lines, in the binder's order. Choose one to open the note (at the bookmark's spot, for a bookmark)."
       },
       "empty": "This binder has no bookmark. In the editor, the Bookmark tool puts a word or a short phrase at a spot of the page; or choose to show the notes.",
@@ -2406,12 +2406,12 @@
     "button": "Share on the network",
     "buttonHint": "Show this screen in the browser of another computer on the local network",
     "buttonActive": {
-      "one": "Sharing: 1 screen connected. Open the share.",
+      "one": "Sharing: {count} screen connected. Open the share.",
       "other": "Sharing: {count} screens connected. Open the share."
     },
     "indicator": "Network share",
     "indicatorHint": {
-      "one": "Sharing on the network: 1 screen connected. Click to open the share.",
+      "one": "Sharing on the network: {count} screen connected. Click to open the share.",
       "other": "Sharing on the network: {count} screens connected. Click to open the share."
     },
     "panel": {

@@ -5,6 +5,7 @@ import { setLocale } from '../../lib/i18n.svelte';
 import { INACTIVE_SHARE } from '../../lib/share';
 import { share } from '../../lib/share-state.svelte';
 import ShareBlock from './ShareBlock.svelte';
+import ShareIndicator from './ShareIndicator.svelte';
 
 let cleanup: (() => void) | null = null;
 
@@ -68,6 +69,29 @@ describe('ShareBlock', () => {
 });
 
 describe('ShareBlock: the block of the Projection tab', () => {
+  it('counts no screen, one and several in the name of the button and the tooltip of the indicator', () => {
+    const { target } = render();
+    const indicator = mount(ShareIndicator, { target });
+    const names = (viewers: number) => {
+      share.status = { ...INACTIVE_SHARE, active: true, viewers };
+      flushSync();
+      return [
+        target.querySelector('[data-action="share"]')!.getAttribute('aria-label'),
+        target.querySelector('button.share-indicator')!.getAttribute('title'),
+      ];
+    };
+    expect(names(0)).toEqual([
+      'Partage en cours : 0 écran connecté. Ouvrir le partage.',
+      'Partage sur le réseau : 0 écran connecté. Cliquez pour ouvrir le partage.',
+    ]);
+    expect(names(1)[1]).toBe('Partage sur le réseau : 1 écran connecté. Cliquez pour ouvrir le partage.');
+    expect(names(2)[0]).toBe('Partage en cours : 2 écrans connectés. Ouvrir le partage.');
+    setLocale('en');
+    expect(names(0)[0]).toBe('Sharing: 0 screens connected. Open the share.');
+    expect(names(1)[0]).toBe('Sharing: 1 screen connected. Open the share.');
+    unmount(indicator);
+  });
+
   it('says « paused » only while a share runs, and keeps the status line a help text', () => {
     const { status } = render();
     share.status = { ...INACTIVE_SHARE, active: false, paused: true };
