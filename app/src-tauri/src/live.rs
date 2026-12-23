@@ -140,16 +140,29 @@ fn finish_live_narration(
     Some(error)
 }
 
-/// Why the sound did not join its pages, if it did not: no page had ink is a reason too.
+/// Why the sound did not all join its pages, if it did not: pages without ink are a reason too.
 fn narration_failure(finished: CommandResult<NarrationSaved>) -> Option<CommandError> {
     match finished {
         Err(error) => Some(error),
         Ok(NarrationSaved {
-            kept: Some(kept), ..
-        }) => Some(CommandError::new(narration::NARRATION_NO_PAGE, kept)),
-        Ok(NarrationSaved { pages: 0, .. }) => {
-            Some(CommandError::new(NARRATION_NOT_KEPT, "no page has ink"))
+            kept: Some(kept),
+            pages,
+            ..
+        }) => {
+            let code = if pages == 0 {
+                narration::NARRATION_NO_PAGE
+            } else {
+                narration::NARRATION_PARTLY_KEPT
+            };
+            Some(CommandError::new(code, kept))
         }
+        Ok(
+            NarrationSaved { pages: 0, .. }
+            | NarrationSaved {
+                left_out_ms: Some(_),
+                ..
+            },
+        ) => Some(CommandError::new(NARRATION_NOT_KEPT, "pages without ink")),
         Ok(_) => None,
     }
 }

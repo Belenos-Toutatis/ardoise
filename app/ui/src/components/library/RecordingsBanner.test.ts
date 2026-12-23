@@ -73,7 +73,7 @@ describe('recordings that did not reach their note', () => {
     mockNarration.kept = [WRITING, LIVE];
     const view = await render();
     await vi.waitFor(() => expect(view.banner()).toBeTruthy());
-    expect(view.banner()!.textContent).toContain("Enregistrements du micro qui n'ont pas rejoint leur note : 2");
+    expect(view.banner()!.textContent).toContain("Enregistrements du micro qui n'ont pas entièrement rejoint leurs notes : 2");
     const live = view.row(LIVE.file)!.textContent!;
     expect(live).toContain('Mode direct');
     expect(live).toContain('14 décembre 2026');

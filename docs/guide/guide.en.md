@@ -1826,13 +1826,15 @@ If Windows blocks the microphone you get silence and Ardoise detects it: open *S
 Microphone* and turn on *Let desktop apps access your microphone* (a microphone mute switch, on some PCs, gives the
 same result).
 
-In live mode, **Record the narration** records the sound during the session, cut page by page.
+In live mode, **Record the narration** records the sound during the session, cut page by page. What you say in front of
+a page without strokes has no note to go to: beyond a few seconds, Ardoise then keeps the whole recording in a file (see
+below) and says so at the end.
 
 *If the recording is interrupted* (Ardoise closed too early, a flat battery, Windows shutting down), the sound is not
 lost. During any recording, Ardoise writes a copy of it every few seconds, on this computer, in the folder
 `%LOCALAPPDATA%\Ardoise\narration-backup` (never in your library or in Nextcloud). It takes about 350 MB an hour and goes
 away by itself as soon as the sound is in its note, or when you cancel the recording. If it is left behind, the library
-says so: "Microphone recordings that did not reach their note: N", with the date, the length and the file, a sound in
+says so: "Microphone recordings that did not fully reach their notes: N", with the date, the length and the file, a sound in
 WAV or Opus format. For each one: **Show in File Explorer**, **Stop mentioning it** (the file stays where it is) or
 **Delete** (Ardoise asks first). When the disk is full, the recording goes on, but without this copy.
 
@@ -2198,7 +2200,7 @@ of every component used, with its licence.
 | Live pages could not be saved | They stay in memory. Check the library folder (space, permissions, sync); a backup copy is written to `%LOCALAPPDATA%\Ardoise\live-backup`. |
 | "Ardoise closed without saving some changes" (library banner), or a "Recovered changes" window | Ardoise stopped before you saved. Open the note again and recover the changes (chapter 8). |
 | "Unreadable files: N" | Ardoise cannot read these files and has not changed them; the reason is written next to each one (chapters 2 and 7). |
-| The library mentions "Microphone recordings that did not reach their note" | Ardoise was interrupted during a recording, or no note could take the sound: it is in the file shown, see chapter 9 (Narration). |
+| The library mentions "Microphone recordings that did not fully reach their notes" | Ardoise was interrupted during a recording, or part of the sound had no note to go to: it is in the file shown, see chapter 9 (Narration). |
 | Windows says "Ardoise is preventing shutdown" | Live mode is running: what was written is saved, and you can shut down; or a sound is being recorded: stop it in Ardoise, or shut down anyway (the sound stays in a file, chapter 9); or a note has unsaved changes: go back to Ardoise and save, or shut down anyway (the backup copy is already written, chapter 8). |
 | "Ardoise did not find Wacom Inkspace on this computer" | Click **Choose a folder…** and give Inkspace's `LocalState` folder or a copy (chapter 11). If Ardoise says to close Inkspace, close it and try again. |
 | The other computer cannot connect to the share | Same network? Address typed with `http://` and the port? Windows firewall allowed for this network (**Private networks**, or the network set to **Private**)? See "Showing the sheet on another computer of the network", chapter 6. |

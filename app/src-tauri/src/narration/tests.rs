@@ -274,6 +274,7 @@ fn shapes_are_those_of_video_ts() {
         pages: 2,
         staged: None,
         kept: None,
+        left_out_ms: None,
     };
     assert_eq!(
         serde_json::to_value(saved).unwrap(),
@@ -285,6 +286,7 @@ fn shapes_are_those_of_video_ts() {
         pages: 1,
         staged: Some("abc".into()),
         kept: None,
+        left_out_ms: None,
     };
     assert_eq!(
         serde_json::to_value(staged).unwrap()["staged"],
@@ -512,7 +514,9 @@ fn a_live_recording_is_cut_per_page_in_note_time() {
         None,
         Some(1_792_843_203_000),
     ];
-    let pieces = split_live_recording(clip.clone(), &changes, wall_start, &origins);
+    let LivePieces { pieces, left_out } =
+        split_live_recording(clip.clone(), &changes, wall_start, &origins);
+    assert_eq!(left_out, Duration::from_millis(500), "page 2");
     let summary: Vec<(usize, i64, usize)> = pieces
         .iter()
         .map(|(page, n)| (*page, n.start_ms, n.clip.samples.len()))
@@ -548,17 +552,21 @@ fn cuts_fall_on_whole_frames_and_out_of_range_changes_are_ignored() {
     // Stereo: a cut never separates the two channels of a frame.
     let clip = tone(4_800, 2);
     let changes = [change(0, 0), change(33, 1), change(500, 0)];
-    let pieces = split_live_recording(clip.clone(), &changes, 1_000.0, &[Some(1_000), Some(900)]);
+    let LivePieces { pieces, left_out } =
+        split_live_recording(clip.clone(), &changes, 1_000.0, &[Some(1_000), Some(900)]);
+    assert_eq!(left_out, Duration::ZERO);
     assert_eq!(pieces.len(), 2);
     assert_eq!(pieces[0].1.clip.samples.len(), 2 * 1_584);
     assert_eq!(pieces[1].1.clip.samples.len(), 2 * (4_800 - 1_584));
     assert_eq!(pieces[1].1.start_ms, 133);
     assert_eq!(pieces[0].1.clip.channels, 2);
     // A page the hub does not know, an empty clip.
-    assert!(split_live_recording(clip, &[change(0, 7)], 0.0, &[Some(0)]).is_empty());
-    assert!(
-        split_live_recording(AudioClip::default(), &[change(0, 0)], 0.0, &[Some(0)]).is_empty()
-    );
+    let none = split_live_recording(clip, &[change(0, 7)], 0.0, &[Some(0)]);
+    assert!(none.pieces.is_empty());
+    assert_eq!(none.left_out, Duration::from_millis(100));
+    let none = split_live_recording(AudioClip::default(), &[change(0, 0)], 0.0, &[Some(0)]);
+    assert!(none.pieces.is_empty());
+    assert_eq!(none.left_out, Duration::ZERO);
 }
 
 #[test]
@@ -1160,7 +1168,7 @@ fn pieces_of_a_page_too_far_apart_for_one_track_are_not_lost_to_one_another() {
 fn a_recording_on_one_page_keeps_its_buffer() {
     let clip = tone(48_000, 1);
     let buffer = clip.samples.as_ptr();
-    let pieces = split_live_recording(clip, &[change(0, 0)], 1_000.0, &[Some(1_000)]);
+    let pieces = split_live_recording(clip, &[change(0, 0)], 1_000.0, &[Some(1_000)]).pieces;
     assert_eq!(pieces.len(), 1);
     assert_eq!(pieces[0].1.clip.samples.as_ptr(), buffer);
     assert_eq!(pieces[0].1.clip.samples.len(), 48_000);

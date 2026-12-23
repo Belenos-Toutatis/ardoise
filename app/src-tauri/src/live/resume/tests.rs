@@ -1822,10 +1822,9 @@ fn narrate(hub: &LiveHub, wall_start: f64, seconds: u64) {
         changes: vec![change(Duration::ZERO, 0)],
         anchor_ms: None,
     };
-    assert_eq!(
-        give_to_hub(hub, session, &log, wall_start, clip).unwrap(),
-        1
-    );
+    let given = give_to_hub(hub, session, &log, wall_start, clip);
+    assert!(given.problem.is_none());
+    assert_eq!(given.pages, 1);
 }
 
 #[test]
@@ -2124,7 +2123,9 @@ fn a_page_that_cannot_take_its_sound_does_not_cost_the_next_pages_theirs() {
         anchor_ms: None,
     };
     let clip = simulated_narration(Duration::from_secs(1), 1);
-    let error = give_to_hub(&hub, session, &log, now_ms() as f64, clip).unwrap_err();
+    let error = give_to_hub(&hub, session, &log, now_ms() as f64, clip)
+        .problem
+        .unwrap();
     assert_eq!(error.command_error().code(), "narrationUnreadable");
     let saved = hub.stop().unwrap();
     // The second page has its piece; the first keeps what it had, its piece in a third note.

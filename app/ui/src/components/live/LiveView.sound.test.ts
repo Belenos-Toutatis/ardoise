@@ -217,6 +217,20 @@ describe('the sound of a lesson on its way to its notes', () => {
   });
 });
 
+describe('a long talk over a page without ink', () => {
+  it.each([
+    ['fr', 'C:\\demo\\son.wav', "Narration enregistrée sur 2 pages. Le son des pages sans tracé (15:00) n'a rejoint aucune note : l'enregistrement entier reste dans un fichier"],
+    ['fr', undefined, "n'a rejoint aucune note et n'a pas pu être gardé."],
+    ['en', 'C:\\demo\\son.wav', 'Narration saved on 2 pages. The sound of the pages without strokes (15:00) reached no note: the whole recording stays in a file'],
+  ] as const)('is said with the page count (%s)', async (locale, kept, text) => {
+    setLocale(locale);
+    const view = await recording();
+    vi.spyOn(api, 'narrationStop').mockResolvedValueOnce({ ...SAVED, leftOutMs: 900_000, kept });
+    view.action('narration-stop')!.click();
+    await vi.waitFor(() => expect(view.slot('narration-saved')?.textContent).toContain(text));
+  });
+});
+
 describe('the sound of the session before', () => {
   it('is said when it could not join its pages, once the new session starts', async () => {
     const real = api.liveStart;

@@ -407,8 +407,9 @@ A recording made during a lesson cannot be made again, so its samples never live
 - **Left behind and announced** otherwise: `kept_recordings` lists them, `RecordingsBanner.svelte` shows them in the library
   (what, when, how long, where), with `kept_recording_show` and `kept_recording_settle` (`delete`, or `keep`: only the label
   goes). Names come from the interface: only a plain file name that the folder holds with its label is accepted. A live
-  recording with no inked page ends there too (`NarrationSaved.kept`, `narrationNoPage`), and so does one whose session was
-  replaced (`narrationSessionGone`). Attaching such a file to a note is not offered: a WAV does not know its
+  recording with no inked page ends there too (`NarrationSaved.kept`, `narrationNoPage`), and so does one with more than 5 s
+  of sound over pages without ink (`LEFT_OUT_MAX`, `leftOutMs`, `narrationPartlyKept`: the other pages have theirs), or whose
+  session was replaced (`narrationSessionGone`). Attaching such a file to a note is not offered: a WAV does not know its
   ink's clock, and a note has one narration, which it would replace.
 - **Stopping takes time.** Encoding is about 15 to 40 times faster than real time (`ropus` at `opt-level = 3`; measured on the
   development PC): a minute or two for a lesson. `SoundActivity` says when a recording runs or is on its way to its

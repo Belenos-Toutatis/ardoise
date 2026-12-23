@@ -991,6 +991,7 @@
     "narrationUnreadable": "The page's narration cannot be read: it stays as it is, and the new sound is kept apart, in {detail}",
     "narrationNotKept": "The new sound could not join the page's narration, nor be kept apart ({detail}).",
     "narrationNoPage": "No page of the session has any strokes: the sound reached no note, it is kept in {detail}",
+    "narrationPartlyKept": "The sound of the pages without strokes reached no note: the whole recording is kept in {detail}",
     "narrationSessionGone": "Another live session took the place of the one this recording belongs to. Its file is mentioned in the library.",
     "keptRecordingFailed": "the recording's file cannot be shown or deleted ({detail})",
     "openh264DownloadFailed": "the OpenH264 download failed ({detail}); check the internet connection, then try again",
@@ -1800,8 +1801,8 @@
       "deleteFailed": "The narration could not be deleted: {message}"
     },
     "kept": {
-      "title": "Microphone recordings that did not reach their note: {count}",
-      "message": "The sound is kept on this PC, in a file that you can listen to or copy elsewhere. Ardoise closed too early, or no note could take it.",
+      "title": "Microphone recordings that did not fully reach their notes: {count}",
+      "message": "The sound is kept on this PC, in a file that you can listen to or copy elsewhere. Ardoise closed too early, or part of the sound had no note to go to (a page without strokes, for example).",
       "live": "Live mode",
       "note": "Note “{title}”",
       "date": "{date}",
@@ -2374,6 +2375,8 @@
       "savedMany": "Narration saved on {count} pages.",
       "savedNone": "No page of the session has any strokes: the narration was not kept.",
       "savedNoneKept": "No page of the session has any strokes: the narration reached no note. Its file is mentioned in the library.",
+      "leftOutKept": "The sound of the pages without strokes ({duration}) reached no note: the whole recording stays in a file, mentioned in the library.",
+      "leftOut": "The sound of the pages without strokes ({duration}) reached no note and could not be kept.",
       "noSound": "The narration is not recording any sound."
     },
     "clearDone": "Page cleared.",
