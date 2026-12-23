@@ -174,6 +174,22 @@ describe('what the browser makes of the field', () => {
     expect(applyFieldInput(display, text, 'une balle rouge livre', 'insertText', 12)).toMatchObject({ text: 'une balle rouge livre', caret: 16 });
   });
 
+  it('puts a line break, or lines pasted, typed at the end of a wrapped line where the caret is', () => {
+    const display = shown(TEXT);
+    // The end of the upper line: before the soft break.
+    const at = display.soft[0];
+    const offset = display.toText[at];
+    for (const typed of ['\n', '\nabc', 'a\n', 'a']) {
+      const next = display.value.slice(0, at) + typed + display.value.slice(at);
+      const edit = applyFieldInput(display, TEXT, next, 'insertLineBreak', at + typed.length)!;
+      expect(edit, JSON.stringify(typed)).toMatchObject({
+        text: TEXT.slice(0, offset) + typed + TEXT.slice(offset),
+        caret: offset + typed.length,
+        kind: 'insert',
+      });
+    }
+  });
+
   it('keeps the letters in the order they are typed, whatever the width the frame wraps at', () => {
     const start = 'Je donne livre et cahier aux élèves';
     const full = ink.text.layout(start, LM).width;
