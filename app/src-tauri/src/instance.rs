@@ -66,7 +66,7 @@ pub fn names_for(context: &AppContext) -> Option<InstanceNames> {
     use ardoise_mcp::bridge::pipe::{current_user_sid, settings_hash, settings_key};
     let store = context.store.as_ref().ok()?;
     let user = current_user_sid().ok()?;
-    Some(names(&user, &settings_hash(&settings_key(store.path()))))
+    Some(names(&user, &settings_hash(&settings_key(store.copy()))))
 }
 
 /// What a launch found.
@@ -212,6 +212,41 @@ mod tests {
 
     fn parse(args: &[&str]) -> Cli {
         Cli::parse(args.iter().map(|a| a.to_string()))
+    }
+
+    /// The app and the assistant's server find each other by these names (the bridge's pipe has
+    /// the same hash) for as long as they run, wherever the settings are written meanwhile.
+    #[cfg(windows)]
+    #[test]
+    fn the_names_of_a_copy_do_not_change_with_its_settings_file() {
+        use ardoise_core::settings::{SettingsStore, Theme};
+        let dir = tempfile::tempdir().unwrap();
+        let (exe, appdata) = (dir.path().join("exe"), dir.path().join("appdata"));
+        std::fs::create_dir(&exe).unwrap();
+        let file = exe.join(SettingsStore::FILE_NAME);
+        std::fs::write(&file, "theme = \"light\"\n").unwrap();
+        let start = || AppContext {
+            store: Ok(SettingsStore::locate(&exe, &appdata, "PC-A")),
+            system_locale: None,
+            self_test: None,
+            open_diagnostic: false,
+        };
+        let protect = |on: bool| {
+            let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+            permissions.set_readonly(on);
+            std::fs::set_permissions(&file, permissions).unwrap();
+        };
+        let app = start();
+        let names = names_for(&app).unwrap();
+        protect(true);
+        assert_eq!(names_for(&start()).unwrap(), names);
+        let store = app.store.as_ref().unwrap();
+        store.update(|s| s.theme = Theme::Dark).unwrap();
+        assert_eq!(names_for(&app).unwrap(), names);
+        assert_eq!(names_for(&start()).unwrap(), names);
+        protect(false);
+        store.update(|s| s.theme = Theme::System).unwrap();
+        assert_eq!(names_for(&start()).unwrap(), names);
     }
 
     #[test]

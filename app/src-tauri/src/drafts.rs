@@ -359,7 +359,7 @@ impl DraftRuntime {
             .store
             .as_ref()
             .ok()
-            .map(|store| settings_hash(&settings_key(store.path())));
+            .map(|store| settings_hash(&settings_key(store.copy())));
         DraftRuntime {
             store: DraftStore::for_copy(&local, copy.as_deref()),
             session: uuid::Uuid::new_v4().to_string(),

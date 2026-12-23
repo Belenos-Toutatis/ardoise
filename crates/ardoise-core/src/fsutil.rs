@@ -335,6 +335,12 @@ pub fn free_space(_dir: &Path) -> Option<u64> {
     None
 }
 
+/// Renames a file, replacing the one already there, retrying while a sync client or antivirus
+/// briefly holds one of them open.
+pub fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
+    with_retry(|| fs::rename(from, to))
+}
+
 /// Removes a file, retrying while a sync client or antivirus briefly holds it open.
 pub fn remove_file_with_retry(path: &Path) -> io::Result<()> {
     with_retry(|| fs::remove_file(path))

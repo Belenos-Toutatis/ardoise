@@ -195,8 +195,10 @@ Ardoise cannot do anything about it: ask your IT department for permission.
 
 Your settings are in `ardoise.toml`, *next to `ardoise.exe`*: the file travels with the program. If that folder is
 not writable (a write-protected USB stick, a read-only share), Ardoise uses `%APPDATA%\Ardoise\ardoise.toml`,
-starting from the settings of the file next to it if there is one. The exact path is shown at the bottom of **Settings**.
-The file is plain text, but you never need to edit it by hand.
+starting from the settings of the file next to it if there is one. As soon as the folder can be written again, what you
+changed meanwhile joins the file next to the program, and the other one is put away as `ardoise-old.toml`, which is never
+read again. The exact path is shown at the bottom of **Settings**. The file is plain text, but you never need to edit it
+by hand.
 
 ### Starting Ardoise twice
 

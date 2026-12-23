@@ -311,7 +311,7 @@ fn record_of(context: &AppContext) -> PathBuf {
         .store
         .as_ref()
         .ok()
-        .map(|store| settings_hash(&settings_key(store.path())));
+        .map(|store| settings_hash(&settings_key(store.copy())));
     record_file(&state_dir(), copy.as_deref())
 }
 
@@ -502,7 +502,7 @@ impl BridgeRuntime {
 /// or outside Windows.
 fn pipe_name(context: &AppContext) -> Option<String> {
     let store = context.store.as_ref().ok()?;
-    match pipe_name_for(store.path()) {
+    match pipe_name_for(store.copy()) {
         Ok(name) => Some(name),
         Err(PipeError::Unsupported) => None,
         Err(error) => {

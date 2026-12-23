@@ -20,7 +20,7 @@
 //! Outside Windows there is no bridge: [`PipeServer::start`] and [`PipeClient::connect`] answer
 //! [`PipeError::Unsupported`].
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 pub use imp::{PipeClient, PipeServer, current_user_sid};
@@ -79,22 +79,7 @@ pub struct AccessRule {
     pub mask: u32,
 }
 
-/// FNV-1a, 64 bits: a hash that never changes between builds (unlike `DefaultHasher`).
-pub fn fnv1a64(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-    })
-}
-
-/// The settings location as compared between copies: `\\?\` dropped, `/` as `\`, lower case
-/// (Windows paths ignore case).
-pub fn settings_key_of(path: &str) -> String {
-    let path = path
-        .strip_prefix(r"\\?\UNC\")
-        .map(|rest| format!(r"\\{rest}"))
-        .unwrap_or_else(|| path.strip_prefix(r"\\?\").unwrap_or(path).to_owned());
-    path.replace('/', "\\").to_lowercase()
-}
+pub use ardoise_core::settings::{fnv1a64, settings_hash, settings_key, settings_key_of};
 
 /// `\\.\pipe\ardoise-<user>-<hash>`: `user` (the SID) with anything but letters, digits, `-`,
 /// `_` and `.` replaced, and 8 hex digits of the hash of `settings_key`.
@@ -110,27 +95,6 @@ pub fn pipe_name(user: &str, settings_key: &str) -> String {
         })
         .collect();
     format!(r"\\.\pipe\ardoise-{user}-{}", settings_hash(settings_key))
-}
-
-/// 8 hex digits naming the copy of Ardoise whose settings are at `settings_key`
-/// ([`settings_key`]): in the pipe's name, and in the name of the per-PC files of that copy.
-pub fn settings_hash(settings_key: &str) -> String {
-    let hash = fnv1a64(settings_key.as_bytes());
-    // The two halves folded: 8 hex digits are plenty for the few copies of one user.
-    let short = (hash ^ (hash >> 32)) as u32;
-    format!("{short:08x}")
-}
-
-/// The settings file as a stable key: its folder resolved by the file system (true case, long
-/// names, links followed) when it exists, then [`settings_key_of`].
-pub fn settings_key(settings: &Path) -> String {
-    let resolved = match (settings.parent(), settings.file_name()) {
-        (Some(dir), Some(file)) => std::fs::canonicalize(dir)
-            .map(|dir| dir.join(file))
-            .unwrap_or_else(|_| settings.to_path_buf()),
-        _ => PathBuf::from(settings),
-    };
-    settings_key_of(&resolved.to_string_lossy())
 }
 
 /// The pipe of the copy of Ardoise whose settings file is `settings`, for the current user.

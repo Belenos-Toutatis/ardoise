@@ -346,8 +346,9 @@ window carries on as a second app), a named mutex and a window class:
 
 - The windowed launches (`guarded`: no argument, `--diagnostic`, `--simulated-tablet`) claim
   `Local\ardoise-instance-<user SID>-<copy hash>` (`CreateMutexW`, owned by the main thread for the life of the
-  process); the copy hash is the bridge pipe's `settings_hash(settings_key(settings file))`, so two folders with their
-  own `ardoise.toml` run side by side, and a copy whose settings live in `%APPDATA%` (unwritable folder) is one copy.
+  process); the copy hash is the bridge pipe's `settings_hash(settings_key(SettingsStore::copy()))`, the place of the
+  `ardoise.toml` next to the executable whether or not it is the file in use, so two folders run side by side, and a copy
+  keeps its names while its settings go to `%APPDATA%` and come back (unwritable folder).
   `--mcp [--read-only]`, `--self-test`, `--create-demo-library`, `--import-inkspace` and `--diagnostic --simulated`
   never claim it.
 - The main window's class is `Ardoise-<copy hash>` (`window_classname`). A second launch whose mutex already exists

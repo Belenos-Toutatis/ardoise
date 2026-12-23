@@ -228,7 +228,14 @@ pub fn run() {
         .flatten();
     let _instance_guard = match instance.as_ref().map(instance::claim) {
         Some(instance::Launch::AlreadyRunning) => std::process::exit(0),
-        Some(instance::Launch::First(guard)) => guard,
+        Some(instance::Launch::First(guard)) => {
+            // Settings changed while the program folder could not be written: a failure leaves them
+            // where they are, still the ones that count.
+            if let Ok(store) = &context.store {
+                let _ = store.settle();
+            }
+            guard
+        }
         None => None,
     };
     let window_class = instance.map(|names| names.class);
