@@ -277,13 +277,16 @@ joins, and when the viewers come back from another content.
 The crate keeps what is shown (`Shown::Waiting | Live | Note`), the last note message, and whether it is paused:
 
 - `show_waiting()`: every viewer gets `waiting`.
-- `show_note(NoteUpdate { full, append })`: `full` is the complete `note` message, kept for viewers that join later;
-  `append` (optional) a `noteStrokes` message relative to the previous `show_note`. Viewers already showing that
-  note get `append` when given, else `full`; switching from another content always sends `full`.
+- `show_note(NoteUpdate { full, change })`: `full` is the complete `note` message, kept for viewers that join later;
+  `change` (optional) is relative to the previous `show_note`: the strokes added (`NoteChange::Strokes`, a `noteStrokes`
+  message) or the whole page without its paper (`NoteChange::Page`). Viewers already showing the previous note get
+  `change` when given, else `full`; switching from another content always sends `full`.
 - `show_live()`: every viewer is handed to the `LiveFeed` (`start`), which sends it a first batch starting with a
   snapshot (`reset: true`), then every batch. Leaving live mode calls `LiveFeed::stop` for each viewer.
 - `show_live_paper(paper)`: the picture of the live page's paper (`LivePaper { key, png }`), `None` on plain paper (see
-  "The paper of a live page"). Recorded; the viewers following live mode are told at once.
+  "The paper of a live page"). Recorded; the viewers following live mode are told at once. It goes when live mode is left,
+  and one given out of live mode is ignored: made late for the lesson before, it must not be the next one's. The feed gives
+  it again when live mode comes back (below).
 - **A viewer that connects** gets what is shown: `waiting`, the last `full` note message, or a live subscription
   (snapshot, then the paper if any, then increments). **Late joiners therefore get a snapshot, then increments**, in
   every case.
@@ -297,6 +300,13 @@ The crate keeps what is shown (`Shown::Waiting | Live | Note`), the last note me
 - **Queues**: each viewer has a bounded queue (1 024 messages). A send never blocks; a full queue disconnects that
   viewer (`LiveViewer::send` returns `Err`, the hub drops the subscription), and the browser reconnects and gets a
   fresh snapshot. This keeps the hub's flusher thread free whatever a viewer's network does.
+- **A whole page of a note replaces what the queue still holds of a note** (`Viewer::push_page`): an undo, an erased stroke
+  or a move sends the page again, about 1 MB for a dense note, up to three times a second, which thirty phones on one Wi-Fi
+  or a projector on a slow link do not take in time. The `note` and `noteStrokes` messages not yet taken by the stream are
+  dropped (the others stay, in their order), so a slow viewer is behind by the messages being written and one page, never by
+  every state in between. A page without its paper means "keep the paper shown": when a dropped message carried the paper,
+  the viewer would never get it, so it gets `full` instead. A paper already taken by the stream arrives (or the stream ends,
+  and the reconnection starts from `full`), so the page goes without it.
 - **Writing a stream**: each 64 KiB must go within 15 s (`Limits::stall`), whatever the message weighs. A viewer that
   stopped reading is gone after that; one that reads slowly goes on, up to the limits of its queue. It used to be 15 s for
   a whole message: see "The paper of a live page" for what that did to a large one.
@@ -309,7 +319,8 @@ pub struct Asset { pub content_type: String, pub bytes: Arc<[u8]> }
 pub type Assets = HashMap<String, Asset>;           // "/" and "/assets/<file>"
 pub enum Shown { Waiting, Live, Note }              // serde camelCase
 pub struct ShareStatus { pub port: u16, pub code: String, pub viewers: usize, pub paused: bool, pub shown: Shown }
-pub struct NoteUpdate { pub full: String, pub append: Option<String> }   // complete JSON messages
+pub struct NoteUpdate { pub full: String, pub change: Option<NoteChange> }
+pub enum NoteChange { Strokes(String), Page(String) }                    // complete JSON messages
 pub struct LivePaper { pub key: String, pub png: Arc<[u8]> }             // what /paper/<key> answers
 pub trait LiveFeed: Send + Sync + 'static {
     fn start(&self, viewer: LiveViewer);            // first batch: a snapshot; then every batch
@@ -346,6 +357,10 @@ lock) when the number of viewers, the pause or what is shown changes.
   `path` is SVG path data, one `M x y h1v1h-1z` per dark module, drawn in a `viewBox="0 0 size size"`.
 - The QR code holds the first address only (`http://192.168.1.23:8765/`), never the code: the page asks for it
   (SPEC §4.10).
+- The server listens on every interface, so it goes on answering when the PC changes networks (another Wi-Fi, a wake in
+  another room with another DHCP address), at the new address. `share_status` therefore looks at the addresses again
+  (routing lookups only) and, when they changed, makes the QR code again and tells every window; the panel asks when it opens
+  and every 5 s while it is open.
 
 ## App: `app/src-tauri/src/share.rs`
 
@@ -564,10 +579,12 @@ other screen shows exactly what the projector shows. The presentation window kee
 
 `share_show({ kind: 'note', note, imageKey })`: the runtime builds `SharedPage` from the editor's note (unsaved state
 included) and keeps the previous one: same `id`, page, background, background image and layers, and the old strokes
-a prefix of the new ones → `append` = the new strokes; otherwise only `full`. The background is rendered by
-`notes::background_png` (with the staged picture under `imageKey`, like `render_background`) at 2 560 px on the
+a prefix of the new ones → `change` = the new strokes; the same paper → `change` = the page without it; otherwise only
+`full`. The background is rendered by `notes::background_png` (with the staged picture under `imageKey`, like `render_background`) at 2 560 px on the
 longer side, **only when it changed** (cached by page size, background and image placement), in `spawn_blocking`;
-plain paper (template `blank`, no texture, no image) gives `null`. A live page with plain paper (white, another colour,
+plain paper (template `blank`, no texture, no image) gives `null`. A paper that could not be made is not kept, above all one
+whose image is no longer staged (a note left while the paper of the one before was being rendered): the viewers get the
+paper colour, and the next update makes it again. A live page with plain paper (white, another colour,
 or slate with the blackboard) is plain too: the viewer draws its paper colour, as the app does before its PNG arrives. A
 page with a template, a texture or an image, resumed or not, is not: "The paper of a live page" above.
 
@@ -575,7 +592,7 @@ page with a template, a texture or an image, resumed or not, is not: "The paper 
 
 | Command | Arguments | Returns |
 |---|---|---|
-| `share_status` | – | `ShareStatus` |
+| `share_status` | – (looks at the addresses of the PC again) | `ShareStatus` |
 | `share_subscribe` | `onEvent: Channel<ShareStatus>` | current `ShareStatus`; then the status at every change (one subscription per window) |
 | `share_start` | – | `ShareStatus` (starts, or returns the running share). Errors `shareNoFreePort`, `sharePortInUse`, `shareUnavailable`, `shareFailed` |
 | `share_port` | – | `SharePortSetting` `{ port, sharedPort, own }`: the port this PC asks for, `[share] port`, whether this PC has a port of its own |
@@ -616,9 +633,14 @@ when the share starts (the UI sends it again after a start anyway).
 - `lib/share-state.svelte.ts`: one subscription for the app, the status, the panel open or not, and **what is shown**:
   `showLive()`, `showNote(note, imageKey)` (debounced: sent 100 ms after the last change, at most every 300 ms while
   changes keep coming), `showWaiting()`. It always remembers the last content and sends it after `start`.
-- Who says what is shown: `LiveView.svelte` (mounted → `showLive()`), `Editor.svelte` (open and every change of the
-  note, from the same `doc` the drafts use → `showNote(...)`), `Home.svelte` (library, settings: `showWaiting()` when
-  neither is open). The rule is "what the main window shows"; nothing else is ever shared.
+- Who says what is shown: `LiveView.svelte` (mounted → `showWaiting()`, its session started → `showLive()`),
+  `Editor.svelte` (open and every change of the note, from the same `doc` the drafts use → `showNote(...)`),
+  `Home.svelte` (library, settings: `showWaiting()` when neither is open). The rule is "what the main window shows"; nothing else is ever shared.
+- **The lesson before is never shown.** The hub keeps a stopped session until the next one starts. So the live view says
+  « live » only once `live_start` (or `live_resume`) answered: a start that is refused, or waits for the Xiaomi's pages, leaves
+  the waiting screen. And `share.rs` shows the waiting screen when it is told « live » while no session runs, whatever the
+  interface does; the paper of the live page goes with it. A session that stops while it is
+  shown keeps its last page on the screens, one that reconnects included, until the main window shows something else.
 - **"Partager sur le réseau"** button (`button[data-action="share"]`) in the live control window's toolbar and in the
   editor's toolbar; it opens the share panel (`.share-panel`), which starts the share.
 - **Share panel** (`components/share/SharePanel.svelte`): the address(es) (`[data-share-address]`, the first one
@@ -658,6 +680,8 @@ when the share starts (the UI sends it again after a start anyway).
   answers `401`: the code form).
 - `lib/viewer-state.svelte.ts`: the screen (`code`, `connecting`, `waiting`, `live`, `note`, `ended`), the pause badge,
   the background image (`paper`: the note's, or the live page's when its key matches); pure and tested.
+- Before the script runs, `viewer.html` holds a plain message, shown after 15 s: the network is slow (wait, reload), or the
+  browser is too old. The page cannot tell which: the policy forbids an inline script.
 - Screens: code form (6 characters, autofocus, errors: wrong code with the attempts left, too many attempts with the
   wait), waiting screen, the page full window (black around, like the projector), a full-screen button (Fullscreen
   API; also a double click) that hides with the cursor after 2 s still, "reconnecting" overlay, "sharing ended".
@@ -803,7 +827,9 @@ Interfaces (packages C, D):
 - The viewer replaces its `LiveState` for each `note` and each `live` batch with `reset: true` (a full redraw even
   for a same-id note); `noteStrokes` go through `receive` as `strokeStart` + `strokeEnd`. After `end` the page stays
   "ended" while the port is closed, and a `401` (a new share) shows the code form. A 45 s silence (the server pings
-  every 15 s) aborts and reconnects a half-open stream. The SSE parser searches each character once (a message of
+  every 15 s) aborts and reconnects a half-open stream. A page that comes back on screen, or whose device finds the network
+  again (`visibilitychange`, `pageshow`, `online`), reconnects at once when its stream gave nothing for 20 s, a ping missed: a
+  phone's timers may sleep with it, and the page would show an old sheet with no sign of it. The SSE parser searches each character once (a message of
   megabytes in small chunks). An opening stream clears the pause badge.
 - The share panel is a modal of `Home.svelte`, over the library, the editor and live mode; while it is open the
   editor's and the live window's shortcuts (and cut / paste) are off, Esc closes the panel only; closing it never

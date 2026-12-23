@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde::Serialize;
 use tokio::sync::{Notify, watch};
 
-use crate::{LiveFeed, LivePaper, LiveViewer, NoteUpdate, Shown, ViewerGone};
+use crate::{LiveFeed, LivePaper, LiveViewer, NoteChange, NoteUpdate, Shown, ViewerGone};
 
 /// Messages a viewer's queue holds before the viewer is disconnected as too slow, counting those
 /// taken by its stream and not yet written.
@@ -133,9 +133,20 @@ pub(crate) struct Viewer {
     kick: Notify,
 }
 
+/// What a queued message is to the whole page of a note that comes after it ([`Viewer::push_page`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// `note` with its paper.
+    FullPage,
+    /// `note` without its paper, or `noteStrokes`.
+    PageChange,
+    /// Not of a note.
+    Other,
+}
+
 #[derive(Default)]
 struct Queue {
-    frames: VecDeque<Frame>,
+    frames: VecDeque<(Kind, Frame)>,
     bytes: usize,
     /// Messages (and their bytes) taken by the stream and not yet written: they still count
     /// against the limits, so that a viewer never holds more than them in memory.
@@ -160,7 +171,7 @@ struct LiveSubscription {
 impl Queue {
     /// Adds `frame`; a full queue is emptied and marked, and false tells the caller to wake the
     /// stream ([`Viewer::settled`]).
-    fn add(&mut self, frame: Frame) -> bool {
+    fn add(&mut self, kind: Kind, frame: Frame) -> bool {
         let messages = self.frames.len() + self.in_flight;
         let bytes = self.bytes.saturating_add(self.in_flight_bytes);
         let full = messages >= QUEUE_MESSAGES
@@ -172,8 +183,23 @@ impl Queue {
             return false;
         }
         self.bytes += frame.len();
-        self.frames.push_back(frame);
+        self.frames.push_back((kind, frame));
         true
+    }
+
+    /// Drops the messages of a note not yet taken by the stream; true if one carried the paper.
+    fn drop_note(&mut self) -> bool {
+        let mut paper = false;
+        let bytes = &mut self.bytes;
+        self.frames.retain(|(kind, frame)| {
+            if *kind == Kind::Other {
+                return true;
+            }
+            paper |= *kind == Kind::FullPage;
+            *bytes -= frame.len();
+            false
+        });
+        paper
     }
 }
 
@@ -215,7 +241,7 @@ impl Viewer {
         queue.in_flight += queue.frames.len();
         queue.in_flight_bytes += std::mem::take(&mut queue.bytes);
         Pending {
-            frames: queue.frames.drain(..).collect(),
+            frames: queue.frames.drain(..).map(|(_, frame)| frame).collect(),
             kicked: queue.kicked,
         }
     }
@@ -229,15 +255,38 @@ impl Viewer {
 
     /// Queues a message; a full queue disconnects the viewer.
     pub fn push(&self, frame: Frame) -> Result<(), ViewerGone> {
-        let queue = lock(&self.queue);
-        self.enqueue(queue, frame)
+        self.enqueue(Kind::Other, frame)
     }
 
-    fn enqueue(&self, mut queue: MutexGuard<'_, Queue>, frame: Frame) -> Result<(), ViewerGone> {
+    /// Queues the strokes added to the note's page (`noteStrokes`).
+    fn push_strokes(&self, frame: Frame) -> Result<(), ViewerGone> {
+        self.enqueue(Kind::PageChange, frame)
+    }
+
+    /// Queues the whole page of a note, in place of what the queue still holds of a note: a viewer
+    /// that reads slowly gets the page of now, not every state it went through. `light` is the page
+    /// without its paper, for a viewer that has the paper or has it on its way; `full` goes if it
+    /// is not given, or if a message that carried the paper is replaced.
+    fn push_page(&self, full: &Frame, light: Option<&Frame>) -> Result<(), ViewerGone> {
+        let mut queue = lock(&self.queue);
         if queue.closed || queue.kicked {
             return Err(ViewerGone);
         }
-        let added = queue.add(frame);
+        let paper_dropped = queue.drop_note();
+        let (kind, frame) = match light {
+            Some(light) if !paper_dropped => (Kind::PageChange, light),
+            _ => (Kind::FullPage, full),
+        };
+        let added = queue.add(kind, Arc::clone(frame));
+        self.settled(queue, added)
+    }
+
+    fn enqueue(&self, kind: Kind, frame: Frame) -> Result<(), ViewerGone> {
+        let mut queue = lock(&self.queue);
+        if queue.closed || queue.kicked {
+            return Err(ViewerGone);
+        }
+        let added = queue.add(kind, frame);
         self.settled(queue, added)
     }
 
@@ -271,10 +320,10 @@ impl Viewer {
         };
         // Built under the lock: `reset` must be true for the first batch in the queue.
         let frame = live_frame(reset, batch_json);
-        let mut added = queue.add(frame);
+        let mut added = queue.add(Kind::Other, frame);
         // The first batch holds the snapshot: the paper comes right after it.
         if let Some(paper) = paper {
-            added = added && queue.add(paper);
+            added = added && queue.add(Kind::Other, paper);
         }
         self.settled(queue, added)
     }
@@ -310,7 +359,7 @@ impl Viewer {
             return;
         }
         if let Some(paper) = paper {
-            let added = queue.add(Arc::clone(paper));
+            let added = queue.add(Kind::Other, Arc::clone(paper));
             let _ = self.settled(queue, added);
         }
     }
@@ -358,7 +407,7 @@ struct State {
     shown: Shown,
     /// The last `note` message, while a note is shown.
     note: Option<Frame>,
-    /// The picture of the paper of the live page, `None` on plain paper.
+    /// The picture of the paper of the live page, `None` on plain paper and out of live mode.
     live_paper: Option<Arc<Picture>>,
     paused: Option<Paused>,
     /// Counts the changes of content, to know at resume whether anything changed.
@@ -486,8 +535,10 @@ impl Content {
                 let _ = viewer.push(waiting_frame());
             }
             Shown::Note => {
-                let frame = state.note.clone().unwrap_or_else(waiting_frame);
-                let _ = viewer.push(frame);
+                let _ = match &state.note {
+                    Some(note) => viewer.push_page(note, None),
+                    None => viewer.push(waiting_frame()),
+                };
             }
             Shown::Live => self.start_live(state, viewer),
         }
@@ -568,6 +619,7 @@ impl Content {
         }
         state.shown = Shown::Waiting;
         state.note = None;
+        state.live_paper = None;
         state.version += 1;
         self.update_served(&state);
         drop(state);
@@ -607,14 +659,26 @@ impl Content {
             if was == Shown::Live {
                 self.stop_all_live(&state);
             }
-            let message = match (&update.append, was) {
-                (Some(append), Shown::Note) => data_frame(&[append]),
-                _ => Arc::clone(&full),
-            };
-            Self::push_all(&state, &message);
+            // Relative to the note the viewers show: `full` goes to those shown something else.
+            // A full queue disconnects its viewer; its stream removes it.
+            match update.change.filter(|_| was == Shown::Note) {
+                Some(NoteChange::Strokes(strokes)) => {
+                    let strokes = data_frame(&[&strokes]);
+                    for viewer in state.viewers.values() {
+                        let _ = viewer.push_strokes(Arc::clone(&strokes));
+                    }
+                }
+                change => {
+                    let light = change.map(|change| data_frame(&[change.message()]));
+                    for viewer in state.viewers.values() {
+                        let _ = viewer.push_page(&full, light.as_ref());
+                    }
+                }
+            }
         }
         state.shown = Shown::Note;
         state.note = Some(full);
+        state.live_paper = None;
         state.version += 1;
         self.update_served(&state);
         drop(state);
@@ -626,12 +690,13 @@ impl Content {
     /// The paper of the live page (`docs/design/lan-share.md`, "The paper of a live page"), `None`
     /// on plain paper. Kept for `GET /paper/<key>`, in place of the one before; each viewer following
     /// live mode is told, one that joins after its snapshot. Recorded and told to nobody while the
-    /// share is paused or shows something else.
+    /// share is paused. Ignored out of live mode, which it leaves with: a paper made late, for the
+    /// lesson before, must not be the next one's (the feed gives it again when live mode comes back).
     pub fn show_live_paper(&self, paper: Option<LivePaper>) {
         // Outside the lock: a picture may weigh megabytes.
         let picture = paper.and_then(Picture::new).map(Arc::new);
         let mut state = self.lock();
-        if state.stopped {
+        if state.stopped || state.shown != Shown::Live {
             return;
         }
         let same = match (&state.live_paper, &picture) {
@@ -643,7 +708,7 @@ impl Content {
             return;
         }
         state.live_paper = picture;
-        if state.shown == Shown::Live && state.paused.is_none() {
+        if state.paused.is_none() {
             let frame = state.live_paper.as_ref().map(|p| Arc::clone(&p.frame));
             for viewer in state.viewers.values() {
                 viewer.live_paper(frame.as_ref());
@@ -811,6 +876,119 @@ mod tests {
         viewer.push(Arc::clone(&half)).unwrap();
     }
 
+    /// The data of the messages the stream takes now, as text.
+    fn taken(viewer: &Viewer) -> Vec<String> {
+        let frames = viewer.take().frames;
+        frames
+            .iter()
+            .map(|f| text(f).trim_start_matches("data: ").trim_end().to_owned())
+            .collect()
+    }
+
+    fn frame(message: &str) -> Frame {
+        data_frame(&[message])
+    }
+
+    #[test]
+    fn a_whole_page_replaces_what_the_queue_holds_of_the_note() {
+        let viewer = Viewer::new(10, HERE);
+        // The paper is on its way: written, or taken by the stream.
+        viewer.push_page(&frame("full 1"), None).unwrap();
+        assert_eq!(taken(&viewer), ["full 1"]);
+
+        // Three states, and strokes in between, before the stream takes any: the last one only.
+        for n in 2..5 {
+            let (full, light) = (frame(&format!("full {n}")), frame(&format!("page {n}")));
+            viewer.push_page(&full, Some(&light)).unwrap();
+            viewer.push_strokes(frame(&format!("strokes {n}"))).unwrap();
+        }
+        assert_eq!(taken(&viewer), ["page 4", "strokes 4"]);
+
+        // Strokes alone replace nothing.
+        viewer.push_strokes(frame("strokes 5")).unwrap();
+        viewer.push_strokes(frame("strokes 6")).unwrap();
+        assert_eq!(taken(&viewer), ["strokes 5", "strokes 6"]);
+    }
+
+    #[test]
+    fn a_page_that_replaces_the_paper_brings_it() {
+        let viewer = Viewer::new(11, HERE);
+        viewer.push_page(&frame("full 1"), None).unwrap();
+        viewer.push_strokes(frame("strokes")).unwrap();
+        viewer
+            .push_page(&frame("full 2"), Some(&frame("page 2")))
+            .unwrap();
+        viewer
+            .push_page(&frame("full 3"), Some(&frame("page 3")))
+            .unwrap();
+        assert_eq!(taken(&viewer), ["full 3"]);
+        // The stream has it: the next page goes without.
+        viewer
+            .push_page(&frame("full 4"), Some(&frame("page 4")))
+            .unwrap();
+        assert_eq!(taken(&viewer), ["page 4"]);
+    }
+
+    #[test]
+    fn a_whole_page_leaves_the_other_messages_and_their_order() {
+        let viewer = Viewer::new(12, HERE);
+        viewer.push_page(&frame("full 1"), None).unwrap();
+        viewer.push(waiting_frame()).unwrap();
+        assert!(viewer.begin_live(1, Some(frame("paper"))));
+        viewer.send_live(1, "{}").unwrap();
+        assert!(viewer.end_live());
+        viewer.push_page(&frame("full 2"), None).unwrap();
+        viewer.push(pause_frame(true)).unwrap();
+        viewer.push(pause_frame(false)).unwrap();
+        viewer
+            .push_page(&frame("full 3"), Some(&frame("page 3")))
+            .unwrap();
+        assert_eq!(
+            taken(&viewer),
+            [
+                r#"{"type":"waiting"}"#,
+                r#"{"type":"live","reset":true,"batch":{}}"#,
+                "paper",
+                r#"{"type":"pause","paused":true}"#,
+                r#"{"type":"pause","paused":false}"#,
+                "full 3",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_replaced_page_no_longer_counts_against_the_limits() {
+        // Pages of 1 MB, many more than the queue may hold: the viewer stays.
+        let viewer = Viewer::new(13, HERE);
+        let page = frame(&"x".repeat(1024 * 1024));
+        for _ in 0..200 {
+            viewer.push_page(&page, Some(&page)).unwrap();
+        }
+        let pending = viewer.take();
+        assert!(!pending.kicked);
+        assert_eq!(pending.frames.len(), 1);
+
+        // The room is counted after the replacement, in messages as in bytes.
+        let viewer = Viewer::new(14, HERE);
+        for _ in 0..QUEUE_MESSAGES {
+            viewer.push_strokes(frame("strokes")).unwrap();
+        }
+        viewer.push_page(&page, None).unwrap();
+        for _ in 1..QUEUE_MESSAGES {
+            viewer.push(waiting_frame()).unwrap();
+        }
+        assert_eq!(viewer.push(waiting_frame()), Err(ViewerGone));
+
+        // What the stream took still counts until it is written.
+        let viewer = Viewer::new(15, HERE);
+        let half = frame(&"x".repeat(QUEUE_BYTES / 2));
+        viewer.push_page(&half, None).unwrap();
+        viewer.take();
+        assert_eq!(viewer.push_page(&half, Some(&half)), Err(ViewerGone));
+        assert!(viewer.take().kicked);
+        assert_eq!(viewer.push_page(&page, None), Err(ViewerGone));
+    }
+
     struct NoFeed;
 
     impl LiveFeed for NoFeed {
@@ -955,10 +1133,12 @@ mod tests {
         let fetched = |key: &str| content.paper(key).map(|(picture, _)| picture.png.len());
         let (one, two) = (bytes(b"one"), bytes(b"three"));
 
-        // Recorded while live mode is not shown: nothing to fetch yet.
-        content.show_live_paper(paper_of("k1", &one));
-        assert_eq!(fetched("k1"), None);
+        // Given while live mode is not shown (made late, for the lesson before): ignored.
+        content.show_live_paper(paper_of("k0", &one));
+        assert_eq!(fetched("k0"), None);
         content.show_live();
+        assert_eq!(fetched("k0"), None);
+        content.show_live_paper(paper_of("k1", &one));
         assert_eq!(fetched("k1"), Some(3));
         // Only this key, compared as it is.
         for other in ["", "k", "k2", "K1", "k1 ", "../k1", "%6B1", "k1/"] {
@@ -982,18 +1162,22 @@ mod tests {
         assert_eq!(fetched("k2"), Some(5));
         content.show_waiting();
         assert_eq!(fetched("k2"), None);
+        // Live mode comes back without it: its page may be another lesson's.
         content.show_live();
-        assert_eq!(fetched("k2"), Some(5));
+        assert_eq!(fetched("k2"), None);
+        content.show_live_paper(paper_of("k2", &two));
         content.show_note(NoteUpdate {
             full: "{}".to_owned(),
-            append: None,
+            change: None,
         });
         assert_eq!(fetched("k2"), None);
-        // A pause on the note freezes no paper, though one is recorded.
+        assert_eq!(Arc::strong_count(&two), 1, "let go");
+        // A pause on the note freezes no paper.
         content.set_paused(true);
         assert_eq!(fetched("k2"), None);
         content.set_paused(false);
         content.show_live();
+        content.show_live_paper(paper_of("k2", &two));
         assert_eq!(fetched("k2"), Some(5));
         content.stop();
         assert_eq!(fetched("k2"), None);

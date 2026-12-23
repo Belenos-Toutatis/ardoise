@@ -575,6 +575,33 @@ describe('viewer page: the shared page', () => {
     expect(view.canvas()).toBeNull();
   });
 
+  it('asks for the page again at once when it comes back on screen after a sleep, or the network does', async () => {
+    const view = render();
+    await join(view);
+    pc.send({ type: 'note', page: sharedPage([stroke(1000)]), background: null });
+    await vi.waitFor(() => expect(view.canvas()).not.toBeNull());
+    const before = pc.eventRequests;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // A glance at another tab: the stream was heard a moment ago.
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('online'));
+    await tick();
+    expect(pc.eventRequests).toBe(before);
+    expect(view.banner()).toBeNull();
+
+    for (const [target, event] of [[document, 'visibilitychange'], [window, 'online'], [window, 'pageshow']] as const) {
+      const asked = pc.eventRequests;
+      vi.setSystemTime(Date.now() + 120_000);
+      target.dispatchEvent(new Event(event));
+      flushSync();
+      // The old page stays, and is said to be old until the new one comes.
+      expect(view.banner(), event).not.toBeNull();
+      expect(view.canvas()).not.toBeNull();
+      expect(pc.eventRequests).toBe(asked + 1);
+      await vi.waitFor(() => expect(view.banner()).toBeNull());
+    }
+  });
+
   it('says "reconnecting" over the last image when the connection is cut, then goes on', async () => {
     const view = render();
     await join(view);

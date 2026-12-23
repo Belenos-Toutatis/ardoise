@@ -8,13 +8,14 @@
    * indicator stays on screen); « Arrêter le partage » ends it.
    *
    * When another program held the port asked for, the share took the next free one: the panel
-   * says so (and that it is kept for this PC). A failure to start is shown as the sentence of its
+   * says so (and that it is kept for this PC). While it is open the panel follows the address of the PC, which changes
+   * with the network: the share goes on there, with the same code. A failure to start is shown as the sentence of its
    * error code alone, which explains what to do; no « Une erreur est survenue. » before it.
    */
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { sentence } from '../../lib/api';
   import { t, tn } from '../../lib/i18n.svelte';
-  import { share } from '../../lib/share-state.svelte';
+  import { ADDRESS_CHECK_MS, share } from '../../lib/share-state.svelte';
   import Modal from '../Modal.svelte';
 
   /** How long « Adresse copiée » stays, in milliseconds. */
@@ -29,6 +30,12 @@
 
   let copied = $state(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  onMount(() => {
+    void share.refresh();
+    const timer = setInterval(() => void share.refresh(), ADDRESS_CHECK_MS);
+    return () => clearInterval(timer);
+  });
 
   onDestroy(() => clearTimeout(copiedTimer));
 

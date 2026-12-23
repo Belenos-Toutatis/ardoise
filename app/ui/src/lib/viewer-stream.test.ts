@@ -4,6 +4,7 @@ import {
   RECONNECT_DELAYS_MS,
   SILENCE_MS,
   SLOW_RETRY_MS,
+  STALE_MS,
   SseParser,
   ViewerStream,
   join,
@@ -145,6 +146,7 @@ function fakeEnv(answers: Answer[]) {
   const timers: { handle: number; ms: number; handler: () => void }[] = [];
   let next = 1;
   const requests: { url: string; init: RequestInit | undefined }[] = [];
+  const clock = { now: 1_000_000 };
   const env: StreamEnv = {
     fetch: ((input: RequestInfo | URL, init?: RequestInit) => {
       requests.push({ url: String(input), init });
@@ -161,9 +163,12 @@ function fakeEnv(answers: Answer[]) {
       const i = timers.findIndex((t) => t.handle === handle);
       if (i >= 0) timers.splice(i, 1);
     },
+    now: () => clock.now,
   };
   return {
     env,
+    /** The wall clock, which goes on while the device sleeps; the timers do not. */
+    clock,
     requests,
     timers,
     /** Delay of the pending timers. */
@@ -358,6 +363,80 @@ describe('stream: reconnecting', () => {
     await settle();
     expect(c.pending()).toEqual([SILENCE_MS]);
     expect(c.timers[0].handle).not.toBe(before);
+  });
+});
+
+describe('stream: awake after a sleep', () => {
+  it('opens a stream silent for longer than the pings again at once, and says so', async () => {
+    const [old, fresh] = [eventBody(), eventBody()];
+    let aborted = false;
+    const c = connect([
+      (signal) => {
+        signal?.addEventListener('abort', () => (aborted = true));
+        return new Response(old.body, { status: 200 });
+      },
+      () => new Response(fresh.body, { status: 200 }),
+    ]);
+    c.stream.start();
+    await settle();
+    old.push(sse({ type: 'waiting' }));
+    await settle();
+    c.clock.now += STALE_MS + 1;
+    c.stream.wake();
+    expect(aborted).toBe(true);
+    expect(c.statuses).toEqual(['connecting', 'open', 'reconnecting']);
+    await settle();
+    expect(c.requests).toHaveLength(2);
+    expect(c.statuses).toEqual(['connecting', 'open', 'reconnecting', 'open']);
+    // The new stream only: its messages, its watchdog.
+    fresh.push(sse({ type: 'pause', paused: true }));
+    await settle();
+    expect(c.messages).toEqual([{ type: 'waiting' }, { type: 'pause', paused: true }]);
+    expect(c.pending()).toEqual([SILENCE_MS]);
+  });
+
+  it('keeps a stream heard lately, a ping included', async () => {
+    const body = eventBody();
+    const c = connect([() => new Response(body.body, { status: 200 })]);
+    c.stream.start();
+    await settle();
+    c.clock.now += 15_000;
+    body.push(': ping\n\n');
+    await settle();
+    c.clock.now += 15_000;
+    c.stream.wake();
+    await settle();
+    expect(c.requests).toHaveLength(1);
+    expect(c.statuses).toEqual(['connecting', 'open']);
+  });
+
+  it('changes nothing when no stream is open: a code to type, a retry planned, a page closed', async () => {
+    const code = connect([status(401)]);
+    code.stream.start();
+    await settle();
+    code.clock.now += 10 * STALE_MS;
+    code.stream.wake();
+    await settle();
+    expect(code.requests).toHaveLength(1);
+    expect(code.statuses).toEqual(['connecting', 'needsCode']);
+
+    const full = connect([status(503)]);
+    full.stream.start();
+    await settle();
+    full.clock.now += 10 * STALE_MS;
+    full.stream.wake();
+    await settle();
+    expect(full.requests).toHaveLength(1);
+    expect(full.pending()).toEqual([SLOW_RETRY_MS]);
+
+    const closed = connect([() => new Response(eventBody().body, { status: 200 })]);
+    closed.stream.start();
+    await settle();
+    closed.stream.stop();
+    closed.clock.now += 10 * STALE_MS;
+    closed.stream.wake();
+    await settle();
+    expect(closed.requests).toHaveLength(1);
   });
 });
 

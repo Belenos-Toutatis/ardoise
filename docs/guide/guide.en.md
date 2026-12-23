@@ -1024,7 +1024,10 @@ The writing and the image of the shared notes can be seen by anyone who has the 
 
 - Are the two computers on the *same network* (same Wi-Fi or same network socket, not an isolated "guest" network)?
 - Is the address typed with `http://` and the port (`:8765`)? Use the one the panel shows, not one from another day:
-  the port may have changed if another program held 8765.
+  the port may have changed if another program held 8765, and the address changes when the PC moves to another network.
+  The share then goes on with the same code, and the open panel shows the new address within a few seconds.
+- The page says that the shared screen is not showing yet: the network is slow (a whole class connecting at the same time,
+  for example). Wait a little, then reload the page. If the message comes back, the browser is too old.
 - Has the firewall been allowed for this type of network (see above)? This is the most frequent cause.
 - The page says the code is wrong: read the panel's code again (there is no `0`, `O`, `1`, `I` or `L`).
 - The page asks to wait although this computer typed no wrong code: at school, computers often go through the web

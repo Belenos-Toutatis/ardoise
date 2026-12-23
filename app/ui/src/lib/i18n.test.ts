@@ -50,6 +50,13 @@ describe('translation catalogs', () => {
       }
     }
   });
+
+  it('write the number of a `one` form as {count}: in French it is said of 0 too', () => {
+    for (const [locale, messages] of Object.entries(catalogs)) {
+      const literal = pluralKeys(messages).filter((key) => /(?<![\w.,])1(?![\w.,]*\d)/.test(lookup(messages, `${key}.one`) ?? ''));
+      expect(literal, `a literal 1 in ${locale}`).toEqual([]);
+    }
+  });
 });
 
 describe('helpers', () => {

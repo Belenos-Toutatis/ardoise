@@ -25,7 +25,7 @@ use ardoise_proto::stroke::Point as PenPoint;
 use ardoise_render::{
     Image, NoteView, Picture, RenderOptions, decode_png, encode_png, render_note,
 };
-use ardoise_share::LivePaper;
+use ardoise_share::{LivePaper, NoteChange, NoteUpdate};
 use serde_json::{Value, json};
 
 use super::assets::{AssetSource, ViewerAssetsError, content_type, viewer_assets};
@@ -251,6 +251,45 @@ fn a_port_held_by_another_program_moves_the_share_to_the_next_one() {
     let after = runtime.status(taken);
     assert!(!after.active);
     assert_eq!((after.port, after.requested_port), (taken, taken));
+}
+
+#[test]
+fn the_address_follows_the_network_of_the_pc() {
+    let (runtime, hub) = sharing_runtime();
+    let status = runtime.start(Ipv4Addr::LOCALHOST, 0, hub, None).unwrap();
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&told);
+    runtime.subscribe(
+        "main",
+        Box::new(move |status| {
+            heard.lock().unwrap().push(status.clone());
+            true
+        }),
+    );
+
+    // Started on another network: the address and its QR code are the ones of then.
+    if let Some(running) = super::lock(&runtime.inner.running).as_mut() {
+        running.addresses = vec![format!("http://192.168.1.23:{}/", status.port)];
+        running.qr = None;
+    }
+    runtime.refresh_addresses(8765);
+    assert_eq!(
+        runtime.status(8765),
+        status,
+        "the same share, at the address of now"
+    );
+    assert_eq!(
+        *told.lock().unwrap(),
+        std::slice::from_ref(&status),
+        "every window is told"
+    );
+
+    // The same network: nobody is told anything.
+    runtime.refresh_addresses(8765);
+    assert_eq!(told.lock().unwrap().len(), 1);
+    runtime.stop();
+    runtime.refresh_addresses(8765);
+    assert!(!runtime.status(8765).active);
 }
 
 /// `GET /` on the loopback interface: the status line and the body.
@@ -899,17 +938,14 @@ fn the_text_frames_of_the_editors_note_reach_the_viewers() {
     // The visible one moved alone: the whole page, without its paper.
     note.objects[0].x += 500.0;
     let moved = sharer.update(note.clone(), None, render).unwrap();
-    let replaced = parse(moved.append.as_deref().unwrap());
+    let replaced = changed(&moved);
     assert_eq!(replaced["type"], "note");
     assert!(replaced.get("background").is_none());
     assert_eq!(replaced["page"]["objects"][0]["x"], 1500.0);
     // A stroke added: appended alone, the frames as they were.
     note.strokes.push(pen_stroke(3000.0, 2));
     let added = sharer.update(note.clone(), None, render).unwrap();
-    assert_eq!(
-        parse(added.append.as_deref().unwrap())["type"],
-        "noteStrokes"
-    );
+    assert_eq!(changed(&added)["type"], "noteStrokes");
     assert_eq!(
         parse(&added.full)["page"]["objects"][0]["x"],
         1500.0,
@@ -918,7 +954,7 @@ fn the_text_frames_of_the_editors_note_reach_the_viewers() {
     // Every frame gone: the page whole, without the key.
     note.objects.clear();
     let gone = sharer.update(note, None, render).unwrap();
-    let replaced = parse(gone.append.as_deref().unwrap());
+    let replaced = changed(&gone);
     assert!(replaced["page"].get("objects").is_none(), "{replaced}");
 }
 
@@ -956,6 +992,11 @@ fn parse(message: &str) -> Value {
     serde_json::from_str(message).unwrap()
 }
 
+/// What goes to the viewers already showing the note.
+fn changed(update: &NoteUpdate) -> Value {
+    parse(update.change.as_ref().unwrap().message())
+}
+
 #[test]
 fn a_note_goes_whole_then_as_the_strokes_added() {
     let mut sharer = NoteSharer::default();
@@ -969,7 +1010,7 @@ fn a_note_goes_whole_then_as_the_strokes_added() {
     let first = sharer
         .update(note_with(vec![pen_stroke(1000.0, 3)]), None, render)
         .unwrap();
-    assert_eq!(first.append, None);
+    assert_eq!(first.change, None);
     let full = parse(&first.full);
     assert_eq!(full["type"], "note");
     assert_eq!(full["background"], Value::Null);
@@ -996,7 +1037,7 @@ fn a_note_goes_whole_then_as_the_strokes_added() {
             render,
         )
         .unwrap();
-    let append = parse(added.append.as_deref().unwrap());
+    let append = changed(&added);
     assert_eq!(append["type"], "noteStrokes");
     assert_eq!(append["strokes"].as_array().unwrap().len(), 2);
     assert_eq!(append["strokes"][0]["points"].as_array().unwrap().len(), 4);
@@ -1012,7 +1053,7 @@ fn a_note_goes_whole_then_as_the_strokes_added() {
     let erased = sharer
         .update(note_with(vec![pen_stroke(1000.0, 3)]), None, render)
         .unwrap();
-    let replaced = parse(erased.append.as_deref().unwrap());
+    let replaced = changed(&erased);
     assert_eq!(replaced["type"], "note");
     assert!(replaced.get("background").is_none(), "{replaced}");
     assert_eq!(replaced["page"]["strokes"].as_array().unwrap().len(), 1);
@@ -1023,7 +1064,7 @@ fn a_note_goes_whole_then_as_the_strokes_added() {
     hidden.layers[0].visible = false;
     hidden.layers[0].name = "Corrigé de Léa".into();
     let update = sharer.update(hidden, None, render).unwrap();
-    let replaced = parse(update.append.as_deref().unwrap());
+    let replaced = changed(&update);
     assert_eq!(replaced["type"], "note");
     assert_eq!(replaced["page"]["layers"][0]["visible"], false);
     assert_eq!(replaced["page"]["layers"][0]["name"], "");
@@ -1040,7 +1081,7 @@ fn a_note_goes_whole_then_as_the_strokes_added() {
     assert_eq!(renders.load(Ordering::SeqCst), 1);
     lined.strokes.push(pen_stroke(4000.0, 3));
     let next = sharer.update(lined.clone(), None, render).unwrap();
-    assert!(next.append.is_some());
+    assert!(matches!(next.change, Some(NoteChange::Strokes(_))));
     assert_eq!(
         parse(&next.full)["background"],
         "data:image/png;base64,AAAA"
@@ -1052,18 +1093,14 @@ fn a_note_goes_whole_then_as_the_strokes_added() {
     other.id = "another".into();
     other.background.template = Template::Lined;
     let update = sharer.update(other.clone(), None, render).unwrap();
-    assert!(
-        parse(update.append.as_deref().unwrap())
-            .get("background")
-            .is_none()
-    );
+    assert!(changed(&update).get("background").is_none());
     assert_eq!(renders.load(Ordering::SeqCst), 1);
 
     // The viewers left the note (waiting screen, live mode): the same note again goes whole,
     // with its paper, although nothing in it changed.
     sharer.reset();
     let again = sharer.update(other, None, render).unwrap();
-    assert_eq!(again.append, None);
+    assert_eq!(again.change, None);
     assert_eq!(
         parse(&again.full)["background"],
         "data:image/png;base64,AAAA"
@@ -1072,7 +1109,42 @@ fn a_note_goes_whole_then_as_the_strokes_added() {
 
     // A new share starts from scratch.
     sharer.reset();
-    assert_eq!(sharer.update(lined, None, render).unwrap().append, None);
+    assert_eq!(sharer.update(lined, None, render).unwrap().change, None);
+}
+
+/// The pixels of a note's image are let go when the teacher leaves it, maybe while its paper is
+/// still to be made: the screens must get the image when the note is opened again.
+#[test]
+fn a_paper_that_could_not_be_made_is_made_the_next_time() {
+    const PICTURE: &str = "data:image/png;base64,AAAA";
+    let mut lined = note_with(vec![pen_stroke(1000.0, 3)]);
+    lined.background.template = Template::Lined;
+    let mut sharer = NoteSharer::default();
+    let first = sharer.update(lined.clone(), None, |_| None).unwrap();
+    assert_eq!(parse(&first.full)["background"], Value::Null);
+
+    // Opened again after another view.
+    sharer.reset();
+    let again = sharer
+        .update(lined.clone(), None, |_| Some(PICTURE.to_owned()))
+        .unwrap();
+    assert_eq!(parse(&again.full)["background"], PICTURE);
+
+    // Still open: the next change brings the paper to the viewers too.
+    let mut sharer = NoteSharer::default();
+    sharer.update(lined.clone(), None, |_| None).unwrap();
+    lined.strokes.push(pen_stroke(4000.0, 3));
+    let next = sharer
+        .update(lined.clone(), None, |_| Some(PICTURE.to_owned()))
+        .unwrap();
+    assert_eq!(next.change, None);
+    assert_eq!(parse(&next.full)["background"], PICTURE);
+    // Made, it is kept.
+    lined.strokes.push(pen_stroke(6000.0, 3));
+    let kept = sharer
+        .update(lined, None, |_| panic!("rendered again"))
+        .unwrap();
+    assert_eq!(changed(&kept)["type"], "noteStrokes");
 }
 
 #[test]
@@ -1105,15 +1177,12 @@ fn a_hidden_layer_is_not_sent_to_the_viewers() {
     note.layers[1].visible = true;
     let shown = sharer.update(note.clone(), None, render).unwrap();
     assert_eq!(
-        parse(shown.append.as_deref().unwrap())["page"]["strokes"]
-            .as_array()
-            .unwrap()
-            .len(),
+        changed(&shown)["page"]["strokes"].as_array().unwrap().len(),
         3
     );
     note.layers[1].visible = false;
     let hidden = sharer.update(note, None, render).unwrap();
-    let replaced = parse(hidden.append.as_deref().unwrap());
+    let replaced = changed(&hidden);
     assert_eq!(replaced["type"], "note");
     assert_eq!(replaced["page"]["strokes"].as_array().unwrap().len(), 1);
 }
@@ -1191,8 +1260,8 @@ fn the_paper_is_rendered_at_2560_pixels_on_its_longer_side() {
         "not-staged".into(),
     ));
     assert!(!plain.is_plain());
-    // An image whose pixels are not staged is left out (the paper alone).
-    assert!(render_paper(&plain).is_some());
+    // An image whose pixels are not staged: no picture, rather than the paper without it.
+    assert!(render_paper(&plain).is_none());
 }
 
 #[test]
@@ -1425,6 +1494,7 @@ fn a_viewer_follows_live_mode_then_the_editors_note_and_is_told_when_the_share_s
 
     runtime.set_assets(source(built(MANIFEST)));
     assert_eq!(runtime.viewer_check(), Ok(6));
+    let sink = start_session(&hub, &library);
     // The window says live mode before the share starts: it is remembered.
     runtime.inner.show(ShareContent::Live);
     let status = runtime
@@ -1465,7 +1535,6 @@ fn a_viewer_follows_live_mode_then_the_editors_note_and_is_told_when_the_share_s
         assert_eq!(status, 404, "{path}");
     }
 
-    let sink = start_session(&hub, &library);
     let cookie = join(port, &code.to_lowercase());
     let mut viewer = Viewer::open(port, &cookie);
     let first = viewer.until("the first live batch", Duration::from_secs(5), |m| {
@@ -1803,11 +1872,11 @@ fn a_viewer_follows_the_edits_and_the_paused_share_keeps_its_image() {
         .to_string_lossy()
         .into_owned();
     let (runtime, hub) = sharing_runtime();
-    runtime.inner.show(ShareContent::Live);
     let status = runtime
         .start(Ipv4Addr::LOCALHOST, 0, hub.clone(), None)
         .unwrap();
     let mut sink = start_session(&hub, &library);
+    runtime.inner.show(ShareContent::Live);
     for i in 0..4 {
         write_stroke(&mut sink, 1000 + 2000 * i, 3);
     }
@@ -1905,7 +1974,6 @@ fn over_the_network_a_page_with_a_hidden_layer_keeps_viewers_right_and_its_secre
         )
         .unwrap();
     let (runtime, hub) = sharing_runtime();
-    runtime.inner.show(ShareContent::Live);
     let status = runtime
         .start(Ipv4Addr::LOCALHOST, 0, hub.clone(), None)
         .unwrap();
@@ -1919,6 +1987,7 @@ fn over_the_network_a_page_with_a_hidden_layer_keeps_viewers_right_and_its_secre
     let Start::New { mut sink, snapshot } = hub.resume(options, &saved.path).unwrap() else {
         panic!("a session is already running");
     };
+    runtime.inner.show(ShareContent::Live);
     assert_eq!(snapshot.page.strokes.len(), 4);
     sink.input(LiveInput::Started {
         width: A5.width,
@@ -2223,12 +2292,12 @@ fn a_resumed_sheet_lets_each_viewer_fetch_its_paper() {
     let hub = Arc::new(LiveHub::new(hub_config()));
     let runtime = ShareRuntime::default();
     runtime.set_assets(source(built(MANIFEST)));
-    runtime.inner.show(ShareContent::Live);
     let status = runtime
         .start(Ipv4Addr::LOCALHOST, 0, hub.clone(), None)
         .unwrap();
     let (port, code) = (status.port, status.code.clone().unwrap());
     let mut sink = resume_sheet(&hub, &library, &path);
+    runtime.inner.show(ShareContent::Live);
     // A new page keeps the sheet's paper (M17): the page this test goes to is made plain first,
     // before any viewer joins.
     hub.command(crate::live::model::LiveCommandKind::NextPage)
@@ -2451,12 +2520,12 @@ fn the_strokes_do_not_wait_for_a_slow_download_of_the_paper() {
     let hub = Arc::new(LiveHub::new(hub_config()));
     let runtime = ShareRuntime::default();
     runtime.set_assets(source(built(MANIFEST)));
-    runtime.inner.show(ShareContent::Live);
     let status = runtime
         .start(Ipv4Addr::LOCALHOST, 0, hub.clone(), None)
         .unwrap();
     let (port, code) = (status.port, status.code.clone().unwrap());
     let mut sink = resume_sheet(&hub, &library, &path);
+    runtime.inner.show(ShareContent::Live);
     let cookie = join(port, &code);
     let mut viewer = Viewer::open(port, &cookie).patient();
     let paper = viewer.until("the paper", RENDERING, |m| m["type"] == "livePaper");
@@ -2486,12 +2555,12 @@ fn ordinary_live_pages_send_no_paper_and_start_no_work() {
     let hub = Arc::new(LiveHub::new(hub_config()));
     let runtime = ShareRuntime::default();
     runtime.set_assets(source(built(MANIFEST)));
-    runtime.inner.show(ShareContent::Live);
     let status = runtime
         .start(Ipv4Addr::LOCALHOST, 0, hub.clone(), None)
         .unwrap();
     let port = status.port;
     let mut sink = start_session(&hub, &library);
+    runtime.inner.show(ShareContent::Live);
     let mut viewer = Viewer::open(port, &join(port, &status.code.clone().unwrap()));
     let first = viewer.until("the snapshot", SOON, |m| m["type"] == "live");
     assert!(live_events(&first)[0]["snapshot"].get("paperKey").is_none());
@@ -2509,6 +2578,80 @@ fn ordinary_live_pages_send_no_paper_and_start_no_work() {
     write_stroke(&mut sink, 4000, 10);
     viewer.stroke_written();
     assert_eq!(viewer.papers(), 0);
+    runtime.stop();
+}
+
+/// The hub keeps the last lesson, stopped, until the next one starts: a screen that joins the next
+/// share, or that showed something else, must not see it.
+#[test]
+fn the_stopped_lesson_of_the_class_before_is_not_shown() {
+    let (_dir, library) = library();
+    let (runtime, hub) = sharing_runtime();
+    let status = runtime
+        .start(Ipv4Addr::LOCALHOST, 0, hub.clone(), None)
+        .unwrap();
+    let (port, code) = (status.port, status.code.unwrap());
+    let shown = || runtime.status(port).shown;
+
+    // The class before, on lined paper.
+    let mut sink = start_session(&hub, &library);
+    hub.set_page_paper(
+        0,
+        Background {
+            paper: Paper::White,
+            template: Template::Seyes,
+            texture: false,
+        },
+    )
+    .unwrap();
+    write_stroke(&mut sink, 2000, 10);
+    runtime.inner.show(ShareContent::Live);
+    let mut a = Viewer::open(port, &join(port, &code)).patient();
+    a.until("the lesson", SOON, |m| m["type"] == "live");
+    a.until("its paper", RENDERING, |m| m["type"] == "livePaper");
+
+    // The lesson has just been stopped: its page stays on the screens, also on one that comes back.
+    hub.stop().unwrap();
+    let mut back = Viewer::open(port, &join(port, &code));
+    let page = back.until("the last page", SOON, |m| m["type"] == "live");
+    assert_eq!(
+        live_events(&page)[0]["snapshot"]["page"]["strokes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    drop(back);
+
+    // The library is shown, then live mode is asked for while no session runs.
+    runtime.inner.show(ShareContent::Waiting);
+    a.until("the waiting screen", SOON, |m| m["type"] == "waiting");
+    runtime.inner.show(ShareContent::Live);
+    assert_eq!(shown(), ardoise_share::Shown::Waiting);
+    let mut b = Viewer::open(port, &join(port, &code)).patient();
+    let (first, _) = b.next().unwrap();
+    assert_eq!(first["type"], "waiting");
+
+    // The next lesson, on a white page: only that, not even the paper of the one before.
+    let mut sink = start_session(&hub, &library);
+    runtime.inner.show(ShareContent::Live);
+    assert_eq!(shown(), ardoise_share::Shown::Live);
+    for viewer in [&mut a, &mut b] {
+        let (first, _) = viewer.next().unwrap();
+        assert_eq!(
+            (&first["type"], &first["reset"]),
+            (&json!("live"), &json!(true))
+        );
+        let snapshot = &live_events(&first)[0]["snapshot"];
+        assert_eq!(snapshot["page"]["strokes"], json!([]));
+        assert!(snapshot.get("paperKey").is_none());
+    }
+    write_stroke(&mut sink, 4000, 10);
+    for viewer in [&mut a, &mut b] {
+        let papers = viewer.papers();
+        viewer.stroke_written();
+        assert_eq!(viewer.papers(), papers);
+    }
     runtime.stop();
 }
 
@@ -3091,11 +3234,11 @@ fn over_the_network_the_computer_s_ink_arrives_as_it_is_drawn_and_no_hidden_stro
     use crate::live::pen::{ComputerPenInput, ComputerSample};
     let (_dir, library) = library();
     let (runtime, hub) = sharing_runtime();
-    runtime.inner.show(ShareContent::Live);
     let status = runtime
         .start(Ipv4Addr::LOCALHOST, 0, hub.clone(), None)
         .unwrap();
     let mut sink = start_session(&hub, &library);
+    runtime.inner.show(ShareContent::Live);
     write_stroke(&mut sink, 1000, 5);
     // A layer for the computer, the tablet's hidden: what the pupil writes is not shared.
     let op = |value: Value| serde_json::from_value::<crate::live::LayerOp>(value).unwrap();
@@ -3346,7 +3489,6 @@ fn over_the_network_a_viewer_sees_the_selection_moved_and_resized_and_never_the_
         )
         .unwrap();
     let (runtime, hub) = sharing_runtime();
-    runtime.inner.show(ShareContent::Live);
     let status = runtime
         .start(Ipv4Addr::LOCALHOST, 0, hub.clone(), None)
         .unwrap();
@@ -3360,6 +3502,7 @@ fn over_the_network_a_viewer_sees_the_selection_moved_and_resized_and_never_the_
     let Start::New { mut sink, .. } = hub.resume(options, &saved.path).unwrap() else {
         panic!("a session is already running");
     };
+    runtime.inner.show(ShareContent::Live);
     sink.input(LiveInput::Started {
         width: A5.width,
         height: A5.height,

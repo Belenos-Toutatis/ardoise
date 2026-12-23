@@ -128,7 +128,7 @@
       "hint": "Sommaire du classeur : ses sous-classeurs, ses notes et ses signets, au choix, dans l'ordre du classeur",
       "title": "Sommaire du classeur « {name} »",
       "intro": {
-        "one": "1 ligne, dans l'ordre du classeur. Choisissez-la pour ouvrir la note (à l'endroit du signet, pour un signet).",
+        "one": "{count} ligne, dans l'ordre du classeur. Choisissez-la pour ouvrir la note (à l'endroit du signet, pour un signet).",
         "other": "{count} lignes, dans l'ordre du classeur. Choisissez-en une pour ouvrir la note (à l'endroit du signet, pour un signet)."
       },
       "empty": "Ce classeur n'a aucun signet. Dans l'éditeur, l'outil Signet pose un mot ou une courte phrase à un endroit de la page ; ou choisissez d'afficher les notes.",
@@ -2412,12 +2412,12 @@
     "button": "Partager sur le réseau",
     "buttonHint": "Montrer cet écran dans le navigateur d'un autre ordinateur du réseau local",
     "buttonActive": {
-      "one": "Partage en cours : 1 écran connecté. Ouvrir le partage.",
+      "one": "Partage en cours : {count} écran connecté. Ouvrir le partage.",
       "other": "Partage en cours : {count} écrans connectés. Ouvrir le partage."
     },
     "indicator": "Partage réseau",
     "indicatorHint": {
-      "one": "Partage sur le réseau : 1 écran connecté. Cliquez pour ouvrir le partage.",
+      "one": "Partage sur le réseau : {count} écran connecté. Cliquez pour ouvrir le partage.",
       "other": "Partage sur le réseau : {count} écrans connectés. Cliquez pour ouvrir le partage."
     },
     "panel": {
@@ -2428,7 +2428,7 @@
     },
     "open": "Sur l'autre ordinateur, ouvrez un navigateur et tapez :",
     "httpHint": "L'adresse en entier, avec http:// (pas https://) : si le navigateur la change en https://, retirez le « s ».",
-    "noAddress": "Ardoise ne trouve aucune adresse réseau sur ce PC : vérifiez qu'il est bien connecté au Wi-Fi ou au réseau de l'établissement, puis arrêtez et relancez le partage.",
+    "noAddress": "Ardoise ne trouve aucune adresse réseau sur ce PC : vérifiez qu'il est bien connecté au Wi-Fi ou au réseau de l'établissement. L'adresse s'affichera ici dès que le réseau sera là ; le code ne change pas.",
     "otherAddresses": "Autres adresses possibles :",
     "copy": "Copier",
     "copied": "Adresse copiée",
