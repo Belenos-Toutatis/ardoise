@@ -505,8 +505,10 @@ describe('export dialog: exporting', () => {
     const ui = await render(['Liste de courses']);
     expect(ui.dialog().contains(document.activeElement)).toBe(true);
     expect(document.activeElement?.textContent?.trim()).toBe('Exporter…');
-    // From the last control, Tab wraps to the first one.
-    const controls = [...ui.dialog().querySelectorAll<HTMLElement>('button, input, select')].filter((el) => !el.hasAttribute('disabled'));
+    // From the last control, Tab wraps to the first one: of a radio group, the one checked.
+    const controls = [...ui.dialog().querySelectorAll<HTMLElement>('button, input, select, summary')].filter(
+      (el) => !el.hasAttribute('disabled') && !(el instanceof HTMLInputElement && el.type === 'radio' && !el.checked),
+    );
     controls[controls.length - 1].focus();
     ui.dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(controls[0]);
