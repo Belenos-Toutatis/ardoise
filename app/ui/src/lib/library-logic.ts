@@ -318,17 +318,17 @@ export interface OrderChange {
   count: number;
 }
 
-/** Cards of one binder in `displayed`, as ids. */
-function idsOf(displayed: NoteSummary[], binder: string): string[] {
-  return displayed.filter((n) => n.binder === binder).map((n) => n.id);
+/** Cards of one binder in `displayed`, as ids, each once: a conflict copy carries the id of its original, and an order lists it once. */
+export function idsOf(displayed: NoteSummary[], binder: string): string[] {
+  return [...new Set(displayed.filter((n) => n.binder === binder).map((n) => n.id))];
 }
 
-/** The binder all of `moved` (paths) belong to, and those notes in the grid's order; null for none or several binders. */
-function movedOf(displayed: NoteSummary[], moved: readonly string[]): { binder: string; notes: NoteSummary[] } | null {
+/** The binder all of `moved` (paths) belong to, and the ids of those notes in the grid's order; null for none or several binders. */
+function movedOf(displayed: NoteSummary[], moved: readonly string[]): { binder: string; ids: string[] } | null {
   const wanted = new Set(moved);
   const notes = displayed.filter((n) => wanted.has(n.path));
   if (notes.length === 0 || notes.some((n) => n.binder !== notes[0].binder)) return null;
-  return { binder: notes[0].binder, notes };
+  return { binder: notes[0].binder, ids: idsOf(notes, notes[0].binder) };
 }
 
 function change(binder: string, ids: string[], before: string[], movedIds: string[]): OrderChange | null {
@@ -347,14 +347,14 @@ export function moveToSpot(displayed: NoteSummary[], moved: readonly string[], s
   const at = displayed.findIndex((n) => n.path === spot.path);
   if (!group || at < 0) return null;
   const gap = spot.side === 'before' ? at : at + 1;
-  const wanted = new Set(group.notes.map((n) => n.path));
-  const usable = (note: NoteSummary | undefined) => (note && note.binder === group.binder && !wanted.has(note.path) ? note : undefined);
+  // A conflict copy of a moved note goes with it (same id): it is no place to go next to.
+  const movedIds = group.ids;
+  const usable = (note: NoteSummary | undefined) => (note && note.binder === group.binder && !movedIds.includes(note.id) ? note : undefined);
   const next = usable(displayed[gap]);
   const previous = usable(displayed[gap - 1]);
   const anchor = next ?? previous;
   if (!anchor) return null;
   const before = idsOf(displayed, group.binder);
-  const movedIds = group.notes.map((n) => n.id);
   const rest = before.filter((id) => !movedIds.includes(id));
   const index = rest.indexOf(anchor.id) + (anchor === next ? 0 : 1);
   const ids = [...rest.slice(0, index), ...movedIds, ...rest.slice(index)];
@@ -372,7 +372,7 @@ export function moveByStep(displayed: NoteSummary[], moved: readonly string[], s
   const group = movedOf(displayed, moved);
   if (!group) return null;
   const before = idsOf(displayed, group.binder);
-  const movedIds = group.notes.map((n) => n.id);
+  const movedIds = group.ids;
   const isMoved = new Set(movedIds);
   let ids = [...before];
   if (step === 'start' || step === 'end') {

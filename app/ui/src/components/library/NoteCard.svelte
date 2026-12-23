@@ -117,6 +117,20 @@
     else lib.toggle(note.path);
   }
 
+  /**
+   * The keys of the card's box, which keeps the focus once ticked with the mouse: Delete puts the ticked notes in the trash
+   * (never this one alone when it is not ticked), F2 renames this note. Ctrl+A and Escape are `Home`'s.
+   */
+  function boxKeydown(event: KeyboardEvent) {
+    if (event.key === 'Delete') {
+      event.preventDefault();
+      if (!event.repeat && lib.selected.length > 0) void lib.trashNotes([...lib.selected]);
+    } else if (event.key === 'F2') {
+      event.preventDefault();
+      startRename();
+    }
+  }
+
   function keydown(event: KeyboardEvent) {
     const key = event.key;
     if (key === 'Enter') {
@@ -135,7 +149,8 @@
       lib.clearSelection();
     } else if (key === 'Delete') {
       event.preventDefault();
-      void lib.trashNotes(lib.isSelected(note.path) ? [...lib.selected] : [note.path]);
+      // Held down, the key would go on to the cards that take the place of this one.
+      if (!event.repeat) void lib.trashNotes(lib.isSelected(note.path) ? [...lib.selected] : [note.path]);
     } else if (key === 'F2') {
       event.preventDefault();
       startRename();
@@ -206,9 +221,16 @@
     renaming = true;
   }
 
+  /** The focus is nowhere, or still in this card: it was not given to something else. */
+  function focusFree(): boolean {
+    const active = document.activeElement;
+    return !active || active === document.body || !!item?.contains(active);
+  }
+
   /**
    * Ends the in-place rename. `refocus` (the key ended it, not a click elsewhere): the focus goes back to the card, which
-   * the field's removal would leave on the page, unless it went elsewhere meanwhile. A renamed card is focused by `onrenamed`.
+   * the field's removal would leave on the page. A renamed card is another one, focused by `onrenamed`. Never when the focus
+   * went elsewhere meanwhile: what is being typed there would act on the card.
    */
   async function finishRename(commit: boolean, refocus = false) {
     if (!renaming) return;
@@ -217,14 +239,13 @@
       const path = await lib.retitle(note, draft);
       if (path) {
         await tick();
-        onrenamed(path);
+        if (focusFree()) onrenamed(path);
         return;
       }
     }
     if (!refocus) return;
     await tick();
-    const active = document.activeElement;
-    if (!active || active === document.body || item?.contains(active)) item?.querySelector<HTMLElement>('.card-open')?.focus({ preventScroll: true });
+    if (focusFree()) item?.querySelector<HTMLElement>('.card-open')?.focus({ preventScroll: true });
   }
 
   function renameKey(event: KeyboardEvent) {
@@ -270,6 +291,7 @@
       checked={selected}
       aria-label={t('library.card.select', { title })}
       onclick={check}
+      onkeydown={boxKeydown}
     />
   </label>
 

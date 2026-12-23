@@ -416,7 +416,8 @@
         "one": "Binder deletion undone: \"{name}\" is back with its note.",
         "other": "Binder deletion undone: \"{name}\" is back with its {count} notes."
       },
-      "restoredEmpty": "Binder deletion undone: \"{name}\" is back."
+      "restoredEmpty": "Binder deletion undone: \"{name}\" is back.",
+      "orderLost": "“{name}” is back, but the order you had given its notes could not be put back: {message}"
     },
     "printNone": "Select the notes to print, or open a binder."
   },

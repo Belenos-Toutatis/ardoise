@@ -416,7 +416,8 @@
         "one": "Suppression du classeur annulée : « {name} » est rétabli avec sa note.",
         "other": "Suppression du classeur annulée : « {name} » est rétabli avec ses {count} notes."
       },
-      "restoredEmpty": "Suppression du classeur annulée : « {name} » est rétabli."
+      "restoredEmpty": "Suppression du classeur annulée : « {name} » est rétabli.",
+      "orderLost": "« {name} » est rétabli, mais l'ordre que vous aviez donné à ses notes n'a pas pu être remis : {message}"
     },
     "printNone": "Sélectionnez des notes à imprimer, ou ouvrez un classeur."
   },
