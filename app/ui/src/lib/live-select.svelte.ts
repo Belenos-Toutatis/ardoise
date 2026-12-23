@@ -15,12 +15,13 @@
  */
 import { boundsOfPoints, type Vec } from './editor/geometry';
 import { hitStroke, selectInLasso, type Hittable } from './editor/hit';
+import { CLICK_PX } from './selection-grab';
+
+export { CLICK_PX };
 
 /** What a gesture does to the selection: replaces it, adds to it (Shift), removes from it (Ctrl). */
 export type Combine = 'replace' | 'add' | 'remove';
 
-/** A gesture shorter than this (screen pixels) is a click, as in the editor. */
-export const CLICK_PX = 4;
 /** How close (screen pixels) a click must be to a stroke's ink to pick it, as in the editor. */
 export const PICK_PX = 6;
 

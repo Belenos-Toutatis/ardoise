@@ -3217,7 +3217,7 @@
         </SidePanel>
       </aside>
     </div>
-    {#snippet equationPanel(place: { left: number; top: number; width: number })}
+    {#snippet equationPanel(place: { left: number; top: number; width: number; maxHeight: number })}
       {#if equationEdit}
         {#key equationEdit.session}
           <EquationPanel
@@ -3230,6 +3230,7 @@
             left={place.left}
             top={place.top}
             width={place.width}
+            maxHeight={place.maxHeight}
             onplace={placeEquation}
             oncancel={cancelEquation}
           />

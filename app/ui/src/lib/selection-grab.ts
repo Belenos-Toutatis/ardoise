@@ -26,6 +26,8 @@ export const GRAB_TOLERANCE: Readonly<Record<PointerKind, GrabTolerance>> = {
   touch: { handle: 22, margin: 16 },
 };
 
+/** A gesture shorter than this (screen pixels) is a click: it takes hold of nothing, so the trembling of a tap moves nothing. */
+export const CLICK_PX = 4;
 /** The handles drawn at the corners of the frame, in screen pixels (the side of the square). */
 export const HANDLE_SIZE_PX = 10;
 /** A resize cannot make the strokes smaller than this share of their size, nor larger than this many times. */
