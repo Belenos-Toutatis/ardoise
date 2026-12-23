@@ -570,3 +570,34 @@ fn the_blackboard_switch_of_the_live_window_speaks_the_words_of_the_settings() {
         );
     }
 }
+
+/// What the export and print dialogs ask of the notes (`ExportFacts` in `lib/note.ts`): `lib/api.ts` calls
+/// `note_export_facts({ paths })` and gets one entry per path, `null` for a note that cannot be read.
+#[test]
+fn the_facts_of_an_export_have_the_names_of_the_interface() {
+    use crate::notes::ExportFacts;
+    let facts = ExportFacts {
+        page: ardoise_core::note::A4_PORTRAIT,
+        visible_layers: 2,
+        hidden_content: true,
+        dark_paper: true,
+        light_ink: false,
+    };
+    assert_eq!(
+        serde_json::to_value([Some(facts), None]).unwrap(),
+        json!([
+            { "page": { "width": 21600, "height": 29700 }, "visibleLayers": 2, "hiddenContent": true,
+              "darkPaper": true, "lightInk": false },
+            null
+        ])
+    );
+    let source = without_tests(include_str!("notes.rs"));
+    assert!(source.contains("pub async fn note_export_facts(\n    context: State<'_, AppContext>,\n    paths: Vec<String>,"));
+    let api = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/src/lib/api.ts");
+    if let Ok(api) = std::fs::read_to_string(&api) {
+        assert!(
+            api.contains("('note_export_facts', { paths })"),
+            "lib/api.ts sends `{{ paths }}`"
+        );
+    }
+}

@@ -1,5 +1,9 @@
 <script lang="ts">
-  /** « Déplacer vers… » (the card menu): the binders to choose from, for the notes the menu acted on. */
+  /**
+   * « Déplacer vers… » (the card menu): the binders to choose from, for the notes the menu acted on. One binder a line, a
+   * sub-binder under its parent and further right; its tooltip and its name for a screen reader are its whole path (two
+   * binders may have the same name).
+   */
   import { currentLocale, t } from '../../lib/i18n.svelte';
   import { displayTitle, flattenTree } from '../../lib/library-logic';
   import type { LibraryState } from '../../lib/library-state.svelte';
@@ -28,8 +32,8 @@
     <ul class="picker" aria-label={t('library.selection.moveTo')}>
       <li><button type="button" data-autofocus onclick={() => move('')}>{t('library.root')}</button></li>
       {#each binders as node (node.path)}
-        <li style:padding-left="{node.depth * 1}rem">
-          <button type="button" data-binder={node.path} onclick={() => move(node.path)}>{node.name}</button>
+        <li style:padding-left="{node.depth * 1.25}rem">
+          <button type="button" data-binder={node.path} title={node.path} aria-label={node.path} onclick={() => move(node.path)}>{node.name}</button>
         </li>
       {/each}
     </ul>

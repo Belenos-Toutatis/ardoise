@@ -60,6 +60,8 @@ export function mockOrganizeInvoke(command: string, args: Record<string, unknown
         stored.binder = moved(stored.binder);
         library.notes.set(notePath(library.root, stored.binder, baseName(path)), stored);
       }
+      // The free order of a binder is a file of its folder: it goes where the folder goes.
+      library.orders = new Map([...library.orders].map(([of, ids]) => [within(of, binder) ? moved(of) : of, ids]));
       notifyLibraryChanged();
       return target;
     }
@@ -84,6 +86,7 @@ export function mockOrganizeInvoke(command: string, args: Record<string, unknown
         for (let i = segments.length; i >= binder.split('/').length; i--) kept.add(segments.slice(0, i).join('/'));
       }
       library.binders = new Set([...library.binders].filter((b) => !within(b, binder) || kept.has(b)));
+      for (const of of [...library.orders.keys()]) if (within(of, binder) && !kept.has(of)) library.orders.delete(of);
       notifyLibraryChanged();
       const deepestFirst = [...kept].sort((a, b) => b.split('/').length - a.split('/').length || a.localeCompare(b));
       return { trashed, failed: [], kept: deepestFirst } satisfies BinderDeleted;

@@ -215,4 +215,106 @@ describe('renaming a card in place', () => {
     await view.settle();
     expect(document.activeElement).toBe(search);
   });
+
+  it('nor when the click elsewhere saves a new title', async () => {
+    const view = await ready();
+    const field = await rename(view, 'Réunion parents');
+    await view.type(field, 'Conseil de classe');
+    const search = view.q<HTMLInputElement>('input.search')!;
+    search.focus();
+    field.dispatchEvent(new FocusEvent('blur'));
+    await vi.waitFor(() => expect(view.titles()).toContain('Conseil de classe'));
+    await view.settle();
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('gives the focus to the renamed card when Enter saves the new title', async () => {
+    const view = await ready();
+    const field = await rename(view, 'Réunion parents');
+    await view.type(field, 'Conseil de classe');
+    await view.key(field, 'Enter');
+    await vi.waitFor(() => expect(view.titles()).toContain('Conseil de classe'));
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener(view, 'Conseil de classe')));
+  });
+});
+
+describe('the keys of the selection with the focus on a box or a list', () => {
+  const box = (view: Ui, title: string) => view.card(title).querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const press = async (view: Ui, el: Element, name: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init });
+    el.dispatchEvent(event);
+    await view.settle();
+    return event;
+  };
+  /** Ticks a card with the mouse: the focus stays on its box. */
+  const tickBox = async (view: Ui, title: string) => {
+    box(view, title).focus();
+    await view.click(box(view, title));
+  };
+
+  it('Ctrl+A selects every note and Escape drops the selection', async () => {
+    const view = await ready();
+    await tickBox(view, 'Liste de courses');
+    const all = await press(view, box(view, 'Liste de courses'), 'a', { ctrlKey: true });
+    expect(all.defaultPrevented).toBe(true);
+    expect(view.all('.note-card.selected')).toHaveLength(3);
+    await press(view, box(view, 'Liste de courses'), 'Escape');
+    expect(view.all('.note-card.selected')).toHaveLength(0);
+  });
+
+  it('Delete puts the ticked notes in the trash, and only them', async () => {
+    const view = await ready();
+    await tickBox(view, 'Liste de courses');
+    await tickBox(view, 'Réunion parents');
+    // Unticked again: its box has the focus, but the note is not part of the selection.
+    await tickBox(view, 'Cours de physique');
+    await tickBox(view, 'Cours de physique');
+    await press(view, box(view, 'Cours de physique'), 'Delete');
+    await vi.waitFor(() => expect(view.titles()).toEqual(['Cours de physique']));
+    // With nothing ticked, the key of a box does nothing.
+    await press(view, box(view, 'Cours de physique'), 'Delete');
+    expect(view.titles()).toEqual(['Cours de physique']);
+  });
+
+  it('Delete works after Ctrl+A with the focus on the page', async () => {
+    const view = await ready();
+    await press(view, document.body, 'Delete');
+    expect(noteCount()).toBe(3);
+    await press(view, document.body, 'a', { ctrlKey: true });
+    await press(view, document.body, 'Delete');
+    await vi.waitFor(() => expect(noteCount()).toBe(0));
+  });
+
+  it('F2 renames the note of the box', async () => {
+    const view = await ready();
+    await tickBox(view, 'Liste de courses');
+    await press(view, box(view, 'Liste de courses'), 'F2');
+    expect(view.q('.rename-input')).not.toBeNull();
+  });
+
+  it('Ctrl+Z undoes from a box and from the sort list, not from a text field', async () => {
+    const view = await ready();
+    await trashOne(view);
+    const field = await press(view, view.q('input.search')!, 'z', { ctrlKey: true });
+    expect(field.defaultPrevented).toBe(false);
+    expect(noteCount()).toBe(2);
+    await press(view, view.q('select.sort')!, 'z', { ctrlKey: true });
+    await vi.waitFor(() => expect(noteCount()).toBe(3));
+    await vi.waitFor(() => expect(view.titles()).toHaveLength(3));
+    await trashOne(view);
+    await press(view, box(view, 'Réunion parents'), 'z', { ctrlKey: true });
+    await vi.waitFor(() => expect(noteCount()).toBe(3));
+  });
+
+  it('Delete held or pressed twice trashes the note once, without an error', async () => {
+    const view = await ready();
+    const card = view.card('Liste de courses').querySelector<HTMLElement>('.card-open')!;
+    for (const repeat of [false, true, false]) {
+      card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true, repeat }));
+    }
+    await vi.waitFor(() => expect(noteCount()).toBe(2));
+    await view.settle();
+    expect(view.q('.activity-failures')).toBeNull();
+    expect(noteCount()).toBe(2);
+  });
 });

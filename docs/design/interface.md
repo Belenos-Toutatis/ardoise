@@ -246,14 +246,15 @@ format stays 1.2.
   silently takes the place of another). **Ctrl+Z** in the library undoes the latest one (not in a text field, not
   while an editor is open), so that the keyboard need not reach it in time (WCAG 2.2.1). It sits at the bottom of the
   library's scrolling area, after the content (sticky), so it never pushes the cards under the pointer; the progress
-  and the failures appear there too. `trash_notes` trashes every note it can and returns the failures; the notes that
+  and the failures appear there too. The library's own error and notice stick to the top of that area
+  (`.library-banners`): in view wherever the grid is scrolled. `trash_notes` trashes every note it can and returns the failures; the notes that
   stayed stay selected.
 - **Tag colours**: `_ardoise/tags.json` (format in `docs/file-format.md` §6), loaded by the sidebar
   (`lib/tag-colors.svelte.ts`) and on every `library-changed`. Eight palette ids (`lib/tag-colors.ts`); `tag-colors.css`
   gives each a dot, a chip background and a chip text colour for the light and the dark theme (text contrast 6.2:1 at
   least). Shown on the cards' chips, the sidebar's tags and the tags panel; chosen with `TagColorPicker` (sidebar row,
   tags panel), a menu of `menuitemradio` (arrow keys, one Tab stop on the current colour). The watcher only reports
-  notes: the colours are read again at every change of the library, when the window comes back to the front, and every
+  notes, binders and orders: the colours are read again at every change of the library, when the window comes back to the front, and every
   minute (a colour changed on another PC arrives through Nextcloud in `tags.json`).
 - **Binders**: menu « ⋯ » on each binder row (`BinderEditor.svelte`). Rename: the folder is renamed in place
   (`rename_no_replace`; a change of case only works on Windows), the view and the open branches follow. Delete:
@@ -367,6 +368,10 @@ checked: a real shutdown or logoff (Windows' own "apps preventing shutdown" scre
 
 ## M10: the library with a thousand notes
 
+- Watching: Windows ends a watch without a word when the folder watched goes (a network drive, a folder renamed or made
+  again by a synchronisation). `watcher.rs` looks every 5 s whether the folder at the library's path is still the one
+  watched (two questions about the folder itself, nothing is listed), starts the watch again when it is not, and tells the interface that the
+  library changed. A library that is not there yet is waited for the same way.
 - Listing: `Library::list_with(&mut HeaderCache)` reuses the header of every note whose file kept its stamp (the app
   keeps one cache, `library::HEADERS`; `listed_note_id` gives the thumbnails the id without opening the note), and the
   walk takes each note's stamp from the directory entry (no extra open on Windows). `Listing.binders` comes from the
@@ -420,6 +425,10 @@ What the table in `lib/editor/shortcuts.ts` calls `escape` is this key (the entr
 
 **Ctrl + Z undoes the newest thing there is** (`nextUndoId`): a notice still on display, or a step the activity keeps beyond its notice (`show(…, { keep: true })`, at most 50). Only the free order uses the second: one rearranges, then steps back several times, long after the notice went. The notice of a move is a `group` (`order`): a new move replaces the notice before it, the older steps stay reachable by `Ctrl + Z`. It is not a live region (`silent`): the grid's own `announcement` already tells a screen reader « Beta déplacée en position 1 sur 3 ».
 
+**Undos of the same note follow each other.** A step holds the stamps its notes had when it wrote them, and an undo refuses a note whose file has another one (changed elsewhere). An undo writes too: it hands the stamp it wrote over to the steps that held the one it replaced (`UndoneVersions`, `lib/undone-versions.ts`), so « turn, turn, undo, undo » works on one note. Only the undos of the library hand stamps over: a change made by the editor, another PC or an assistant between two undos is still refused. Undos run one after the other, and every write on notes waits its turn behind the one under way on the same library (`LibraryState.inOrder`): a move, a deletion or a retitle asked during a turn acts on the file as the turn leaves it.
+
+**A binder deleted and brought back keeps its free order**: the order files of the binder and of its sub-binders are read before the deletion and written again after the notes are back, unless a file is there again (`orderChanged`: it is kept). When they cannot be written, the failures say so (`library.binder.orderLost`).
+
 **Rules of the free order's undo** (`LibraryState.undoOrder`, `library-order.md` §2):
 
 - Each move is a step (`before`, `after`, the titles). The undo goes **through the queue of the order writes** (`#orderChain`), after the moves still being written, then the listing is read again.
@@ -443,7 +452,8 @@ User request of 2026-11-15 (`docs/questions.md` Q23): no bar of buttons above th
 - **Entries, in groups** (a rule above the first entry of each): open (Renommer, Reprendre en mode direct) · organise (Déplacer vers…, Étiquettes…, favourite, Changer la date…) · produce (Exporter…, Imprimer…, Assembler…, Dupliquer, Tourner à gauche, Tourner à droite) · Désélectionner (when `lib.selected` is not empty) · Mettre à la corbeille (`danger`). Each entry calls the function the bar's button called (`lib.openDialog(kind, notes)`, `lib.duplicateNotes`, `lib.turnNotes`, `lib.setFavorite` / `toggleFavorite`, `lib.trashNotes`, `lib.clearSelection`): the same dialogs, notices, undo steps and error handling. « Déplacer vers… » and « Étiquettes… » open `MoveDialog` and `TagsDialog` (`lib.moveDialog` / `lib.tagDialog`, the paths of the notes; modal, Escape closes), which replace the bar's two panels.
 - **Ways to open it**: a right click, a pen's barrel button or a finger's long press (the `contextmenu` event: at the pointer), the keyboard's Menu key and Shift + F10 (no position: under the card's « ⋯ » button), and the « ⋯ » button itself. `Menu` has a `floating` mode (used by the cards): its button opens the same `ContextMenu` as the right click, just under the button, so a long menu stays inside the window and scrolls (`max-height`, `overflow-y`). A press on the button that closes the open menu does not open it again with the click that ends the gesture (`ContextMenu`'s `onclose(onTrigger)`). The binders' menus in the sidebar keep the list under their button.
 - **What stays above the grid**: `.selection-count`, next to the title: « 3 notes sélectionnées » (plural message `library.selection.count`), a polite `role="status"` region that is always in the page (empty with no selection) so that a change is announced. The bar's two help lines (Ctrl + click…, the drag handle) are gone from the screen: the guides say them, and the handle's tooltip says what it does.
-- **Kept**: `Delete`, `Ctrl + A`, `Escape`, `Ctrl + P`, `F2`, `Alt + arrows` (the cards' own keys, `Home.svelte` for the window's).
+- **Kept**: `Delete`, `Ctrl + A`, `Escape`, `Ctrl + P`, `F2`, `Alt + arrows` (the cards' own keys, `Home.svelte` for the window's). `Delete`, `Escape` and `Ctrl + Z` act wherever the focus is but in a text field (a ticked box or the empty page is not one); from a card's box, `Delete` is for the ticked notes only, and a held `Delete` trashes once.
+- **An assistant opens a note** only when no dialog is over the library (`dialogOpen()` in `Home.svelte`, the test of `Ctrl + P` too) and the tablet test is closed: otherwise the app answers that it is busy.
 
 ## Closing and quitting
 

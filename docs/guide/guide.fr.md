@@ -1195,7 +1195,7 @@ nom dans la barre latérale, ou faites un **clic droit** sur son nom :
   **Supprimer le classeur** envoie ses notes à la **Corbeille**, puis supprime le dossier. Rien n'est détruit : chaque
   note restaurée depuis la corbeille retrouve son classeur. Un dossier qui contient encore des fichiers qui ne sont pas
   des notes est gardé, et le message le dit. Un message **Annuler** reste affiché quelques secondes (voir « La
-  corbeille » plus bas) : il rétablit le classeur avec ses notes.
+  corbeille » plus bas) : il rétablit le classeur avec ses notes, dans l'ordre où vous les aviez rangées.
 
 ### Ranger les notes d'un classeur dans l'ordre voulu
 
@@ -1322,7 +1322,7 @@ listées avec la raison. Le message **Annuler** remet les notes dans leur sens (
 **Assembler** (au moins deux notes) crée une nouvelle note, sans modifier les originales : **Superposer sur une page**
 (toutes les notes sur une seule page, chacune sur ses propres calques) ou **Mettre bout à bout (page longue)** (les
 notes l'une sous l'autre). Donnez un **Titre de la nouvelle note** et cliquez sur **Assembler**. Seule l'image de fond
-de la première note est gardée.
+de la première note est gardée. Les narrations ne sont pas reprises : elles restent dans les notes d'origine.
 
 ### Créer une note
 
@@ -1364,7 +1364,7 @@ difficile.
 ### La corbeille
 
 **Mettre à la corbeille** ne détruit rien tout de suite. Dans **Corbeille**, chaque note a un bouton **Restaurer**
-(elle revient où elle était) ou **Supprimer définitivement**. **Vider la corbeille** supprime tout, après confirmation.
+(elle revient où elle était) ou **Supprimer définitivement** ; une note sans titre y porte sa date. **Vider la corbeille** supprime tout, après confirmation.
 Les notes de la corbeille sont supprimées définitivement après 30 jours.
 
 *Se reprendre tout de suite.* Après **Mettre à la corbeille** (l'entrée du menu ou la touche `Suppr`), un message s'affiche en
@@ -1373,7 +1373,9 @@ quelques secondes (8), et tant que la souris ou le clavier est dessus. `Ctrl + Z
 bibliothèque (hors d'un champ de texte, et pas dans l'éditeur, qui a son propre **Annuler**). Les messages **Annuler**
 de **Tourner**, de **Dupliquer**, de **Changer la date…** et de la suppression d'un classeur marchent de la même façon, et
 `Ctrl + Z` annule la plus récente de ces actions ; le rangement des cartes d'un classeur et le déplacement de notes vers un autre
-classeur (ou sur **Favoris** ou une étiquette) s'annulent aussi (voir « Ordre du classeur » et « Classeurs »).
+classeur (ou sur **Favoris** ou une étiquette) s'annulent aussi (voir « Ordre du classeur » et « Classeurs »). Plusieurs
+`Ctrl + Z` de suite remontent d'une action à l'autre, même quand elles touchent la même note ; une note modifiée entre-temps
+par un autre PC ou un autre programme est laissée telle quelle, et le message le dit.
 **Chaque annulation est suivie d'un message qui dit ce qui a été annulé** (« Mise à la corbeille annulée : « Liste de courses »
 est de retour dans son classeur. », « Copie annulée : « Cours (copie) » est à la corbeille. », « Changement de date annulé : … »),
 lu à voix haute par un lecteur d'écran et qui disparaît seul au bout de quelques secondes. Si une note ne peut pas aller à la corbeille (elle a été supprimée entre-temps sur un autre ordinateur,
@@ -1849,7 +1851,7 @@ ce que vous écrivez au stylet, à la souris ou au doigt apparaît pendant que v
 - **Selon une zone** : tracez sur la page, comme avec le lasso, la zone à détacher (titre proposé : « … (extrait) »).
 
 Ardoise indique combien de traits restent et combien partent, et vous laisse changer le **Titre de la nouvelle note**.
-Chaque note doit garder au moins un trait.
+Chaque note doit garder au moins un trait. Si la note a une narration, elle y reste en entier : la nouvelle note n'en a pas.
 
 ### Revenir à l'original
 
@@ -2034,7 +2036,7 @@ formats dessinent les traits exactement comme l'écran. Pour les calques de la n
 
 ### Les calques à l'export
 
-Quand une note a au moins deux calques affichés qui portent de l'encre, la fenêtre **Exporter** montre, pour le **SVG**
+Quand une note a au moins deux calques affichés qui portent de l'encre, du texte tapé ou une équation, la fenêtre **Exporter** montre, pour le **SVG**
 et le **PDF**, le choix **Calques** :
 
 - **Séparés** : un calque du fichier par calque de la note. Dans un SVG, ce sont des calques Inkscape, à afficher ou
@@ -2050,7 +2052,7 @@ formats.
 - **Une image** (PNG, JPG, WebP) n'a pas de calques : ils sont toujours fusionnés. La fenêtre le dit quand une note a
   plusieurs calques.
 - **Un calque masqué n'est jamais exporté**, même en **Séparés** : il peut contenir les réponses. La fenêtre le rappelle
-  quand une note a un calque masqué qui porte de l'encre.
+  quand une note a un calque masqué qui n'est pas vide.
 - L'export automatique pour le téléphone, **Imprimer…** et **Copier l'image** n'ont pas ce choix : leurs
   calques sont fusionnés, comme avant.
 

@@ -121,7 +121,10 @@
     },
     "tagsDialog": {
       "title": "Étiquettes",
-      "ofNotes": "Étiquettes de ces notes"
+      "ofNotes": {
+        "one": "Étiquettes de cette note",
+        "other": "Étiquettes de ces notes"
+      }
     },
     "summary": {
       "button": "Sommaire",
@@ -160,7 +163,6 @@
       "from": "Emplacement d'origine",
       "deleted": "Supprimée le",
       "actions": "Actions",
-      "untitled": "(sans titre)",
       "restore": "Restaurer",
       "purge": "Supprimer définitivement",
       "confirmPurge": "Supprimer définitivement « {title} » ?",
@@ -185,7 +187,8 @@
       "running": "Assemblage…",
       "error": "Impossible d'assembler les notes : {message}",
       "done": "Nouvelle note créée : {title}",
-      "progress": "Assemblage de {count} notes…"
+      "progress": "Assemblage de {count} notes…",
+      "narrations": "Les narrations ne sont pas reprises dans la nouvelle note : elles restent dans les notes d'origine."
     },
     "duplicate": {
       "word": "copie",
@@ -416,7 +419,8 @@
         "one": "Suppression du classeur annulée : « {name} » est rétabli avec sa note.",
         "other": "Suppression du classeur annulée : « {name} » est rétabli avec ses {count} notes."
       },
-      "restoredEmpty": "Suppression du classeur annulée : « {name} » est rétabli."
+      "restoredEmpty": "Suppression du classeur annulée : « {name} » est rétabli.",
+      "orderLost": "« {name} » est rétabli, mais l'ordre que vous aviez donné à ses notes n'a pas pu être remis : {message}"
     },
     "printNone": "Sélectionnez des notes à imprimer, ou ouvrez un classeur."
   },
@@ -1553,6 +1557,7 @@
       "titleTime": "{title} (suite)",
       "titleZone": "{title} (extrait)",
       "dirtyHint": "Vos modifications non enregistrées seront enregistrées avec la découpe.",
+      "narration": "La narration reste ici en entier : la nouvelle note n'en aura pas.",
       "error": "Impossible de découper la note : {message}",
       "confirm": "Découper",
       "running": "Découpe…",

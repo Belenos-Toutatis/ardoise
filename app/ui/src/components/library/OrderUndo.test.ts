@@ -65,8 +65,8 @@ const idOf = (title: string) => `id-${title}`;
 const orderOf = (binder: string) => mockLibrary().orders.get(binder);
 const ORIGINAL = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Cours de physique'];
 
-async function render(locale: 'fr' | 'en' = 'fr'): Promise<Ui> {
-  ui = await renderHome(locale, 7);
+async function render(locale: 'fr' | 'en' = 'fr', expected = 7): Promise<Ui> {
+  ui = await renderHome(locale, expected);
   await ui.click(ui.q('[data-binder="Classe"]'));
   const sort = ui.q<HTMLSelectElement>('select.sort')!;
   sort.value = 'binder';
@@ -83,6 +83,27 @@ const ctrlZ = (view: Ui) => view.key(document.body, 'z', { ctrlKey: true });
 const notices = (view: Ui) => view.all('.activity-offer').map((el) => el.querySelector('span')?.textContent?.trim());
 
 describe('undoing a rearrangement', () => {
+  it('works in a binder that holds a conflict copy of one of its notes (same id)', async () => {
+    seedClasse();
+    // The library keeps an id once in an order, whatever the number of files that carry it.
+    const library = mockLibrary();
+    const [path, alpha] = [...library.notes].find(([, s]) => s.note.title === 'Alpha')!;
+    library.notes.set(path.replace('.ardoise', ' (conflicted copy).ardoise'), {
+      note: { ...structuredClone(alpha.note), title: 'Alpha bis' },
+      stamp: freshStamp(),
+      binder: 'Classe',
+    });
+    const view = await render('fr', 8);
+    // The two files of « Alpha » have no order between them.
+    const titles = () => view.titles().filter((title) => title !== 'Alpha bis');
+    await move(view, 'Delta', 'ArrowLeft');
+    await vi.waitFor(() => expect(orderOf('Classe')).toEqual(['Alpha', 'Beta', 'Delta', 'Gamma'].map(idOf)));
+    await ctrlZ(view);
+    await vi.waitFor(() => expect(titles()).toEqual(ORIGINAL));
+    expect(view.q('.activity-failures')).toBeNull();
+    expect(orderOf('Classe')).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta'].map(idOf));
+  });
+
   it('shows a notice with « Annuler » after a move, and Ctrl+Z puts the former order back and says what came back', async () => {
     seedClasse();
     const view = await render();

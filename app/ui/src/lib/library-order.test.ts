@@ -201,6 +201,27 @@ describe('moving cards by the keyboard', () => {
   });
 });
 
+describe('a binder that holds a conflict copy of a note (same id)', () => {
+  const x = note('x', 'X'), a = note('a', 'X'), b = note('b', 'X'), c = note('c', 'X');
+  const copy = { ...a, path: 'C:\\lib\\X\\a (conflicted copy).ardoise' };
+  const displayed = [x, a, copy, b, c];
+  const drop = (moved: NoteSummary, on: NoteSummary, side: 'before' | 'after') => moveToSpot(displayed, paths(moved), { path: on.path, side });
+
+  it('writes each id once', () => {
+    expect(moveByStep(displayed, paths(c), 'earlier')?.ids).toEqual(['x', 'a', 'c', 'b']);
+    expect(drop(c, x, 'before')?.ids).toEqual(['c', 'x', 'a', 'b']);
+    expect(moveByStep(displayed, paths(a, copy), 'start')?.ids).toEqual(['a', 'x', 'b', 'c']);
+  });
+
+  it('leaves the two together where they are when one is dropped next to the other', () => {
+    expect(drop(a, copy, 'before')).toBeNull();
+    expect(drop(a, copy, 'after')).toBeNull();
+    expect(drop(copy, a, 'before')).toBeNull();
+    // Dropped elsewhere, they go together.
+    expect(drop(copy, b, 'after')?.ids).toEqual(['x', 'b', 'a', 'c']);
+  });
+});
+
 describe('dropping cards between two cards', () => {
   const a = note('a', 'X'), b = note('b', 'X'), c = note('c', 'X'), d = note('d', 'X');
   const displayed = [a, b, c, d];

@@ -10,11 +10,15 @@
   import { TAG_COLORS, type TagColor } from '../../lib/tag-colors';
   import type { TagColorState } from '../../lib/tag-colors.svelte';
 
+  /** Pixels kept between the palette and the edge of what cuts it off. */
+  const MARGIN = 8;
+
   let { tag, colors }: { tag: string; colors: TagColorState } = $props();
 
   let open = $state(false);
   let root = $state<HTMLElement | null>(null);
   let trigger = $state<HTMLButtonElement | null>(null);
+  let palette = $state<HTMLElement | null>(null);
 
   const current = $derived(colors.of(tag));
   const label = $derived(
@@ -25,8 +29,26 @@
     open = !open;
     if (open) {
       await tick();
+      fit();
       root?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
     }
+  }
+
+  /**
+   * The palette opens to the left of its button: shifts it so that the window and what scrolls around it (the tags dialog,
+   * the sidebar) do not cut it off.
+   */
+  function fit() {
+    if (!palette) return;
+    const { left, right } = palette.getBoundingClientRect();
+    let [from, to] = [0, window.innerWidth];
+    for (let box = root?.parentElement; box; box = box.parentElement) {
+      if (!['auto', 'scroll', 'hidden', 'clip'].includes(getComputedStyle(box).overflowX)) continue;
+      const edges = box.getBoundingClientRect();
+      [from, to] = [Math.max(from, edges.left), Math.min(to, edges.right)];
+    }
+    const shift = Math.max(from + MARGIN - left, Math.min(0, to - MARGIN - right));
+    palette.style.setProperty('--shift', `${Math.round(shift)}px`);
   }
 
   /**
@@ -90,7 +112,14 @@
     <span class="tag-dot" aria-hidden="true"></span>
   </button>
   {#if open}
-    <span class="tag-color-palette" role="menu" aria-label={t('library.tagColor.palette', { tag })} tabindex="-1" onkeydown={move}>
+    <span
+      class="tag-color-palette"
+      bind:this={palette}
+      role="menu"
+      aria-label={t('library.tagColor.palette', { tag })}
+      tabindex="-1"
+      onkeydown={move}
+    >
       {#each TAG_COLORS as color (color)}
         <button
           type="button"
@@ -141,7 +170,8 @@
   .tag-color-palette {
     position: absolute;
     top: 100%;
-    right: 0;
+    /* `fit()` sets --shift. */
+    right: calc(-1 * var(--shift, 0px));
     z-index: 20;
     display: grid;
     grid-template-columns: repeat(5, 1.9rem);

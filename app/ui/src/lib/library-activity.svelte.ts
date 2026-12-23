@@ -4,9 +4,9 @@
  * for a few seconds afterwards a notice with « Annuler » that undoes it (turning the notes
  * back, restoring the trashed ones). `ActivityBanner.svelte` draws it; `LibraryState` owns one.
  *
- * Operations on several notes run one at a time: one asked while another runs (an undo, say)
- * waits for it. Notices pile up (the last few), each with its own delay, so that a notice never
- * takes the place of another one still useful.
+ * Operations on several notes run one at a time: one asked while another runs waits for it, and so do
+ * the undos, each of which finds what the one before it left (`undone-versions.ts`). Notices pile up (the last few),
+ * each with its own delay, so that a notice never takes the place of another one still useful.
  *
  * Every undo ends with the same kind of notice (`undone`, `docs/design/interface.md`, "Undoing in
  * the library"): it says what was undone and what became of the notes, « Mise à la corbeille
@@ -20,6 +20,7 @@ import { currentLocale, t, tn } from './i18n.svelte';
 import { opposite, runBatch, turnNote, type BatchFailure, type BatchOutcome, type BatchTarget, type TurnDirection } from './library-batch';
 import { displayTitle } from './library-logic';
 import type { FileStamp, NoteSummary } from './note';
+import { UndoneVersions, type NoteVersion } from './undone-versions';
 
 /** How long a notice stays, in milliseconds (paused while the pointer or the focus is on it); tests change it. */
 export const undoNotice = { durationMs: 8000 };
@@ -57,6 +58,15 @@ export interface ShowOptions {
 /** Undo steps kept beyond their notice at most. */
 const MAX_KEPT = 50;
 
+/** A note an action wrote: the version before it, and the version it wrote. */
+interface Written extends BatchTarget {
+  before: NoteVersion;
+  wrote: NoteVersion;
+}
+
+/** Runs one write of a note among the other writes of the library (`LibraryState.inOrder`). */
+export type InTurn = <T>(write: () => Promise<T>) => Promise<T>;
+
 export class LibraryActivity {
   progress = $state<Progress | null>(null);
   /** The notes the last operation could not handle, under a heading that says what failed. */
@@ -74,9 +84,16 @@ export class LibraryActivity {
   #stopAsked = false;
   /** Settles when the operations asked so far are over. */
   #queue: Promise<unknown> = Promise.resolve();
+  /** Settles when the undos asked so far are over. */
+  #undoing: Promise<unknown> = Promise.resolve();
+  /** What the undos made of the notes' files. */
+  readonly versions = new UndoneVersions();
 
-  /** `refresh` reloads the listing once an operation is over. */
-  constructor(private readonly refresh: () => Promise<void>) {}
+  /** `refresh` reloads the listing once an operation is over; `inTurn` runs each write of a note after those asked before it. */
+  constructor(
+    private readonly refresh: () => Promise<void>,
+    private readonly inTurn: InTurn = (write) => write(),
+  ) {}
 
   get busy(): boolean {
     return this.progress !== null;
@@ -131,7 +148,7 @@ export class LibraryActivity {
     this.#stopAsked = false;
     this.progress = { label, done: 0, total: targets.length, stopping: false };
     try {
-      const outcome = await runBatch(targets, work, {
+      const outcome = await runBatch(targets, (target) => this.inTurn(() => work(target)), {
         onprogress: (done, total) => {
           if (this.progress) this.progress = { ...this.progress, done, total };
         },
@@ -147,13 +164,15 @@ export class LibraryActivity {
     }
   }
 
-  /** Turns each note a quarter turn, then offers to turn them back. */
-  async turn(targets: BatchTarget[], direction: TurnDirection): Promise<void> {
-    const outcome = await this.batch('library.turn.progress', 'library.turn.failed', targets, (target) =>
-      turnNote(target.path, direction),
-    );
+  /** Turns each note a quarter turn, then offers to turn them back. `where`: where a note is when its turn comes. */
+  async turn(targets: BatchTarget[], direction: TurnDirection, where = (path: string) => path): Promise<void> {
+    const outcome = await this.batch('library.turn.progress', 'library.turn.failed', targets, async (target) => {
+      const path = where(target.path);
+      const { before, after } = await turnNote(path, direction);
+      return { before: { path, stamp: before }, wrote: { path, stamp: after } };
+    });
     if (!outcome || outcome.done.length === 0) return;
-    const turned = outcome.done.map(({ path, title, result }) => ({ path, title, stamp: result }));
+    const turned: Written[] = outcome.done.map(({ title, result }) => ({ path: result.wrote.path, title, ...result }));
     let message = tn(direction === 'cw' ? 'library.turn.doneRight' : 'library.turn.doneLeft', turned.length);
     const untouched = targets.length - outcome.done.length - outcome.failed.length;
     if (outcome.stopped) message += ` ${tn('library.activity.stopped', untouched)}`;
@@ -161,11 +180,14 @@ export class LibraryActivity {
   }
 
   /** Turns the notes back, each only if it is still the version the turn wrote. */
-  private async turnBack(turned: (BatchTarget & { stamp: FileStamp })[], direction: TurnDirection): Promise<void> {
-    const stamps = new Map(turned.map((note) => [note.path, note.stamp]));
-    const outcome = await this.batch('library.turn.undoProgress', 'library.turn.undoFailed', turned, (target) =>
-      turnNote(target.path, opposite(direction), stamps.get(target.path)),
-    );
+  private async turnBack(turned: Written[], direction: TurnDirection): Promise<void> {
+    const written = new Map(turned.map((note) => [note.path, note]));
+    const outcome = await this.batch('library.turn.undoProgress', 'library.turn.undoFailed', turned, async (target) => {
+      const note = written.get(target.path) as Written;
+      const { path, stamp } = this.versions.latest(note.wrote);
+      const { after } = await turnNote(path, opposite(direction), stamp);
+      this.versions.handOver(note.before, { path, stamp: after });
+    });
     if (outcome && outcome.done.length > 0) {
       this.undone(tn('library.turn.undone', outcome.done.length, { title: outcome.done[0].title }));
     }
@@ -173,11 +195,11 @@ export class LibraryActivity {
 
   /**
    * Writes a copy of each note (`copyWord`: the translated « copie »), then offers to delete the copies. They go to
-   * the trash like any deleted note, so that the undo itself can be undone.
+   * the trash like any deleted note, so that the undo itself can be undone. `where`: as in `turn`.
    */
-  async duplicate(targets: BatchTarget[], copyWord: string): Promise<NoteSummary[]> {
+  async duplicate(targets: BatchTarget[], copyWord: string, where = (path: string) => path): Promise<NoteSummary[]> {
     const outcome = await this.batch('library.duplicate.progress', 'library.duplicate.failed', targets, (target) =>
-      api.duplicateNote(target.path, copyWord),
+      api.duplicateNote(where(target.path), copyWord),
     );
     if (!outcome || outcome.done.length === 0) return [];
     const copies = outcome.done.map(({ result }) => result);
@@ -190,7 +212,7 @@ export class LibraryActivity {
 
   /** Puts the copies a duplication made in the trash. */
   private async removeCopies(copies: NoteSummary[]): Promise<void> {
-    const targets = copies.map((copy) => ({ path: copy.path, title: displayTitle(copy, currentLocale()) }));
+    const targets = copies.map((copy) => ({ path: this.versions.latest(copy).path, title: displayTitle(copy, currentLocale()) }));
     const outcome = await this.batch('library.duplicate.undoProgress', 'library.duplicate.undoFailed', targets, async (target) => {
       const done = await api.trashNotes([target.path]);
       if (done.failed.length > 0) throw done.failed[0].error;
@@ -202,21 +224,22 @@ export class LibraryActivity {
   }
 
   /**
-   * Sets the creation date of the note at `path` (`created`, Unix milliseconds; it had `was`, and `stamp` is its file's) and
-   * offers to put the old one back, if the note is still what this wrote. The error goes back to the caller (the dialog).
+   * The creation date of a note was changed (it was `was`, Unix milliseconds; `before` and `wrote`: its file before and
+   * after): offers to put the old one back, if the note is still what the change wrote.
    */
-  async setCreated(path: string, title: string, was: number, created: number, stamp: FileStamp): Promise<void> {
-    const done = await api.setNoteCreated(path, created, stamp);
-    await this.refresh();
-    this.show(t('library.date.done', { title }), () => this.restoreDate(done.path, title, was, done.stamp));
+  dateChanged(title: string, was: number, before: NoteVersion, wrote: NoteVersion): void {
+    this.show(t('library.date.done', { title }), () => this.restoreDate(title, was, before, wrote));
   }
 
-  private async restoreDate(path: string, title: string, created: number, stamp: FileStamp): Promise<void> {
+  private async restoreDate(title: string, created: number, before: NoteVersion, wrote: NoteVersion): Promise<void> {
     try {
-      await api.setNoteCreated(path, created, stamp);
+      await this.inTurn(async () => {
+        const { path, stamp } = this.versions.latest(wrote);
+        this.versions.handOver(before, await api.setNoteCreated(path, created, stamp));
+      });
       this.undone(t('library.date.undone', { title }));
     } catch (error) {
-      this.failures = { heading: t('library.date.undoFailed'), items: [{ path, title, message: errorMessage(error) }] };
+      this.failures = { heading: t('library.date.undoFailed'), items: [{ path: wrote.path, title, message: errorMessage(error) }] };
     } finally {
       await this.refresh();
     }
@@ -250,9 +273,10 @@ export class LibraryActivity {
   /**
    * After a binder was deleted (`done`, from `delete_binder`): lists the notes that could not go
    * to the trash, says which folders were kept for the other files they hold, and offers to bring
-   * the binder back with its notes.
+   * the binder back with its notes, then the free orders it had (`putOrdersBack`, which returns the
+   * reason when one could not be written).
    */
-  binderDeleted(binder: string, name: string, done: BinderDeleted): void {
+  binderDeleted(binder: string, name: string, done: BinderDeleted, putOrdersBack: () => Promise<string | null>): void {
     this.failures = failuresOf(tn('library.binder.deleteFailed', done.failed.length), done.failed, baseName);
     const entries = done.trashed.map((entry) => ({ path: entry.id, title: entry.title?.trim() || baseName(entry.original) }));
     let message =
@@ -264,23 +288,29 @@ export class LibraryActivity {
     }
     this.show(message, async () => {
       // The binder itself first: an empty one has no note to bring it back.
-      await api.createBinder(binder).catch(() => undefined);
-      if (entries.length === 0) {
-        await this.refresh();
-        this.undone(t('library.binder.restoredEmpty', { name }));
-      } else {
-        await this.restore(entries, (count) => tn('library.binder.restored', count, { name }));
-      }
+      await this.inTurn(() => api.createBinder(binder).catch(() => undefined));
+      if (entries.length > 0) await this.restore(entries, (count) => tn('library.binder.restored', count, { name }));
+      const refusal = await this.inTurn(putOrdersBack);
+      await this.refresh();
+      if (entries.length === 0) this.undone(t('library.binder.restoredEmpty', { name }));
+      // The notes that could not be restored, if any, matter more than their order.
+      if (refusal !== null && !this.failures) this.refused(t('library.binder.orderLost', { name, message: refusal }));
     });
   }
 
-  /** Runs the undo of the notice (or kept step) `id`, by default the newest there is (Ctrl+Z). */
+  /**
+   * Runs the undo of the notice (or kept step) `id`, by default the newest there is (Ctrl+Z), once the undos asked before
+   * it are over.
+   */
   async undo(id = this.nextUndoId): Promise<void> {
     if (id === undefined) return;
     const undo = this.#undos.get(id) ?? this.#kept.find((step) => step.id === id)?.undo;
     this.dismissOffer(id);
     this.#kept = this.#kept.filter((step) => step.id !== id);
-    if (undo) await undo();
+    if (!undo) return;
+    const run = this.#undoing.then(undo);
+    this.#undoing = run.catch(() => undefined);
+    await run;
   }
 
   /** The notice every undo ends with: says what was undone, then goes by itself. */

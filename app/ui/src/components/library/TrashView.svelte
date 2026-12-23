@@ -3,7 +3,7 @@
   import { menuPoint, type MenuItem, type Point } from '../../lib/context-menu';
   import { question } from '../../lib/focus';
   import { currentLocale, t, tn } from '../../lib/i18n.svelte';
-  import { formatDate, originalBinder } from '../../lib/library-logic';
+  import { formatDate, originalBinder, trashedName } from '../../lib/library-logic';
   import type { LibraryState } from '../../lib/library-state.svelte';
   import type { TrashEntry } from '../../lib/note';
   import ContextMenu from '../ContextMenu.svelte';
@@ -22,7 +22,7 @@
   const entries = $derived(lib.trash);
 
   function titleOf(entry: TrashEntry): string {
-    return entry.title?.trim() || t('library.trashView.untitled');
+    return trashedName(entry, locale);
   }
 
   function placeOf(entry: TrashEntry): string {

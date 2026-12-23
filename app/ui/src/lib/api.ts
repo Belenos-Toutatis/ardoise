@@ -67,6 +67,7 @@ import type {
   AutoExportSettings,
   Background,
   BackgroundImage,
+  ExportFacts,
   ExportFormat,
   ExportOptions,
   ExportSource,
@@ -285,6 +286,8 @@ export const api = {
   // --- Editor -------------------------------------------------------------------------------
 
   openNote: (path: string) => call<OpenedNote>('open_note', { path }),
+  /** What an export or a print needs to know of the notes at `paths`, in that order; null for one that cannot be read. */
+  exportFacts: (paths: string[]) => call<(ExportFacts | null)[]>('note_export_facts', { paths }),
   /**
    * Saves an edited note (thumbnail regenerated, tablet original and other members kept);
    * rejects with code `noteConflict` if the file changed since `stamp`. `imageKey`: the staged

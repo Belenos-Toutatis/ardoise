@@ -9,6 +9,7 @@
    * content, so that it never pushes the cards away under the pointer.
    */
   import { onDestroy } from 'svelte';
+  import { isTextField } from '../../lib/browser-guard';
   import { t } from '../../lib/i18n.svelte';
   import type { LibraryActivity } from '../../lib/library-activity.svelte';
   import { modalOpen } from '../Modal.svelte';
@@ -24,8 +25,7 @@
   function onkeydown(event: KeyboardEvent) {
     if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
     if (event.defaultPrevented || !active || !activity.canUndo || document.querySelector('.editor') || modalOpen()) return;
-    const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (isTextField(event.target)) return;
     event.preventDefault();
     void activity.undo();
   }

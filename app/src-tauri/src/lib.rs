@@ -328,6 +328,7 @@ pub fn run() {
             organize::tag_colors,
             organize::set_tag_color,
             notes::open_note,
+            notes::note_export_facts,
             notes::save_note,
             notes::render_background,
             notes::template_snap_grid,

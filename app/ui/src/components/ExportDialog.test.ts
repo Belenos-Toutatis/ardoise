@@ -521,6 +521,36 @@ describe('export dialog: layers', () => {
     expect(flat(ui)).toBeNull();
   });
 
+  it('counts a layer that holds only typed text, shown or hidden', async () => {
+    addLayer('Liste de courses', 'Corrigé', { ink: false });
+    const { note } = mockLibrary().notes.get(pathOf('Liste de courses'))!;
+    const text = { font: 'andika', bold: false, size: 400, color: { r: 0, g: 0, b: 0, a: 255 }, text: 'Réponse : 12' };
+    note.objects = [{ ...text, kind: 'text', id: 't', layer: 1, t: 0, x: 0, y: 0, scale: 1, quarterTurns: 0, width: 900, height: 500 }];
+    const ui = await render(['Liste de courses']);
+    await ui.choose('PDF');
+    expect(block(ui)).not.toBeNull();
+    cleanup?.();
+    note.layers[1].visible = false;
+    const again = await render(['Liste de courses']);
+    await again.choose('PDF');
+    expect(block(again)).toBeNull();
+    expect(hidden(again)?.textContent).toContain('ne sont jamais exportés');
+  });
+
+  it('asks for the facts of the notes in one call, and never brings the notes themselves over', async () => {
+    addLayer('Cours de physique', 'Corrigé');
+    const open = vi.spyOn(api, 'openNote');
+    const read = api.exportFacts;
+    // The first note cannot be read: the others still count.
+    const facts = vi.spyOn(api, 'exportFacts').mockImplementation(async (paths) => [null, ...(await read(paths.slice(1)))]);
+    const ui = await render(['Liste de courses', 'Cours de physique', 'Réunion parents']);
+    await ui.choose('PDF');
+    expect(block(ui)).not.toBeNull();
+    expect(facts).toHaveBeenCalledTimes(1);
+    expect(facts.mock.calls[0][0]).toHaveLength(3);
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it('offers separate or merged layers for SVG and PDF with the format defaults, and says images merge', async () => {
     addLayer('Liste de courses', 'Correction');
     addLayer('Liste de courses', 'Réponses', { visible: false });

@@ -40,7 +40,7 @@ mod webp;
 use ardoise_core::note::{Note, PageSize};
 use tiny_skia::Pixmap;
 
-pub use background::{Lattice, Ruling, SnapGrid, paper_color, ruling, snap_grid};
+pub use background::{Lattice, Ruling, SnapGrid, is_dark, paper_color, ruling, snap_grid};
 pub use canvas::{Backdrop, PageCanvas, PixelRect, PreparedObject, PreparedStroke, image_size};
 pub use clipboard::{ClipboardImage, clipboard_image, clipboard_image_at};
 pub use labels::{LABEL_HEIGHT_PX, LabelSpot, draw_labels};

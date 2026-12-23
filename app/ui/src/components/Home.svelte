@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { genericError, type AppState } from '../lib/api';
   import { bridgeScreens } from '../lib/app-bridge.svelte';
+  import { isTextField } from '../lib/browser-guard';
   import { closeKey } from '../lib/close-keys';
   import { defaultWindowClose, type WindowClose } from '../lib/editor/window-close';
   import { openGuide } from '../lib/guide.svelte';
@@ -114,7 +115,7 @@
     // The assistant's bridge opens notes as a click on a card does (`lib/app-bridge.svelte.ts`).
     const unregister = bridgeScreens.register('home', {
       busy: () =>
-        lib.dialog || lib.moveDialog || lib.tagDialog || fromFile || inkspaceOpen
+        dialogOpen()
           ? 'a dialog is open in Ardoise'
           : panel === 'diagnostic'
             ? 'the tablet test is open in Ardoise'
@@ -125,6 +126,8 @@
         const comingFrom = openPath === null && !liveOpen;
         if (comingFrom) leaveLibrary(null);
         openPath = null;
+        // The bookmark an earlier note was opened at is not one of this note.
+        openFocus = null;
         await tick();
         openPath = path;
         await tick();
@@ -259,6 +262,7 @@
     if (openPath !== null && returnTo) returnTo.path = path;
     else leaveLibrary(path);
     openPath = null;
+    openFocus = null;
     resumePath = path;
     liveOpen = true;
   }
@@ -290,6 +294,22 @@
     void backToLibrary();
   }
 
+  /** A dialog is open: one of the library, one of a side panel (`modalOpen`), the share's, or the question before quitting. */
+  function dialogOpen(): boolean {
+    return !!(
+      lib.dialog ||
+      lib.moveDialog ||
+      lib.tagDialog ||
+      lib.dateNote ||
+      lib.summaryBinder !== null ||
+      fromFile ||
+      inkspaceOpen ||
+      quitAsked ||
+      share.panelOpen ||
+      modalOpen()
+    );
+  }
+
   /** Escape, Ctrl + W and Ctrl + F4 close the side panel; a tablet test under way only stops by its button. */
   function closesPanel(event: KeyboardEvent): boolean {
     if (!panel || away || event.defaultPrevented || modalOpen()) return false;
@@ -297,25 +317,20 @@
     return !(panel === 'diagnostic' && workInProgress());
   }
 
-  /** Whether the key is typed in a field: Ctrl+A and Escape are the field's own there. */
-  function typing(event: KeyboardEvent): boolean {
-    const target = event.target;
-    return (
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement ||
-      (target instanceof HTMLElement && target.isContentEditable)
-    );
-  }
-
   /**
-   * The selection's keys wherever the focus is in the library (a card handles them itself when it has the focus):
-   * Ctrl+A selects every note shown instead of the window's text, Escape drops the selection.
+   * The selection's keys wherever the focus is in the library (a card handles them itself when it has the focus), but in a
+   * text field, whose own keys they are: Ctrl+A selects every note shown instead of the window's text, Escape drops the
+   * selection (not from a list, which it closes), Delete puts it in the trash when the focus is nowhere.
    */
   function selectionKey(event: KeyboardEvent): boolean {
-    if (away || lib.dialog || fromFile || share.panelOpen || modalOpen() || event.defaultPrevented || typing(event)) return false;
-    if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey && lib.selected.length > 0) {
+    if (away || lib.dialog || fromFile || share.panelOpen || modalOpen() || event.defaultPrevented || isTextField(event.target)) return false;
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+    if (event.key === 'Escape' && plain && lib.selected.length > 0 && !(event.target instanceof HTMLSelectElement)) {
       lib.clearSelection();
+      return true;
+    }
+    if (event.key === 'Delete' && plain && !event.shiftKey && lib.selected.length > 0 && event.target === document.body) {
+      if (!event.repeat) void lib.trashNotes([...lib.selected]);
       return true;
     }
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
@@ -331,9 +346,7 @@
    * thousand notes by an inadvertent key): the notice says what to do. Nothing under a dialog, the editor or live mode.
    */
   function printKey() {
-    const busy =
-      away || lib.dialog || lib.summaryBinder !== null || lib.dateNote || fromFile || inkspaceOpen || quitAsked || share.panelOpen || modalOpen();
-    if (busy) return;
+    if (away || dialogOpen()) return;
     if (lib.selectedDisplayed.length > 0) return lib.openDialog('print');
     const view = lib.view;
     if (view.kind === 'binder') {
@@ -487,20 +500,24 @@
 
     <main class="content library-main">
       <div class="library-scroll">
-        {#if lib.error}
-          <div class="banner error inline-banner" role="alert">
-            <span>{genericError(lib.error)}</span>
-            <button type="button" class="button ghost" onclick={() => lib.dismissError()}>
-              {t('library.dismiss')}
-            </button>
-          </div>
-        {/if}
-        {#if lib.notice}
-          <div class="banner inline-banner notice" role="status">
-            <span>{lib.notice}</span>
-            <button type="button" class="button ghost" onclick={() => lib.dismissNotice()}>
-              {t('library.dismiss')}
-            </button>
+        {#if lib.error || lib.notice}
+          <div class="library-banners">
+            {#if lib.error}
+              <div class="banner error inline-banner" role="alert">
+                <span>{genericError(lib.error)}</span>
+                <button type="button" class="button ghost" onclick={() => lib.dismissError()}>
+                  {t('library.dismiss')}
+                </button>
+              </div>
+            {/if}
+            {#if lib.notice}
+              <div class="banner inline-banner notice" role="status">
+                <span>{lib.notice}</span>
+                <button type="button" class="button ghost" onclick={() => lib.dismissNotice()}>
+                  {t('library.dismiss')}
+                </button>
+              </div>
+            {/if}
           </div>
         {/if}
         <DraftsBanner {lib} onopen={openDraft} />
