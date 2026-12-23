@@ -13,7 +13,7 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // ordinary ones: what they read from a page comes back with ordinary spaces. What is drawn is unchanged.
 const PLAIN_SPACES = `(() => {
   const plain = (s) => (typeof s === 'string' ? s.replace(/[\\u00a0\\u202f]/g, ' ') : s);
-  for (const [proto, name] of [[Node.prototype, 'textContent'], [HTMLElement.prototype, 'innerText']]) {
+  for (const [proto, name] of [[Node.prototype, 'textContent'], [HTMLElement.prototype, 'innerText'], [HTMLElement.prototype, 'title']]) {
     const own = Object.getOwnPropertyDescriptor(proto, name);
     Object.defineProperty(proto, name, { ...own, get() { return plain(own.get.call(this)); } });
   }
