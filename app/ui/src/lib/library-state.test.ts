@@ -214,6 +214,49 @@ describe('writes asked while others wait', () => {
     expect(lib.selected).toEqual([other]);
     nothingFailed();
   });
+
+  it('an error is still said when what was asked before it is done after it', async () => {
+    const [note, other] = [listed('Réunion parents'), listed('Liste de courses')];
+    lib.beginDrag(other.path);
+    await lib.dropOnTag('physique');
+    const next: Record<string, () => Promise<unknown>> = {
+      star: () => lib.toggleFavorite(other),
+      tags: () => lib.addTags([other], 'bilan'),
+      'undo of a drop': () => lib.activity.undo(),
+      move: () => lib.moveNotes([other.path], 'Archives'),
+      turn: () => lib.turnNotes([listed('Liste de courses')], 'cw'),
+      trash: () => lib.trashNotes([listed('Liste de courses').path]),
+      'binder deleted': () => lib.deleteBinder('Archives', 'Archives'),
+    };
+    for (const [name, ask] of Object.entries(next)) {
+      vi.spyOn(api, 'retitleNote').mockRejectedValueOnce(new Error('disque plein'));
+      await Promise.all([lib.retitle(note, 'Conseil'), ask()]);
+      expect([name, lib.error]).toEqual([name, 'erreur inattendue (disque plein)']);
+      expect([name, lib.activity.failures]).toEqual([name, null]);
+    }
+    await lib.toggleFavorite(note);
+    nothingFailed();
+  });
+
+  it('the notes an action could not handle are still listed when what was asked before that is done', async () => {
+    const [note, other] = [listed('Réunion parents'), listed('Liste de courses')];
+    const next: Record<string, () => Promise<unknown>> = {
+      turn: () => lib.turnNotes([other], 'cw'),
+      move: () => lib.moveNotes([other.path], 'Archives'),
+      trash: () => lib.trashNotes([listed('Liste de courses').path]),
+      'binder deleted': () => lib.deleteBinder('Archives', 'Archives'),
+    };
+    for (const [name, ask] of Object.entries(next)) {
+      vi.spyOn(api, 'moveNotes').mockResolvedValueOnce({ moved: [], failed: [{ path: note.path, error: { code: 'noteNotFound', message: '' } }] });
+      await Promise.all([lib.moveNotes([note.path], 'Classe'), ask()]);
+      expect([name, lib.activity.failures?.heading]).toEqual([name, "Une note n'a pas pu être déplacée :"]);
+    }
+    vi.spyOn(api, 'saveNote').mockRejectedValueOnce(new Error('disque plein'));
+    await Promise.all([lib.turnNotes([note], 'cw'), lib.turnNotes([listed('Cours de physique')], 'cw')]);
+    expect(lib.activity.failures?.items.map((item) => item.title)).toEqual(['Réunion parents']);
+    await lib.moveNotes([note.path], 'Classe');
+    nothingFailed();
+  });
 });
 
 describe('a copy made by the sync, which carries the id of its original', () => {

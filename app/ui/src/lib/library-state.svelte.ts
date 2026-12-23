@@ -7,7 +7,7 @@ import { api, errorMessage, followHandwritingStatus, onLibraryChanged } from './
 import { dragOutSupported } from './drag-out';
 import type { HandwritingHit, IndexStatus } from './handwriting';
 import { currentLocale, t, tn } from './i18n.svelte';
-import { LibraryActivity, failuresOf } from './library-activity.svelte';
+import { LibraryActivity } from './library-activity.svelte';
 import { sameStamp, type BatchFailure, type TurnDirection } from './library-batch';
 import { fileNameOf, placeBack, rememberOrders, withoutIds, type MovedNote, type OrderMemory } from './library-move';
 import { TagColorState } from './tag-colors.svelte';
@@ -394,10 +394,13 @@ export class LibraryState {
     return next;
   }
 
-  /** `run`, in its turn among the writes of notes (`inOrder`). */
+  /**
+   * `run`, in its turn among the writes of notes (`inOrder`). The error on display goes when the action is asked, never when
+   * its turn comes: it is then that of an action asked before, which nobody has read.
+   */
   private runInOrder<T>(action: () => Promise<T>): Promise<T | undefined> {
+    this.error = null;
     return this.inOrder(async () => {
-      this.error = null;
       try {
         return await action();
       } catch (error) {
@@ -438,8 +441,8 @@ export class LibraryState {
    */
   private each<R>(notes: NoteSummary[], action: (note: NoteSummary) => Promise<R>): Promise<{ note: NoteSummary; result: R }[]> {
     const asked = notes.map((note) => this.#follow(note));
+    this.error = null;
     return this.inOrder(async () => {
-      this.error = null;
       let first: string | null = null;
       const done: { note: NoteSummary; result: R }[] = [];
       for (const current of asked) {
@@ -917,9 +920,9 @@ export class LibraryState {
   ): Promise<void> {
     const failed: BatchFailure[] = [];
     const done: string[] = [];
+    this.error = null;
     try {
       await this.inOrder(async () => {
-        this.error = null;
         const { notes } = await api.libraryList();
         for (const item of items) {
           const expected = this.activity.versions.latest(item.wrote);
@@ -1033,6 +1036,7 @@ export class LibraryState {
     const locale = currentLocale();
     const where = this.#following(this.#listed(paths));
     this.clearSelection();
+    this.activity.dismissFailures();
     let asked: NoteSummary[] = [];
     let memory = new Map<string, OrderMemory>();
     const done = await this.runInOrder(() => {
@@ -1043,7 +1047,7 @@ export class LibraryState {
     });
     if (!done) return;
     const byPath = new Map(asked.map((note) => [note.path, note]));
-    this.activity.failures = failuresOf(tn('library.move.failed', done.failed.length), done.failed, (path) => {
+    this.activity.listFailures(tn('library.move.failed', done.failed.length), done.failed, (path) => {
       const note = byPath.get(path);
       return note ? displayTitle(note, locale) : fileNameOf(path);
     });
@@ -1172,6 +1176,7 @@ export class LibraryState {
     if (wanted.length === 0) return;
     for (const path of wanted) this.#trashing.add(path);
     const where = this.#following(this.#listed(wanted));
+    this.activity.dismissFailures();
     const titles = new Map<string, string>();
     try {
       const done = await this.runInOrder(() => {
@@ -1270,6 +1275,7 @@ export class LibraryState {
    */
   async deleteBinder(binder: string, name: string): Promise<void> {
     let orders: [string, string[]][] = [];
+    this.activity.dismissFailures();
     const done = await this.runInOrder(async () => {
       await this.#orderChain;
       orders = Object.entries(this.listing?.orders ?? {}).filter(([of]) => isInBinder(of, binder));
