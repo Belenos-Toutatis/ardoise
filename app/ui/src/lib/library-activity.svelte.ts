@@ -133,6 +133,7 @@ export class LibraryActivity {
     work: (target: BatchTarget) => Promise<R>,
   ): Promise<BatchOutcome<R> | null> {
     if (targets.length === 0) return Promise.resolve(null);
+    this.failures = null;
     const run = this.#queue.then(() => this.run(label, failedKey, targets, work));
     this.#queue = run.catch(() => undefined);
     return run;
@@ -144,7 +145,6 @@ export class LibraryActivity {
     targets: BatchTarget[],
     work: (target: BatchTarget) => Promise<R>,
   ): Promise<BatchOutcome<R>> {
-    this.failures = null;
     this.#stopAsked = false;
     this.progress = { label, done: 0, total: targets.length, stopping: false };
     try {
@@ -247,7 +247,7 @@ export class LibraryActivity {
 
   /** After `trash_notes`: lists the notes that stayed, and offers to restore the others. */
   trashed(done: TrashedNotes, titleOf: (path: string) => string): void {
-    this.failures = failuresOf(tn('library.trashUndo.trashFailed', done.failed.length), done.failed, titleOf);
+    this.listFailures(tn('library.trashUndo.trashFailed', done.failed.length), done.failed, titleOf);
     this.offerRestore(done.trashed.map(({ path, id }) => ({ path: id, title: titleOf(path) })));
   }
 
@@ -277,7 +277,7 @@ export class LibraryActivity {
    * reason when one could not be written).
    */
   binderDeleted(binder: string, name: string, done: BinderDeleted, putOrdersBack: () => Promise<string | null>): void {
-    this.failures = failuresOf(tn('library.binder.deleteFailed', done.failed.length), done.failed, baseName);
+    this.listFailures(tn('library.binder.deleteFailed', done.failed.length), done.failed, baseName);
     const entries = done.trashed.map((entry) => ({ path: entry.id, title: entry.title?.trim() || baseName(entry.original) }));
     let message =
       entries.length === 0 ? t('library.binder.deletedEmpty', { name }) : tn('library.binder.deleted', entries.length, { name });
@@ -371,6 +371,15 @@ export class LibraryActivity {
     this.failures = null;
   }
 
+  /**
+   * Lists the notes an action could not handle. None: the list on display stays, it is that of an action that ended while
+   * this one waited (what was there before goes when an action is asked, `dismissFailures`).
+   */
+  listFailures(heading: string, failed: FailedNote[], titleOf: (path: string) => string): void {
+    if (failed.length === 0) return;
+    this.failures = { heading, items: failed.map((f) => ({ path: f.path, title: titleOf(f.path), message: errorMessage(f.error) })) };
+  }
+
   /** The pointer or the focus is on the notices: they stay until released. */
   hold(): void {
     this.#held = true;
@@ -399,10 +408,4 @@ function baseName(path: string): string {
 /** The kept folders that hold no other kept folder (those above them are kept because of them). */
 export function deepestFolders(folders: readonly string[]): string[] {
   return folders.filter((folder) => !folders.some((other) => other.startsWith(`${folder}/`)));
-}
-
-/** The failures to list under `heading`, or null when there are none. */
-export function failuresOf(heading: string, failed: FailedNote[], titleOf: (path: string) => string) {
-  if (failed.length === 0) return null;
-  return { heading, items: failed.map((f) => ({ path: f.path, title: titleOf(f.path), message: errorMessage(f.error) })) };
 }

@@ -7,7 +7,7 @@ import { api, errorMessage, followHandwritingStatus, onLibraryChanged } from './
 import { dragOutSupported } from './drag-out';
 import type { HandwritingHit, IndexStatus } from './handwriting';
 import { currentLocale, t, tn } from './i18n.svelte';
-import { LibraryActivity, failuresOf } from './library-activity.svelte';
+import { LibraryActivity } from './library-activity.svelte';
 import { sameStamp, type BatchFailure, type TurnDirection } from './library-batch';
 import { fileNameOf, placeBack, rememberOrders, withoutIds, type MovedNote, type OrderMemory } from './library-move';
 import { TagColorState } from './tag-colors.svelte';
@@ -72,6 +72,8 @@ interface BinderMove {
 /** A note a drop gave something to: its file before the drop, and what the drop wrote. */
 interface GivenNote {
   id: string;
+  /** No other file had its id when it was given. */
+  alone: boolean;
   title: string;
   before: NoteVersion;
   wrote: NoteVersion;
@@ -392,10 +394,13 @@ export class LibraryState {
     return next;
   }
 
-  /** `run`, in its turn among the writes of notes (`inOrder`). */
+  /**
+   * `run`, in its turn among the writes of notes (`inOrder`). The error on display goes when the action is asked, never when
+   * its turn comes: it is then that of an action asked before, which nobody has read.
+   */
   private runInOrder<T>(action: () => Promise<T>): Promise<T | undefined> {
+    this.error = null;
     return this.inOrder(async () => {
-      this.error = null;
       try {
         return await action();
       } catch (error) {
@@ -405,22 +410,29 @@ export class LibraryState {
     });
   }
 
+  /** `note` is listed, and no other file carries its id: a copy made by the sync carries the id of its original. */
+  #isAlone(note: { id: string; path: string }): boolean {
+    const same = this.notes.filter((one) => one.id === note.id);
+    return same.length === 1 && same[0].path === note.path;
+  }
+
   /**
-   * `note` as the library holds it now: at its path, else (moved or renamed since) under its id, when a single file has it
-   * (a conflict copy carries the id of its original). `note` itself when it is not listed any more.
+   * To be called when an action is asked on `note`: returns what gives, when its turn comes, the note as the library holds
+   * it then. At its path, else (moved or renamed since) under its id, if it alone had it when the action was asked: what is
+   * asked on a copy that goes meanwhile is never done to its original. `note` itself when it is not found.
    */
-  #current(note: NoteSummary): NoteSummary {
-    const same = this.notes.filter((now) => now.id === note.id);
-    return same.find((now) => now.path === note.path) ?? (same.length === 1 ? same[0] : note);
+  #follow(note: NoteSummary): () => NoteSummary {
+    const alone = this.#isAlone(note);
+    return () => {
+      const same = this.notes.filter((now) => now.id === note.id);
+      return same.find((now) => now.path === note.path) ?? (alone && same.length === 1 ? same[0] : note);
+    };
   }
 
   /** Where each of `notes`, asked for by its path now, is when its turn comes. */
   #following(notes: NoteSummary[]): (path: string) => string {
-    const asked = new Map(notes.map((note) => [note.path, note]));
-    return (path) => {
-      const note = asked.get(path);
-      return note ? this.#current(note).path : path;
-    };
+    const asked = new Map(notes.map((note) => [note.path, this.#follow(note)]));
+    return (path) => asked.get(path)?.().path ?? path;
   }
 
   /**
@@ -428,12 +440,13 @@ export class LibraryState {
    * the first one. Returns the notes it was done for, as they were, each with what `action` returned.
    */
   private each<R>(notes: NoteSummary[], action: (note: NoteSummary) => Promise<R>): Promise<{ note: NoteSummary; result: R }[]> {
+    const asked = notes.map((note) => this.#follow(note));
+    this.error = null;
     return this.inOrder(async () => {
-      this.error = null;
       let first: string | null = null;
       const done: { note: NoteSummary; result: R }[] = [];
-      for (const asked of notes) {
-        const note = this.#current(asked);
+      for (const current of asked) {
+        const note = current();
         try {
           done.push({ note, result: await action(note) });
         } catch (error) {
@@ -887,6 +900,7 @@ export class LibraryState {
   #given(done: { note: NoteSummary; result: FileStamp }[]): GivenNote[] {
     return done.map(({ note, result }) => ({
       id: note.id,
+      alone: this.#isAlone(note),
       title: displayTitle(note, currentLocale()),
       before: { path: note.path, stamp: note.stamp },
       wrote: { path: note.path, stamp: result },
@@ -906,15 +920,15 @@ export class LibraryState {
   ): Promise<void> {
     const failed: BatchFailure[] = [];
     const done: string[] = [];
+    this.error = null;
     try {
       await this.inOrder(async () => {
-        this.error = null;
         const { notes } = await api.libraryList();
         for (const item of items) {
           const expected = this.activity.versions.latest(item.wrote);
-          // The file that got it: a conflict copy carries the same id.
+          // The file that got it: under its id only if no other file had it (a conflict copy carries the same).
           const same = notes.filter((note) => note.id === item.id);
-          const note = same.find((one) => one.path === expected.path) ?? (same.length === 1 ? same[0] : undefined);
+          const note = same.find((one) => one.path === expected.path) ?? (item.alone && same.length === 1 ? same[0] : undefined);
           if (!note) {
             failed.push({ path: item.id, title: item.title, message: t('library.undoGone') });
             continue;
@@ -1022,6 +1036,7 @@ export class LibraryState {
     const locale = currentLocale();
     const where = this.#following(this.#listed(paths));
     this.clearSelection();
+    this.activity.dismissFailures();
     let asked: NoteSummary[] = [];
     let memory = new Map<string, OrderMemory>();
     const done = await this.runInOrder(() => {
@@ -1032,7 +1047,7 @@ export class LibraryState {
     });
     if (!done) return;
     const byPath = new Map(asked.map((note) => [note.path, note]));
-    this.activity.failures = failuresOf(tn('library.move.failed', done.failed.length), done.failed, (path) => {
+    this.activity.listFailures(tn('library.move.failed', done.failed.length), done.failed, (path) => {
       const note = byPath.get(path);
       return note ? displayTitle(note, locale) : fileNameOf(path);
     });
@@ -1161,6 +1176,7 @@ export class LibraryState {
     if (wanted.length === 0) return;
     for (const path of wanted) this.#trashing.add(path);
     const where = this.#following(this.#listed(wanted));
+    this.activity.dismissFailures();
     const titles = new Map<string, string>();
     try {
       const done = await this.runInOrder(() => {
@@ -1214,12 +1230,13 @@ export class LibraryState {
    * back to the caller (the dialog shows it).
    */
   async setCreated(note: NoteSummary, created: number): Promise<void> {
-    const { now, wrote, selected } = await this.inOrder(async () => {
-      const now = this.#current(note);
+    const current = this.#follow(note);
+    const { now, wrote } = await this.inOrder(async () => {
+      const now = current();
       const wrote = await api.setNoteCreated(now.path, created, now.stamp);
-      return { now, wrote, selected: this.isSelected(now.path) };
+      this.#renamed(now.path, wrote.path);
+      return { now, wrote };
     });
-    if (selected) this.#reselect(now.path, wrote.path);
     this.activity.dateChanged(displayTitle(now, currentLocale()), now.created, now, wrote);
   }
 
@@ -1258,6 +1275,7 @@ export class LibraryState {
    */
   async deleteBinder(binder: string, name: string): Promise<void> {
     let orders: [string, string[]][] = [];
+    this.activity.dismissFailures();
     const done = await this.runInOrder(async () => {
       await this.#orderChain;
       orders = Object.entries(this.listing?.orders ?? {}).filter(([of]) => isInBinder(of, binder));
@@ -1292,8 +1310,9 @@ export class LibraryState {
   }
 
   async toggleFavorite(note: NoteSummary): Promise<void> {
+    const current = this.#follow(note);
     await this.runInOrder(() => {
-      const now = this.#current(note);
+      const now = current();
       return api.setNoteFavorite(now.path, !now.favorite, now.stamp);
     });
   }
@@ -1329,19 +1348,21 @@ export class LibraryState {
 
   /** Renames a note; returns its new path. The selection follows it. */
   async retitle(note: NoteSummary, title: string): Promise<string | undefined> {
-    const result = await this.runInOrder(async () => {
-      const now = this.#current(note);
+    const current = this.#follow(note);
+    return this.runInOrder(async () => {
+      const now = current();
       const { path } = await api.retitleNote(now.path, title.trim(), now.stamp);
-      return { from: now.path, path, selected: this.isSelected(now.path) };
+      this.#renamed(now.path, path);
+      return path;
     });
-    if (!result) return undefined;
-    if (result.selected) this.#reselect(result.from, result.path);
-    return result.path;
   }
 
-  /** The selected note `from` is now at `to`: it stays selected (the listing read since dropped its old path). */
-  #reselect(from: string, to: string): void {
-    this.selected = [...this.selected.filter((path) => path !== from && path !== to), to];
+  /**
+   * The file `from` is now `to`: a note still selected stays so. To be called before the library is listed again, which
+   * drops from the selection the paths that are gone.
+   */
+  #renamed(from: string, to: string): void {
+    if (this.isSelected(from)) this.selected = this.selected.map((path) => (path === from ? to : path));
     if (this.anchor === from) this.anchor = to;
   }
 

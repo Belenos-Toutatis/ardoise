@@ -9,6 +9,7 @@ import { setLocale } from './i18n.svelte';
 import { LibraryState } from './library-state.svelte';
 import { freshStamp, mockLibrary, notifyLibraryChanged, resetMockLibrary, type StoredNote } from './mock-data';
 import { mockForeignFiles } from './mock-organize';
+import type { NoteSummary } from './note';
 
 let lib: LibraryState;
 let stop: () => void;
@@ -187,6 +188,141 @@ describe('writes asked while others wait', () => {
     await lib.setCreated(listed('Courses de samedi'), Date.UTC(2026, 7, 1));
     expect(lib.selected).toEqual([listed('Courses de samedi').path]);
     expect(lib.selected).not.toEqual([path]);
+  });
+
+  it('a note no longer selected when its new name or its new date is listed stays unselected', async () => {
+    const other = listed('Réunion parents').path;
+    const change = async (write: () => Promise<unknown>) => {
+      // The click that ends the rename shows another binder, where another note is then selected: the file has its new
+      // name, the library is being read.
+      const read = api.libraryList;
+      const listing = vi.spyOn(api, 'libraryList').mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        lib.clearSelection();
+        lib.toggle(other);
+        return read();
+      });
+      await write();
+      listing.mockRestore();
+    };
+    lib.toggle(listed('Liste de courses').path);
+    await change(() => lib.retitle(listed('Liste de courses'), 'Courses de samedi'));
+    expect(lib.selected).toEqual([other]);
+    lib.clearSelection();
+    lib.toggle(listed('Courses de samedi').path);
+    await change(() => lib.setCreated(listed('Courses de samedi'), Date.UTC(2026, 7, 1)));
+    expect(lib.selected).toEqual([other]);
+    nothingFailed();
+  });
+
+  it('an error is still said when what was asked before it is done after it', async () => {
+    const [note, other] = [listed('Réunion parents'), listed('Liste de courses')];
+    lib.beginDrag(other.path);
+    await lib.dropOnTag('physique');
+    const next: Record<string, () => Promise<unknown>> = {
+      star: () => lib.toggleFavorite(other),
+      tags: () => lib.addTags([other], 'bilan'),
+      'undo of a drop': () => lib.activity.undo(),
+      move: () => lib.moveNotes([other.path], 'Archives'),
+      turn: () => lib.turnNotes([listed('Liste de courses')], 'cw'),
+      trash: () => lib.trashNotes([listed('Liste de courses').path]),
+      'binder deleted': () => lib.deleteBinder('Archives', 'Archives'),
+    };
+    for (const [name, ask] of Object.entries(next)) {
+      vi.spyOn(api, 'retitleNote').mockRejectedValueOnce(new Error('disque plein'));
+      await Promise.all([lib.retitle(note, 'Conseil'), ask()]);
+      expect([name, lib.error]).toEqual([name, 'erreur inattendue (disque plein)']);
+      expect([name, lib.activity.failures]).toEqual([name, null]);
+    }
+    await lib.toggleFavorite(note);
+    nothingFailed();
+  });
+
+  it('the notes an action could not handle are still listed when what was asked before that is done', async () => {
+    const [note, other] = [listed('Réunion parents'), listed('Liste de courses')];
+    const next: Record<string, () => Promise<unknown>> = {
+      turn: () => lib.turnNotes([other], 'cw'),
+      move: () => lib.moveNotes([other.path], 'Archives'),
+      trash: () => lib.trashNotes([listed('Liste de courses').path]),
+      'binder deleted': () => lib.deleteBinder('Archives', 'Archives'),
+    };
+    for (const [name, ask] of Object.entries(next)) {
+      vi.spyOn(api, 'moveNotes').mockResolvedValueOnce({ moved: [], failed: [{ path: note.path, error: { code: 'noteNotFound', message: '' } }] });
+      await Promise.all([lib.moveNotes([note.path], 'Classe'), ask()]);
+      expect([name, lib.activity.failures?.heading]).toEqual([name, "Une note n'a pas pu être déplacée :"]);
+    }
+    vi.spyOn(api, 'saveNote').mockRejectedValueOnce(new Error('disque plein'));
+    await Promise.all([lib.turnNotes([note], 'cw'), lib.turnNotes([listed('Cours de physique')], 'cw')]);
+    expect(lib.activity.failures?.items.map((item) => item.title)).toEqual(['Réunion parents']);
+    await lib.moveNotes([note.path], 'Classe');
+    nothingFailed();
+  });
+});
+
+describe('a copy made by the sync, which carries the id of its original', () => {
+  let original: StoredNote;
+  let copy: NoteSummary;
+  let copyPath: string;
+
+  beforeEach(async () => {
+    const { path } = listed('Réunion parents');
+    original = stored('Réunion parents');
+    copyPath = path.replace('.ardoise', ' (conflicted copy).ardoise');
+    mockLibrary().notes.set(copyPath, {
+      note: { ...structuredClone(original.note), title: 'Copie' },
+      stamp: freshStamp(),
+      binder: original.binder,
+    });
+    await lib.refresh();
+    copy = listed('Copie');
+  });
+
+  /** The original is where it was, as it was. */
+  const originalUntouched = async (asked: () => Promise<unknown>) => {
+    const before = structuredClone([...mockLibrary().notes].filter(([path]) => path !== copyPath));
+    await asked();
+    expect([...mockLibrary().notes]).toEqual(before);
+  };
+
+  it('what is asked on the copy while it goes to the trash is not done to its original', async () => {
+    await originalUntouched(() =>
+      Promise.allSettled([
+        lib.trashNotes([copyPath]),
+        lib.toggleFavorite(copy),
+        lib.addTags([copy], 'bilan'),
+        lib.retitle(copy, 'Conseil'),
+        lib.setCreated(copy, Date.UTC(2026, 7, 1)),
+        lib.moveNotes([copyPath], 'Archives'),
+        lib.turnNotes([copy], 'cw'),
+        lib.duplicateNotes([copy]),
+      ]),
+    );
+    expect(mockLibrary().trash.size).toBe(1);
+  });
+
+  it('Delete on a copy another computer has just removed does not trash its original', async () => {
+    const other = listed('Liste de courses');
+    const star = lib.toggleFavorite(other);
+    const trash = lib.trashNotes([copyPath]);
+    mockLibrary().notes.delete(copyPath);
+    await Promise.all([star, trash]);
+    expect([...mockLibrary().notes.values()]).toContain(original);
+    expect(mockLibrary().trash.size).toBe(0);
+  });
+
+  it('a date typed for a copy that went meanwhile is not given to its original', async () => {
+    mockLibrary().notes.delete(copyPath);
+    await lib.refresh();
+    await originalUntouched(() => expect(lib.setCreated(copy, Date.UTC(2026, 7, 1))).rejects.toBeDefined());
+  });
+
+  it('undoing a drop on a copy that went since changes nothing in its original', async () => {
+    lib.beginDrag(copyPath);
+    await lib.dropOnTag('physique');
+    original.note.tags = ['physique'];
+    mockLibrary().notes.delete(copyPath);
+    await originalUntouched(() => lib.activity.undo());
+    expect(lib.activity.failures?.items.map((item) => item.title)).toEqual(['Copie']);
   });
 });
 

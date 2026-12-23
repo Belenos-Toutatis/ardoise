@@ -39,6 +39,23 @@ describe('app.css', () => {
     for (const selector of hovers) expect(selector).toContain(':not(:disabled)');
   });
 
+  it('gives the end of a binder row to its tools while its menu is open, not while its sub-binders show', () => {
+    const row = (expanded: boolean, menuOpen: boolean) => {
+      document.body.innerHTML = `<div class="nav-row">
+        <button class="twisty" aria-expanded="${expanded}"></button>
+        <button class="nav-item"></button>
+        <span class="binder-menu"><button aria-haspopup="menu" aria-expanded="${menuOpen}"></button></span>
+        <button class="add-sub"></button>
+      </div>`;
+      const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+      return { room: style('.nav-item').paddingRight, clicks: style('.add-sub').pointerEvents };
+    };
+    const closed = row(false, false);
+    expect(row(false, true)).not.toEqual(closed);
+    expect(row(true, true)).toEqual(row(false, true));
+    expect(row(true, false)).toEqual(closed);
+  });
+
   it.each(['light', 'dark'])('keeps the text of the filled destructive button readable (%s theme)', (theme) => {
     document.documentElement.dataset.theme = theme;
     document.body.innerHTML = '<button class="button primary danger-fill">x</button>';
