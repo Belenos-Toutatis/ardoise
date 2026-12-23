@@ -2072,15 +2072,15 @@ pub fn settle_kept_in(
     let Some(sound) = kept::left_sound(&runtime.backup_dir, file) else {
         return Ok(());
     };
-    let path = sound.path().to_owned();
     match action {
-        KeptAction::Delete => sound.remove(),
-        KeptAction::Keep => sound.forget(),
+        KeptAction::Delete => sound
+            .delete()
+            .map_err(|error| CommandError::new(KEPT_RECORDING_FAILED, error)),
+        KeptAction::Keep => {
+            sound.forget();
+            Ok(())
+        }
     }
-    if action == KeptAction::Delete && path.exists() {
-        return Err(CommandError::new(KEPT_RECORDING_FAILED, path_text(&path)));
-    }
-    Ok(())
 }
 
 // --- Commands -----------------------------------------------------------------------------------

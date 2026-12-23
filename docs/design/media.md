@@ -403,7 +403,9 @@ A recording made during a lesson cannot be made again, so its samples never live
   is left alone. No process number (reused) and no copy of the exe (moved, replaced). The folder is per computer.
 - **Removed** once the sound is safe: written in the note's file (replay, writing), or in the pages of the live session once they
   are written (`waits_for_pages`, `pages_written`), not when they receive it, or in a note of its own (`keep_apart`). Or when the
-  user cancels. A page that could not be written keeps the file.
+  user cancels. A page that could not be written keeps the file. A file that another program holds at that moment (a player)
+  is marked in its label (`done`): it is not announced, and the next listing that can removes it. « Supprimer » removes the sound
+  first, the label after: while the sound cannot be removed, the recording stays announced.
 - **Left behind and announced** otherwise: `kept_recordings` lists them, `RecordingsBanner.svelte` shows them in the library
   (what, when, how long, where), with `kept_recording_show` and `kept_recording_settle` (`delete`, or `keep`: only the label
   goes). Names come from the interface: only a plain file name that the folder holds with its label is accepted. A live

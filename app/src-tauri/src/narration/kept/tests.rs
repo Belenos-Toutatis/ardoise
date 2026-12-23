@@ -380,3 +380,51 @@ fn a_label_that_could_not_be_written_is_written_with_the_next_samples() {
     assert_eq!(left.len(), 1);
     assert_eq!(Path::new(&left[0].path), path);
 }
+
+/// Opens `path` as a player does: nobody can remove it meanwhile.
+#[cfg(windows)]
+fn play(path: &Path) -> File {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const FILE_SHARE_READ: u32 = 1;
+    OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
+        .unwrap()
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_being_played_stays_announced_when_the_user_removes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = live(dir.path()).complete(&clip(100)).unwrap();
+    let path = kept.path().to_owned();
+    drop(kept);
+    let file = path.file_name().unwrap().to_str().unwrap();
+    let player = play(&path);
+    left_sound(dir.path(), file).unwrap().delete().unwrap_err();
+    assert_eq!(left_behind(dir.path()).len(), 1);
+    drop(player);
+    left_sound(dir.path(), file).unwrap().delete().unwrap();
+    assert_eq!(names(dir.path()), Vec::<String>::new());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_being_played_when_its_notes_have_it_goes_later_without_being_announced() {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = live(dir.path()).complete(&clip(100)).unwrap();
+    let path = kept.path().to_owned();
+    let player = play(&path);
+    kept.remove();
+    // It is there, and not taken for a lost sound.
+    assert!(path.exists());
+    assert_eq!(left_behind(dir.path()), []);
+    let file = path.file_name().unwrap().to_str().unwrap();
+    assert!(left_sound(dir.path(), file).is_none());
+    assert_eq!(names(dir.path()).len(), 2);
+    // The next look, once the player is closed.
+    drop(player);
+    assert_eq!(left_behind(dir.path()), []);
+    assert_eq!(names(dir.path()), Vec::<String>::new());
+}

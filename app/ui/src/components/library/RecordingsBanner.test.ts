@@ -112,6 +112,23 @@ describe('recordings that did not reach their note', () => {
     expect(view.row(WRITING.file)).not.toBeNull();
   });
 
+  it('says that the only recording could not be removed, even when it is not listed any more', async () => {
+    mockNarration.kept = [LIVE];
+    vi.spyOn(api, 'keptRecordingSettle').mockImplementationOnce(async () => {
+      mockNarration.kept = [];
+      throw { code: 'keptRecordingFailed', message: 'fichier ouvert' };
+    });
+    const view = await render();
+    await vi.waitFor(() => expect(view.banner()).toBeTruthy());
+    view.action('recording-delete', LIVE.file)!.click();
+    await tick();
+    view.action('recording-delete-yes', LIVE.file)!.click();
+    await vi.waitFor(() => expect(view.row(LIVE.file)).toBeNull());
+    expect(view.banner()!.querySelector('[role="alert"]')!.textContent).toContain('fichier ouvert');
+    view.banner()!.querySelector<HTMLButtonElement>('[data-action="recording-error-dismiss"]')!.click();
+    await vi.waitFor(() => expect(view.banner()).toBeNull());
+  });
+
   it('stops announcing one that stays', async () => {
     mockNarration.kept = [LIVE];
     const settle = vi.spyOn(api, 'keptRecordingSettle');
