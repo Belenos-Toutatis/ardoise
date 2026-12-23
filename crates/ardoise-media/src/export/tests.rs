@@ -1249,18 +1249,29 @@ fn temporary_files_are_hidden_next_to_the_destination() {
     let temp = temp_path_for(&dir.join("lesson.mp4"));
     assert_eq!(temp.parent(), Some(dir));
     let name = temp.file_name().unwrap().to_string_lossy().into_owned();
-    assert!(name.starts_with(".lesson.mp4."), "{name}");
-    assert!(name.ends_with(".part"), "{name}");
+    assert!(name.starts_with('.') && name.ends_with(".part"), "{name}");
     assert_ne!(temp_path_for(&dir.join("lesson.mp4")), temp);
-    // A long name is shortened to fit in 255 UTF-16 units.
-    let long = "é".repeat(300) + ".gif";
-    let name = temp_path_for(&dir.join(&long))
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
-    assert!(name.encode_utf16().count() <= 255);
-    assert!(name.ends_with(".part"));
+    // Windows' MP4 writer refuses a path of 260 characters: a name of any length gives a
+    // temporary one no longer than a usual file name.
+    let long = temp_path_for(&dir.join("Leçon ".repeat(40) + ".mp4"));
+    let name = long.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(name.encode_utf16().count() <= 30, "{name}");
+}
+
+/// What a killed export leaves in the library is cleaned up with the rest.
+#[test]
+fn an_abandoned_temporary_file_is_swept() {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = dir.path().join("lesson.mp4");
+    std::fs::write(&kept, b"video").unwrap();
+    let temp = temp_path_for(&kept);
+    std::fs::write(&temp, b"half").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert_eq!(
+        fsutil::sweep_stale_temp_files(dir.path(), Duration::ZERO),
+        1
+    );
+    assert!(!temp.exists() && kept.exists());
 }
 
 #[test]
