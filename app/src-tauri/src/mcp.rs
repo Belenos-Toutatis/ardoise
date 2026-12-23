@@ -61,17 +61,22 @@ impl Environment for AppEnvironment {
     fn library(&self) -> Result<Library, ToolError> {
         let state = current_state(&self.context);
         let Some(root) = state.library() else {
-            let detail = state
-                .settings_error()
-                .map(|error| format!(" ({error})"))
-                .unwrap_or_default();
-            return Err(ToolError::new(
-                "noLibrary",
-                format!(
-                    "no library is chosen on this computer ({}){detail}: open Ardoise once and choose one",
-                    state.machine()
+            return Err(match state.settings_error() {
+                Some(error) => ToolError::new(
+                    "settings",
+                    format!(
+                        "Ardoise's settings file {} cannot be read ({error}): the user must correct it or delete it",
+                        state.settings_path()
+                    ),
                 ),
-            ));
+                None => ToolError::new(
+                    "noLibrary",
+                    format!(
+                        "no library is chosen on this computer ({}): open Ardoise once and choose one",
+                        state.machine()
+                    ),
+                ),
+            });
         };
         Ok(Library::open(root)?)
     }
@@ -447,6 +452,16 @@ mod tests {
         AppEnvironment {
             context: Arc::new(context(dir)),
         }
+    }
+
+    #[test]
+    fn unreadable_settings_are_told_apart_from_a_library_never_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let environment = environment(dir.path());
+        let code = || environment.library().err().map(|error| error.code);
+        assert_eq!(code(), Some("noLibrary"));
+        std::fs::write(dir.path().join(SettingsStore::FILE_NAME), "[broken").unwrap();
+        assert_eq!(code(), Some("settings"));
     }
 
     #[test]

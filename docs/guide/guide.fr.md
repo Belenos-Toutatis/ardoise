@@ -207,7 +207,8 @@ continuer. Ardoise n'y peut rien : il faut demander une autorisation au service 
 ### Le fichier de réglages
 
 Vos réglages sont dans `ardoise.toml`, *à côté de `ardoise.exe`* : le fichier voyage avec le programme. Si ce
-dossier n'est pas accessible en écriture, Ardoise utilise `%APPDATA%\Ardoise\ardoise.toml`. Le chemin exact est
+dossier n'est pas accessible en écriture (clé USB protégée, partage en lecture seule), Ardoise utilise
+`%APPDATA%\Ardoise\ardoise.toml`, en partant des réglages du fichier d'à côté s'il y en a un. Le chemin exact est
 rappelé en bas de **Réglages**. Le fichier est du texte simple, mais il n'est pas nécessaire de le modifier à la
 main.
 

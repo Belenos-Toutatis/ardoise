@@ -194,7 +194,8 @@ Ardoise cannot do anything about it: ask your IT department for permission.
 ### The settings file
 
 Your settings are in `ardoise.toml`, *next to `ardoise.exe`*: the file travels with the program. If that folder is
-not writable, Ardoise uses `%APPDATA%\Ardoise\ardoise.toml`. The exact path is shown at the bottom of **Settings**.
+not writable (a write-protected USB stick, a read-only share), Ardoise uses `%APPDATA%\Ardoise\ardoise.toml`,
+starting from the settings of the file next to it if there is one. The exact path is shown at the bottom of **Settings**.
 The file is plain text, but you never need to edit it by hand.
 
 ### Starting Ardoise twice
