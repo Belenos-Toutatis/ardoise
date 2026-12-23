@@ -497,7 +497,7 @@ Restes connus, non corrigés : le PDF d'un export reste entier en mémoire avant
 
 **SPEC** : rien n'y est changé. La limite de 4 heures d'un enregistrement et la page écrite pour son seul son pourraient y figurer, si l'utilisateur le veut.
 
-## Q29 — Audit complet du 2026-12-23 : ce qui reste à décider — **à trancher**
+## Q29 — Audit complet du 2026-12-23 : ce qui restait à décider — **tranchée le 2026-12-23, à programmer**
 
 Un second audit de tout le code (dix-huit relectures), de l'affichage (mesuré dans le navigateur) et de l'exe (piloté au hasard, et des données au hasard données aux bibliothèques Rust) a relevé environ quatre-vingt-dix défauts. Ils sont corrigés, chacun avec son test quand il se laisse tester (branche `audit-2026-12`), et les corrections ont été relues à leur tour. Restent sept points qui sont des choix :
 
@@ -508,6 +508,16 @@ Un second audit de tout le code (dix-huit relectures), de l'affichage (mesuré d
 5. **Découper une note qui a une narration.** Le son reste entier dans la note d'origine (Ardoise le dit maintenant). Faut-il pouvoir couper aussi le son ?
 6. **Liste des raccourcis de la bibliothèque.** L'onglet Aide n'existe que dans l'éditeur et le mode direct ; la bibliothèque, qui a la plus longue liste, ne la montre que dans le guide (la phrase du guide est corrigée). L'ajouter ?
 7. **SPEC §4.1 (Q19)** dit qu'un changement de tablette ou de position tourne la page avec ce qui y est écrit. Exception mise en œuvre, à confirmer : l'encre écrite avec le stylet de l'ordinateur *avant* que la tablette se connecte reste à l'endroit, et la page prend la forme de celle de la tablette.
+
+Choix de l'utilisateur (2026-12-23), posés un par un avec leurs conséquences :
+
+1. *Fiche et tableau noir* : « cacher la fiche ». En direct, `B` montre une ardoise vide et l'image ou la page de PDF revient quand on l'éteint. Dans l'éditeur, une page à papier sombre couverte par une image opaque est traitée comme une page claire (surligneur). **À programmer.**
+2. *Encre blanche sans son papier sombre* : « la sortir en noir », à l'impression et dans les exports, sans option ; les autres couleurs ne changent pas, la note non plus. Conséquence acceptée : une image sans fond destinée à une diapositive sombre a aussi ses traits en noir. **À programmer.**
+3. *Tableau noir éteint sur une page qui a de la craie* : « montrer la craie en noir » sur le papier clair ou la fiche, et de nouveau en blanc sur l'ardoise ; la même règle que le point 2, à l'écran, au vidéoprojecteur, dans le partage et dans l'éditeur. **À programmer.**
+4. *Page restée sur la tablette, note supprimée pour de bon* : « laisser revenir ». Rien ne change.
+5. *Découper une note qui a une narration* : deux choix dans le panneau **Découper**. A : laisser le son entier dans la note d'origine (comme aujourd'hui). B : couper aussi le son, avec un curseur qui fait finir le premier son plus tard et commencer le second plus tôt, pour ne manquer aucune parole : le passage autour de la coupure est alors dans les deux notes. Ne vaut que pour une découpe à un instant ; une découpe par zone laisse le son entier. **À programmer.**
+6. *Raccourcis de la bibliothèque* : « l'ajouter » (une petite fenêtre avec la liste). **À programmer.**
+7. *Écriture d'avant la connexion de la tablette* : exception confirmée, elle reste à l'endroit. Déjà en place ; `SPEC.md` §4.1 le dit.
 
 Décisions du développeur prises pendant les corrections, à confirmer :
 
@@ -527,4 +537,4 @@ Décisions du développeur prises pendant les corrections, à confirmer :
 
 Restes connus, non corrigés : une longue impression ne peut pas être arrêtée depuis Ardoise ; un son dont des morceaux manquent (micro qui saute) avance un peu sur l'encre (le remplir de silence demande les horodatages d'un vrai micro, à essayer) ; un classeur supprimé dont le parent a été renommé depuis revient, à l'annulation, sous l'ancien nom du parent.
 
-**SPEC** : rien n'y est changé. Le point 7 et la copie du son sur le disque pourraient y figurer, si l'utilisateur le veut.
+**SPEC** : seule la phrase du point 7 y est ajoutée, avec l'accord de l'utilisateur. La copie du son sur le disque pourrait y figurer aussi, s'il le veut.
