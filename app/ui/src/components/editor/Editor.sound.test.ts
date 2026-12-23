@@ -236,6 +236,19 @@ describe('the Son tab outside a replay', () => {
     await vi.waitFor(() => expect(sound().querySelector('[data-slot="narration-none"]')?.textContent).toBe("Cette note n'a pas de narration."));
     expect(mockNarrationOf(path)).toBeNull();
   });
+
+  it('says why when the narration cannot be deleted, and keeps showing it', async () => {
+    setMockNarration(demoPath(TITLE), { durationMs: 2000, base: 'note', speed: 1, maxPauseMs: null, startMs: 5800 });
+    const { sound, action, notice, path } = await render();
+    vi.spyOn(api, 'deleteNarration').mockRejectedValue({ code: 'noteConflict', message: 'stamp' });
+    action('narration-delete')!.click();
+    await tick();
+    action('narration-delete-yes')!.click();
+    await vi.waitFor(() => expect(notice()?.textContent).toContain("La narration n'a pas pu être supprimée : la note a été modifiée entre-temps"));
+    expect(notice()?.getAttribute('role')).toBe('alert');
+    expect(sound().querySelector('[data-slot="narration-stored"]')?.textContent).toContain('Narration enregistrée dans la note');
+    expect(mockNarrationOf(path)).not.toBeNull();
+  });
 });
 
 describe('a recording while writing', () => {
@@ -498,7 +511,7 @@ describe('a sound whose save failed', () => {
   it('stays kept with the strokes: the conflict banner, the unsaved state, the line in Son', async () => {
     const { q, status, notice, sound, path } = await failedSave();
     expect(notice()?.getAttribute('role')).toBe('alert');
-    expect(q('.banner.error')?.textContent).toContain('la note a été modifiée entre-temps');
+    expect(q('.banner.error')?.textContent).toContain('Cette note a été modifiée ailleurs');
     expect(status()).toBe('Modifications non enregistrées');
     expect(sound().querySelector('[data-slot="narration-staged"]')?.textContent).toBe(
       'Le son est gardé en mémoire : il ira dans la note à son prochain enregistrement.',

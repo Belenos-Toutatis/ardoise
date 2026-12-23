@@ -342,7 +342,8 @@
   let customColors = $state.raw<Rgba[]>(loadCustomColors());
   let saving = $state(false);
   let saveError = $state<string | null>(null);
-  let conflict = $state<string | null>(null);
+  /** A save was refused because the note's file changed, or is no longer there. */
+  let conflict = $state<DiskChange | null>(null);
   let titleError = $state<string | null>(null);
   let disk = $state<DiskChange | null>(null);
   let notice = $state<string | null>(null);
@@ -353,6 +354,8 @@
   let printing = $state.raw<ExportSource[] | null>(null);
   let copying = $state(false);
   let leaving = $state(false);
+  /** « Enregistrer et … » was answered: the save runs, then what was asked is done. The question takes no other answer. */
+  let answered = $state(false);
   /** Another note was asked for while this one has changes: the path to open once answered. */
   let switching = $state<string | null>(null);
   /** Set when the open note is a revision (a retouched copy made by an assistant): its account and its source. */
@@ -690,6 +693,7 @@
     // Unsaved edits are never dropped silently, nor writes still queued (opening drops them).
     if (doc && (dirty || titleEdited())) {
       switching = next;
+      closing = false;
       resuming = false;
       leaving = true;
     } else if (pendingWrites > 0) {
@@ -970,7 +974,8 @@
   function writeFailed(error: unknown) {
     const code = typeof error === 'object' && error !== null && 'code' in error ? (error as { code: unknown }).code : null;
     // The file changed or went away: the edits are kept, and can be saved as a copy.
-    if (code === 'noteConflict' || code === 'noteNotFound') conflict = errorMessage(error);
+    if (code === 'noteConflict') conflict = 'changed';
+    else if (code === 'noteNotFound') conflict = 'missing';
     else saveError = errorMessage(error);
   }
 
@@ -1444,7 +1449,9 @@
     }
     if (windowClose.destroy) {
       if (dirty || titleEdited()) {
+        // The last request is the one the question is about.
         closing = true;
+        switching = null;
         resuming = false;
         leaving = true;
       } else {
@@ -1457,7 +1464,10 @@
   async function closeWindow() {
     closing = false;
     leaving = false;
+    const failures = renameFailures;
     await settled();
+    // A rename that failed meanwhile: the window stays, its error in view.
+    if (renameFailures !== failures) return;
     // The setting is kept before the window goes (a failed write is reported, and the window closes anyway).
     await shapesSaver.flush();
     alive = false;
@@ -1465,18 +1475,22 @@
   }
 
   async function saveAndLeave() {
-    const fromWindow = closing;
-    const target = switching;
-    const resume = resuming;
+    if (answered) return;
+    answered = true;
     const failures = renameFailures;
     const ok = await save();
     await settled();
+    // Read now: the window may have been asked to close, or another note opened, while the save ran.
+    const fromWindow = closing;
+    const target = switching;
+    const resume = resuming;
+    answered = false;
     leaving = false;
     closing = false;
     switching = null;
     resuming = false;
     // Nothing leaves while the save or the rename failed: their error stays in view.
-    if (!ok || renameFailures !== failures) return;
+    if (!ok || renameFailures !== failures) return followedHere();
     if (target !== null) moveTo(target);
     else if (fromWindow) await closeWindow();
     else if (resume) close(goLive);
@@ -1487,31 +1501,31 @@
     void drafts.discard(noteId);
     // « Ne pas enregistrer »: a sound kept for the note goes with its changes.
     void dropStaged();
+    const fromWindow = closing;
     const target = switching;
     const resume = resuming;
+    leaving = false;
+    closing = false;
     switching = null;
     resuming = false;
-    if (resume) {
-      leaving = false;
-      close(goLive);
-    } else if (target !== null) {
-      leaving = false;
-      moveTo(target);
-    } else if (closing) void closeWindow();
-    else {
-      leaving = false;
-      close();
-    }
+    if (resume) close(goLive);
+    else if (target !== null) moveTo(target);
+    else if (fromWindow) void closeWindow();
+    else close();
   }
 
   function stay() {
-    const wanted = switching;
+    if (answered) return;
     leaving = false;
     closing = false;
     resuming = false;
     switching = null;
-    // The library screen asked for another note: it goes back to following this one.
-    if (wanted !== null) notifySaved(currentPath);
+    followedHere();
+  }
+
+  /** This note stays: a library screen that asked for another one goes back to following it. */
+  function followedHere() {
+    if (path !== currentPath) notifySaved(currentPath);
   }
 
   // --- Tools and style -------------------------------------------------------------------
@@ -2002,7 +2016,8 @@
 
   /** Whether the editing keys are free to act now (no dialog, split panel or replay). */
   function canEditNow(target: EventTarget | null): boolean {
-    return !!doc && !leaving && !equationAsk && !offer && !exporting && !video && !split && !replaying && !share.panelOpen && !isTyping(target);
+    if (!doc || leaving || equationAsk || offer || exporting || printing || video || revisionDialog || share.panelOpen || modalOpen()) return false;
+    return !split && !replaying && !isTyping(target);
   }
 
   /** Pastes strokes and text frames from the clipboard as one undoable step (the copies are then selected). */
@@ -2074,12 +2089,15 @@
 
   /** The selection panel's Paste button (or the Ctrl+V key, `quiet`: without a word when the clipboard is not ours). */
   async function pasteFromClipboard(quiet = false) {
+    const gen = generation;
     let text = '';
     try {
       text = await navigator.clipboard.readText();
     } catch {
       return showNotice(t('editor.clipboard.failed'), true);
     }
+    // Asked for the page as it was: not for another note, nor under a replay or the split panel, opened while it was read.
+    if (gen !== generation || locked) return;
     const content = decodeClipboard(text);
     if (content) pasteDecoded(content.strokes, content.objects);
     else if (!quiet) showNotice(t('editor.clipboard.nothing'));
@@ -2170,12 +2188,34 @@
     return items;
   }
 
-  /** Puts a background image, switching the note's orientation first when the user asked to (one undoable step). */
+  /**
+   * Puts a background image, switching the note's orientation first when the user asked to (one undoable step). While a
+   * text frame or a bookmark is typed (the image was long to prepare), the typing goes on and the image is the step before
+   * it: the typing starts from the note that has the image.
+   */
   function setImage(image: BackgroundImage, pixels: PixelsRef, orientation?: Orientation) {
-    if (!doc) return;
-    const base = orientation ? setOrientation(doc, orientation) : doc;
-    const next = setBackgroundImage(base, image, pixels);
-    changeFormat(next);
+    if (!doc || !history || locked) return;
+    const put = (to: Doc) => setBackgroundImage(orientation ? setOrientation(to, orientation) : to, image, pixels);
+    const typing = textEdit ?? bookmarkEdit;
+    if (!typing) return changeFormat(put(doc));
+    const base = put(typing.base);
+    history = replacePresent(commit(replacePresent(history, typing.base), base), put(doc));
+    if (textEdit) textEdit = { ...textEdit, base };
+    else if (bookmarkEdit) bookmarkEdit = { ...bookmarkEdit, base };
+  }
+
+  /**
+   * An image starts to be prepared for this note: the answer tells, once it is ready, whether it may still be put here. Not on
+   * another note opened meanwhile, nor under a replay or the split panel: a notice says it was not put.
+   */
+  function claimImage(): (name: string) => boolean {
+    const gen = generation;
+    return (name) => {
+      if (!alive) return false;
+      const why = gen !== generation ? 'background.editor.otherPage' : locked ? 'background.editor.pageLocked' : null;
+      if (why !== null) showNotice(t(why, { name }), true);
+      return why === null;
+    };
   }
 
   /** The panel's values change (live): the preview follows, and they are kept soon. */
@@ -2636,7 +2676,7 @@
         dropNarrationSound();
         showNotice(t('narration.stored.deleted'));
       } catch (error) {
-        narrationError = t('narration.stored.deleteFailed', { message: errorMessage(error) });
+        showNotice(t('narration.stored.deleteFailed', { message: errorMessage(error) }), true);
       }
     }, undefined);
     await loadNarration();
@@ -2983,8 +3023,7 @@
   {#if conflict}
     <div class="banner error editor-banner" role="alert">
       <strong>{t('editor.conflictTitle')}</strong>
-      <p>{conflict}</p>
-      <p>{t('editor.conflictHint')}</p>
+      <p>{conflict === 'missing' ? t('editor.conflictMissing') : t('editor.conflictChanged')}</p>
       <button type="button" class="button small-button primary" disabled={saving || recorder.busy} onclick={saveCopy}>{t('editor.saveCopy')}</button>
       <button type="button" class="button small-button" onclick={() => (conflict = null)}>{t('editor.dismiss')}</button>
     </div>
@@ -3169,6 +3208,7 @@
               image={doc.note.backgroundImage}
               pixels={doc.backgroundPixels}
               disabled={locked}
+              claim={claimImage}
               onset={(image, pixels, orientation) => setImage(image, pixels, orientation)}
               onturn={(direction) => change(rotateBackgroundImage(doc!, direction))}
               onfit={(fit) => change(setImageFit(doc!, fit))}
@@ -3384,13 +3424,13 @@
     <Modal title={t('editor.leave.title')} onclose={stay} role="alertdialog">
       <p>{t('editor.leave.message')}</p>
       <div class="actions">
-        <button type="button" class="button primary" data-autofocus onclick={saveAndLeave} disabled={saving}>
+        <button type="button" class="button primary" data-autofocus onclick={saveAndLeave} disabled={saving || answered}>
           {resuming ? t('editor.leave.saveResume') : switching !== null ? t('editor.leave.saveSwitch') : closing ? t('editor.leave.saveClose') : t('editor.leave.save')}
         </button>
-        <button type="button" class="button danger" onclick={discardAndLeave}>
+        <button type="button" class="button danger" onclick={discardAndLeave} disabled={answered}>
           {resuming ? t('editor.leave.discardResume') : switching !== null ? t('editor.leave.discardSwitch') : closing ? t('editor.leave.discardClose') : t('editor.leave.discard')}
         </button>
-        <button type="button" class="button" onclick={stay}>{t('editor.leave.cancel')}</button>
+        <button type="button" class="button" onclick={stay} disabled={answered}>{t('editor.leave.cancel')}</button>
       </div>
     </Modal>
   {/if}

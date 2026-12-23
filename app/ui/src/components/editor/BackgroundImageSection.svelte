@@ -38,6 +38,7 @@
     disabled = false,
     offerOrientation = true,
     hint,
+    claim,
     onset,
     onturn,
     onfit,
@@ -53,6 +54,11 @@
     offerOrientation?: boolean;
     /** The sentence under the title (default: the editor's). */
     hint?: string;
+    /**
+     * Called when a file starts to be prepared (it may take seconds): the answer says, once the file named `name` is ready,
+     * whether it may still be put, having told the user why not. Absent: it always may.
+     */
+    claim?: () => (name: string) => boolean;
     /** The image to put; `orientation` when the note's orientation is to switch in the same step (the image is placed on the switched page). */
     onset: (image: BackgroundImage, pixels: PixelsRef, orientation?: Orientation) => void | Promise<void>;
     /** The image alone turned a quarter turn. */
@@ -76,16 +82,18 @@
 
   async function choose() {
     error = null;
+    const allowed = claim?.();
     const path = await pickBackgroundFile(t('background.editor.pickTitle'), t('background.fileFilter'));
     if (!path) return;
     busy = true;
     try {
       const source = await api.inspectBackgroundFile(path);
+      if (allowed && !allowed(source.name)) return;
       if (source.kind === 'pdf' && source.pages.length > 1) {
         pending = { path, source, page: 1 };
         return;
       }
-      await place(path, source.kind === 'pdf' ? 1 : undefined);
+      await place(path, source.kind === 'pdf' ? 1 : undefined, allowed);
     } catch (e) {
       error = errorMessage(e);
     } finally {
@@ -93,11 +101,12 @@
     }
   }
 
-  async function place(path: string, pdfPage?: number) {
+  async function place(path: string, pdfPage?: number, allowed = claim?.()) {
     error = null;
     busy = true;
     try {
       const staged = await api.stageBackgroundImage(path, pdfPage);
+      if (allowed && !allowed(staged.name)) return;
       pending = null;
       const orientation = orientationOf(staged);
       if (offerOrientation && staged.width !== staged.height && orientation !== orientationOf(page)) {
@@ -152,10 +161,10 @@
       })}
     </p>
     <div class="pane-actions">
-      <button type="button" class="button small-button primary" data-action="background-switch-orientation" onclick={() => answer(true)}>
+      <button type="button" class="button small-button primary" data-action="background-switch-orientation" {disabled} onclick={() => answer(true)}>
         {t('background.editor.switchOrientation', { orientation: t(`editor.page.${offer.orientation}Lower`) })}
       </button>
-      <button type="button" class="button small-button" data-action="background-keep-orientation" onclick={() => answer(false)}>
+      <button type="button" class="button small-button" data-action="background-keep-orientation" {disabled} onclick={() => answer(false)}>
         {t('background.editor.keepOrientation', { orientation: t(`editor.page.${current}Lower`) })}
       </button>
       <button type="button" class="button small-button" onclick={() => (offer = null)}>{t('background.editor.cancel')}</button>

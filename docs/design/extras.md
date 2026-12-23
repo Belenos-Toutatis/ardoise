@@ -266,6 +266,10 @@ and the `mock-*.ts` stand-ins, `locales/fr.json` and `locales/en.json` (each par
   megapixels or 256 MB, a PDF of more than 512 MB or 10 000 pages: its sentence names both),
   `backgroundDamaged`, `backgroundUnreadable`, `backgroundMissing`, `pdfUnsupported`, `pdfEncrypted`,
   `pdfNoSuchPage`, `pdfPreviewClosed`.
+- **An image that is ready late**: importing takes seconds, during which the editor may open another page, the replay or
+  the split panel. The editor claims the image when the choice starts (`claimImage`, the `claim` property of
+  `BackgroundImageSection.svelte`); once ready it is put only on that same page, open for changes, else a notice says it was
+  not. While a text frame or a bookmark is typed, the typing goes on and the image is the undo step before it.
 - **Choosing the page of a PDF** (`PdfPagePicker.svelte`, used by `BackgroundImageSection.svelte` in the editor's and
   live mode's Fond tab; Rust side `pdf_preview.rs`): a radio group of page thumbnails, two to a row, the number under
   each (one tab stop, arrows, Home and End; a number field from 8 pages). The thumbnails come from the same Windows

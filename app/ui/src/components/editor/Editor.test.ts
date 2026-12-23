@@ -307,7 +307,7 @@ describe('note editor', () => {
     await vi.waitFor(() => expect(target.querySelector('[role="alert"]')).toBeTruthy());
     const banner = target.querySelector('[role="alert"]')!.textContent ?? '';
     expect(banner).toContain("Vos modifications n'ont pas été enregistrées");
-    expect(banner).toContain('la note a été modifiée entre-temps');
+    expect(banner).toContain('Cette note a été modifiée ailleurs');
     expect(onsaved).not.toHaveBeenCalled();
     expect(status()).toBe('Modifications non enregistrées');
     expect(mockLibrary().notes.get(path)!.note.strokes).toHaveLength(1);
@@ -829,7 +829,7 @@ describe('note editor', () => {
     await drag(line(5000, 15000, 15000));
     mockLibrary().notes.delete(path);
     button('Enregistrer').click();
-    await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain("n'existe plus"));
+    await vi.waitFor(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain("n'est plus dans la bibliothèque"));
     button('Enregistrer comme copie').click();
     await vi.waitFor(() => expect(onsaved).toHaveBeenCalled());
     const copy = mockLibrary().notes.get(onsaved.mock.calls[0][0] as string)!;
