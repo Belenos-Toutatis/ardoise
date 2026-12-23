@@ -1817,6 +1817,7 @@
       "note": "Note “{title}”",
       "date": "{date}",
       "dateLength": "{date}, length {duration}",
+      "cut": "This file has only the beginning of the recording: there was not enough room left on the disk.",
       "show": "Show in File Explorer",
       "keep": "Stop mentioning it",
       "keepHint": "The file stays where it is; Ardoise no longer mentions it.",

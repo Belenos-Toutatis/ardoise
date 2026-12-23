@@ -187,6 +187,7 @@ fn a_sound_is_left_behind_once_nobody_holds_it() {
             note: None,
             started_at,
             duration_ms: Some(1_000),
+            cut: false,
         }]
     );
     assert_eq!(
@@ -459,6 +460,56 @@ fn a_disk_almost_full_is_left_to_the_pages_and_the_file_goes_on_once_there_is_ro
 }
 
 #[test]
+fn a_file_that_ran_out_of_room_says_so_until_it_has_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let sound = ramp(0, 3_000);
+    let read = |up_to: usize| {
+        let sound = sound[..up_to].to_vec();
+        move |from: usize, max: usize| {
+            let end = sound.len().min(from + max);
+            sound.get(from..end).unwrap_or_default().to_vec()
+        }
+    };
+    let mut recording = live(dir.path());
+    // Its label, locked by this process, can be read by others only once it is let go.
+    let label = |recording: &Recording| recording.growing.as_ref().unwrap().kept.what.cut;
+    recording.catch_up(read(1_000)).unwrap();
+    assert!(!label(&recording));
+    recording.free_space = |_| Some(0);
+    recording.catch_up(read(2_000)).unwrap_err();
+    assert!(label(&recording));
+    // Killed now, the file is announced as cut short.
+    drop(recording);
+    let left = left_behind(dir.path());
+    assert!(left[0].cut, "{left:?}");
+
+    let mut recording = live(dir.path());
+    recording.catch_up(read(1_000)).unwrap();
+    recording.free_space = |_| Some(0);
+    recording.catch_up(read(2_000)).unwrap_err();
+    recording.free_space = |_| None;
+    recording.catch_up(read(3_000)).unwrap();
+    assert!(!label(&recording));
+}
+
+#[test]
+fn the_end_of_a_long_recording_leaves_the_room_its_notes_need() {
+    // Two hours at 64 kbit/s: 57.6 MB, twice.
+    let two_hours = 2 * 3_600 * NARRATION_SAMPLE_RATE as usize;
+    assert_eq!(
+        last_free_space_floor(two_hours),
+        LAST_FREE_SPACE_FLOOR + 2 * 57_600_000
+    );
+    assert_eq!(last_free_space_floor(0), LAST_FREE_SPACE_FLOOR);
+
+    // A minute, 480 kB encoded: the disk has room for it, not for the file too.
+    let dir = tempfile::tempdir().unwrap();
+    let minute = clip(60 * NARRATION_SAMPLE_RATE as usize);
+    let recording = live(dir.path()).with_free_space(|_| Some(LAST_FREE_SPACE_FLOOR + 900_000));
+    assert!(recording.complete(&minute).is_none());
+}
+
+#[test]
 fn the_end_of_a_recording_takes_the_room_there_is_and_says_what_it_could_not_keep() {
     let dir = tempfile::tempdir().unwrap();
     let whole = clip(2_000);
@@ -475,6 +526,11 @@ fn the_end_of_a_recording_takes_the_room_there_is_and_says_what_it_could_not_kee
     let kept = recording.complete(&whole).unwrap();
     assert_eq!(wav_samples(kept.path()), ramp(0, 480));
     assert_eq!(kept.cut(), Some(Duration::from_millis(10)));
+    // So does its label, for whoever announces it at the next start.
+    drop(kept);
+    let left = left_behind(dir.path());
+    assert_eq!(left.len(), 1, "the first one is still held: {left:?}");
+    assert!(left[0].cut);
 
     // Nothing at all.
     let recording = live(dir.path()).with_free_space(|_| Some(0));

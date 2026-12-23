@@ -1817,6 +1817,7 @@
       "note": "Note « {title} »",
       "date": "{date}",
       "dateLength": "{date}, durée {duration}",
+      "cut": "Ce fichier n'a que le début de l'enregistrement : le disque n'avait plus assez de place.",
       "show": "Afficher dans l'Explorateur",
       "keep": "Ne plus signaler",
       "keepHint": "Le fichier reste où il est ; Ardoise n'en parle plus.",

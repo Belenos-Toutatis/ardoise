@@ -1988,7 +1988,7 @@ la bibliothèque l'annonce : « Enregistrements du micro qui n'ont pas entièrem
 fichier, un son au format WAV ou Opus. Pour chacun : **Afficher dans l'Explorateur**, **Ne plus signaler** (le fichier
 reste où il est) ou **Supprimer** (Ardoise demande confirmation). S'il reste moins de 500 Mo sur le disque,
 l'enregistrement continue, mais sans cette copie : la place est laissée à vos notes. À la fin de l'enregistrement, le
-fichier est complété avec la place qui reste ; si tout n'y tient pas et qu'une partie du son n'a rejoint aucune note,
+fichier est complété avec la place dont vos notes n'ont pas besoin ; si tout n'y tient pas et qu'une partie du son n'a rejoint aucune note,
 Ardoise dit combien le fichier en a gardé.
 
 Un enregistrement dure au plus 4 heures (s'il est resté lancé à la fin d'un cours, par exemple) : il s'arrête alors de
