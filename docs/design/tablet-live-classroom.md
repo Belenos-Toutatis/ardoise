@@ -593,7 +593,10 @@ window calls `exit(0)` on `WM_ENDSESSION`, so the unattached narration and up to
   copy for what the library refuses), then the file of the recording under way completed (it is written as the recording goes, so
   only its last seconds are missing: `media.md`, "A recording is on the disk while it runs"; encoding hours of sound takes far longer
   than the budget), then its pages as usual, written again, and the file removed. Last the tablet. The main window closing takes the
-  same order (`main_window_closed`), with 10 s. A recording of the editor has its file completed, and blocks the shutdown like
+  same order (`main_window_closed`), with 10 s. A library that has not taken the pages after 1 s (`LIBRARY_PATIENCE`: a network or
+  USB drive that stalls) is not waited for: they are copied to `live-backup` meanwhile, and the copies removed if it takes them in
+  the end. Closing the window waits for that past its 10 s (`INK_BUDGET`, 60 s): the ink is in one place or the other before Ardoise
+  ends, while the sound has its file. A recording of the editor has its file completed, and blocks the shutdown like
   live mode does.
 - **Tested** without a shutdown: the order, the copy, the budget (`run_within`), and the window procedure on real hidden windows with
   messages sent as Windows sends them (answers, critical, the end called off, once for two windows). **Not tested**: a real shutdown,
