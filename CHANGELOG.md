@@ -10,6 +10,7 @@ Son et narration :
 
 - **Un enregistrement du micro est copié sur le disque pendant qu'il a lieu** (sauf s'il reste moins de 500 Mo libres). Avant, il n'existait qu'en mémoire jusqu'à la fin de son encodage : une panne de batterie, un plantage ou une fermeture trop rapide faisait perdre le son de toute la leçon. La bibliothèque signale au démarrage un son qui n'a pas rejoint sa note, avec **Afficher dans l'Explorateur**, **Ne plus signaler** et **Supprimer**.
 - « Terminer » et la croix de la fenêtre attendent que le son de la séance ait rejoint ses notes, et le disent ; « Fermer maintenant » garde le son dans un fichier. Démarrer une nouvelle séance ne fait plus perdre le son de la précédente.
+- Quand le disque est presque plein, la fin d'un enregistrement utilise la place qui reste, et Ardoise dit ce qui a pu être gardé. « Terminer » ne ferme plus le mode direct sans dire qu'une partie du son est perdue.
 - Le son dit devant une page sans tracé n'est plus perdu : au-delà de quelques secondes, l'enregistrement entier est gardé dans un fichier, signalé dans la bibliothèque.
 - « Réessayer » demande avant de remplacer la narration de la note ouverte et dit dans quelle note l'enregistrement a été fait ; la narration ainsi ajoutée n'est plus écrasée à l'enregistrement suivant.
 - Un micro qui ne donne aucun son pendant un enregistrement est signalé quel que soit l'onglet ouvert (point orange sur **Son**), en direct comme dans l'éditeur. Windows prévient avant de s'arrêter pendant un enregistrement dans l'éditeur.
