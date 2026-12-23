@@ -334,6 +334,15 @@
     line-height: 1.5;
   }
 
+  /* The code form on a low phone screen: centred while it fits, else scrolled from its top. */
+  .viewer[data-screen='code'] {
+    overflow-y: auto;
+  }
+
+  .viewer[data-screen='code'] > :global(*) {
+    margin-block: auto;
+  }
+
   .viewer.idle,
   .viewer.idle :global(*) {
     cursor: none !important;

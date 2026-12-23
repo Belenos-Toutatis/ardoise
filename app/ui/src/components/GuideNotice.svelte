@@ -45,6 +45,11 @@
     box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
   }
 
+  .guide-notice .button {
+    flex: none;
+    white-space: nowrap;
+  }
+
   /* An error keeps the danger colour of the text, on the same surface. */
   .guide-notice.error {
     color: var(--danger);

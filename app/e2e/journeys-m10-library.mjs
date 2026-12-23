@@ -217,7 +217,7 @@ export const libraryJourneys = [
 
       await check(`« ${l('library.binder.rename')} » : « Perso » devient « ${newName} », le dossier aussi`, async () => {
         await app.click('.sidebar .nav-row:has([data-binder="Perso"]) .menu .icon-button');
-        await app.click('.sidebar .menu-list button', l('library.binder.rename'));
+        await app.click('.menu-list button', l('library.binder.rename'));
         await app.waitFor(`document.activeElement?.closest('.binder-editor') !== null`, 'the name field');
         await app.key('a', { ctrl: true });
         await app.type(newName);
@@ -230,7 +230,7 @@ export const libraryJourneys = [
 
       await check('le renommer comme « Classe » est refusé, rien ne bouge', async () => {
         await app.click(`.sidebar .nav-row:has([data-binder="${newName}"]) .menu .icon-button`);
-        await app.click('.sidebar .menu-list button', l('library.binder.rename'));
+        await app.click('.menu-list button', l('library.binder.rename'));
         await app.waitFor(`document.activeElement?.closest('.binder-editor') !== null`, 'the name field');
         await app.key('a', { ctrl: true });
         await app.type('Classe');
@@ -243,7 +243,7 @@ export const libraryJourneys = [
 
       await check(`« ${l('library.binder.delete')} » : la confirmation annonce 2 notes, puis le dossier disparaît`, async () => {
         await app.click(`.sidebar .nav-row:has([data-binder="${newName}"]) .menu .icon-button`);
-        await app.click('.sidebar .menu-list button', l('library.binder.delete'));
+        await app.click('.menu-list button', l('library.binder.delete'));
         const expected = plural(app.language, 'library.binder.confirm', 2, { name: newName });
         await app.waitFor(`document.querySelector('.binder-confirm')?.textContent.includes(${JSON.stringify(expected)})`, 'the confirmation');
         await app.click('.binder-confirm button', l('library.binder.deleteDo'));

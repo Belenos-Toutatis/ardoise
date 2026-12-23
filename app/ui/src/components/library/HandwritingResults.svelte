@@ -60,6 +60,8 @@
     max-height: 9.5rem;
     overflow-y: auto;
     display: grid;
+    /* A column no wider than the list, whatever the titles: they are cut, the found words stay. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.2rem;
   }
 
@@ -84,11 +86,15 @@
   }
 
   .excerpt-title {
+    max-width: 45%;
+    overflow: hidden;
     font-weight: 600;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .excerpt-text {
+    min-width: 0;
     font-style: italic;
     color: var(--muted);
     overflow: hidden;

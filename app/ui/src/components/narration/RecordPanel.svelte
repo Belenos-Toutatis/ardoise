@@ -281,11 +281,6 @@
     font-size: 0.875rem;
   }
 
-  .button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
   .replaces {
     padding: 0.4rem 0.6rem;
     border-radius: 6px;

@@ -24,5 +24,5 @@ export default defineConfig(({ mode }) => ({
   resolve: mode === 'test' ? { conditions: ['browser'] } : undefined,
   // Half the processors: with one worker per core (the default), workers starting all at once
   // on a busy PC timed out ("Timeout waiting for worker to respond") during `cargo xtask check`.
-  test: { include: ['ui/src/**/*.test.ts'], environment: 'node', maxWorkers: '50%' },
+  test: { include: ['ui/src/**/*.test.ts'], environment: 'node', maxWorkers: '50%', setupFiles: ['ui/src/lib/test-setup.ts'] },
 }));

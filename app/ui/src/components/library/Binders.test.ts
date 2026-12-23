@@ -27,7 +27,8 @@ const binderOf = (title: string) => [...mockLibrary().notes.values()].find((s) =
 async function act(path: string, label: string) {
   const row = binderItem(path)!.closest('.nav-row')!;
   await ui!.click(row.querySelector('.menu .icon-button'));
-  await ui!.click(ui!.button(label, row));
+  // The menu is the window's, at the end of the document.
+  await ui!.click(ui!.button(label, document.querySelector('[role="menu"]')!));
 }
 
 describe('renaming a binder', () => {

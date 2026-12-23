@@ -148,8 +148,20 @@ code {
   cursor: pointer;
 }
 
-.button:hover {
+/* `:where` adds no weight: the background of a `.primary` button stays its own. */
+.button:hover:where(:not(:disabled)) {
   background: var(--surface-2);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The browser's own colour is too pale to read on some fields, in both themes. */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 .button:focus-visible,
@@ -162,11 +174,6 @@ select:focus-visible {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-text);
-}
-
-.button.primary:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 
 .button.ghost {
@@ -414,7 +421,7 @@ select {
 }
 
 .step.running .step-icon {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 85%, var(--text));
 }
 
 .step.failed .step-icon {
@@ -755,6 +762,37 @@ select {
   opacity: 1;
 }
 
+/* A binder's « ⋯ » and « + » stand over the end of its row, and take room from it only while they show: the name has
+   the whole row, and the counts stay in line with those of the other rows. */
+.nav-row {
+  position: relative;
+}
+
+.nav-row .add-sub,
+.nav-row .binder-menu {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  height: max-content;
+  margin-block: auto;
+}
+
+.nav-row .add-sub {
+  right: 0;
+}
+
+.nav-row .binder-menu {
+  right: 1.6rem;
+}
+
+.nav-row:not(:hover, :focus-within, :has([aria-expanded='true'])) :is(.add-sub, .binder-menu) {
+  pointer-events: none;
+}
+
+.nav-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .nav-item:has(~ .add-sub) {
+  padding-right: 3.8rem;
+}
+
 .binder-form {
   margin: 0.25rem 0 0.4rem 1.4rem;
 }
@@ -804,6 +842,7 @@ select {
 .empty-state {
   max-width: 34rem;
   margin: 10vh auto 0;
+  overflow-wrap: anywhere;
   text-align: center;
 }
 
@@ -837,7 +876,8 @@ select {
 
 /* The count of selected notes next to the view's title: the actions are in the menu of a card. */
 .selection-count {
-  color: var(--accent);
+  /* The accent alone is a little pale for small text on the window's background. */
+  color: color-mix(in srgb, var(--accent) 85%, var(--text));
   font-size: 0.875rem;
   font-weight: 600;
 }
@@ -883,6 +923,8 @@ select {
 }
 
 .chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 0.1rem 0.55rem;
   border: 0;
   border-radius: 999px;
@@ -1096,7 +1138,7 @@ select {
 }
 
 .star.on {
-  color: #d9a000;
+  color: #b07f00;
 }
 
 .card-menu {
@@ -1247,7 +1289,15 @@ select {
   font-weight: 600;
 }
 
-.row-actions {
+/* A long name without spaces wraps rather than push the buttons out of the window. */
+.trash-table tbody th,
+.trash-table tbody td:nth-child(2),
+.trash-table .row-question > span {
+  overflow-wrap: anywhere;
+}
+
+.row-actions,
+.row-question {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1273,7 +1323,8 @@ select {
 .button.primary.danger-fill {
   border-color: var(--danger);
   background: var(--danger);
-  color: #ffffff;
+  /* White on the light theme's red, dark on the dark theme's pale one. */
+  color: var(--accent-text);
 }
 
 /* Settings: tablet */
@@ -1396,9 +1447,16 @@ select {
   gap: 0.35rem;
 }
 
-.editor .button:disabled {
-  opacity: 0.5;
-  cursor: default;
+/* In a narrow window the status next to them wraps: the header keeps its height, so the page does not jump at the
+   first stroke. */
+.editor-top .top-actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.editor-top .status {
+  line-height: 1.25;
+  white-space: normal;
 }
 
 .editor .small-button {
@@ -1775,12 +1833,6 @@ select {
 
 .banner.notice {
   background: var(--surface-2);
-}
-
-.modal .button:disabled,
-.settings-section .button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .settings-section .choice {

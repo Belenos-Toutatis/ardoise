@@ -199,8 +199,7 @@ minutes). Il n'écrase jamais un fichier : un nom déjà pris reçoit « (2) ».
   classeur en PDF** dans Ardoise.
 - Les **images** n'ont pas les signets (ils sont à l'usage de l'éditeur).
 - Les fichiers `.txt`, Markdown et Word reprennent **le texte de l'écriture reconnue** (avec ses dessins pour Markdown
-  et Word), comme ceux de l'application ; les textes tapés et les équations n'y figurent pas : un assistant qui rédige
-  un document complet les lit à part et les ajoute lui-même.
+  et Word), puis les **textes tapés** et le code des **équations** des calques affichés, comme ceux de l'application.
 
 **Corriger la transcription** :
 

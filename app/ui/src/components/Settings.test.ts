@@ -94,15 +94,20 @@ describe('settings: tablet section', () => {
 
   it('forgets the tablet only after a confirmation', async () => {
     const { target, button } = await render('fr');
+    // As a browser does: the button pressed has the focus.
+    button('Oublier la tablette').focus();
     button('Oublier la tablette').click();
     await settle();
     expect(target.querySelector('[role="alertdialog"]')?.textContent).toContain('Oublier la tablette « Bamboo Slate » ?');
     expect(await api.tabletInfo()).not.toBeNull();
+    // Enter must not forget: the harmless button has the focus, and gives it back.
+    expect(document.activeElement?.textContent?.trim()).toBe('Annuler');
 
     button('Annuler').click();
     await settle();
     expect(target.querySelector('[role="alertdialog"]')).toBeNull();
     expect(await api.tabletInfo()).not.toBeNull();
+    expect(document.activeElement).toBe(button('Oublier la tablette'));
 
     button('Oublier la tablette').click();
     await settle();
@@ -193,6 +198,21 @@ describe('settings: tablet section', () => {
     // Interface language, theme, and the handwriting language (its own section).
     expect(target.querySelectorAll('select').length).toBe(3);
     expect(target.textContent).toContain('C:\\demo\\Ardoise');
+  });
+});
+
+describe('settings: a refused change', () => {
+  it('says why at the top of the panel, where it is in sight, not below the last section', async () => {
+    vi.spyOn(api, 'setTheme').mockRejectedValueOnce({ code: 'settings', message: 'disque plein' });
+    const { target } = await render('fr');
+    const theme = [...target.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'dark'))!;
+    theme.value = 'dark';
+    theme.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(theme.value).toBe('system');
+    const alert = target.querySelector('.panel > [role="alert"]')!;
+    expect(alert.textContent).toContain('Le fichier de réglages');
+    expect(alert.previousElementSibling?.classList.contains('panel-header')).toBe(true);
   });
 });
 
@@ -317,7 +337,8 @@ describe('settings: microphone', () => {
   it('reports a failure to remember it', async () => {
     vi.spyOn(api, 'setMicrophone').mockRejectedValueOnce({ code: 'settings', message: 'disque plein' });
     const { target, onchange } = await render('fr');
-    picker.props!.onchange('usb-2');
+    // The picker is told, to put its list back.
+    await expect(picker.props!.onchange('usb-2')).resolves.toBe(false);
     await settle();
     expect(onchange).not.toHaveBeenCalled();
     expect(target.querySelector('[role="alert"]')?.textContent).toContain('Le fichier de réglages ne peut pas être lu ou modifié');
@@ -445,6 +466,16 @@ describe('settings: OpenH264 backup encoder', () => {
       'Windows utilise encore OpenH264 : fermez puis relancez Ardoise, puis supprimez-le.',
     );
     expect((await api.openH264State()).status).toBe('installed');
+  });
+
+  it('ticks the box back when the permission cannot be saved', async () => {
+    setMockOpenH264({ status: 'installed', bytes: 860_000, allowed: true });
+    vi.spyOn(api, 'setOpenH264Allowed').mockRejectedValueOnce({ code: 'settings', message: 'disque plein' });
+    const { target } = await render('fr');
+    allow(target).click();
+    await settle();
+    expect(section(target).querySelector('[role="alert"]')).not.toBeNull();
+    expect(allow(target).checked).toBe(true);
   });
 
   it('allows, disallows and re-allows the installed encoder', async () => {

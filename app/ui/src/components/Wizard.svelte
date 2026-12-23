@@ -18,6 +18,14 @@
   /** Wacom Inkspace's notes found on this PC (`notes` null when the folder could not be read). */
   let inkspace = $state<{ notes: number | null } | null>(null);
   let importInkspace = $state(true);
+  let continueButton = $state<HTMLButtonElement>();
+
+  // Below what the choice of a folder adds (its content, the Inkspace offer): brought into view in a small window.
+  $effect(() => {
+    void inspection;
+    void inkspace;
+    continueButton?.scrollIntoView?.({ block: 'nearest' });
+  });
 
   onMount(() => {
     void (async () => {
@@ -103,7 +111,7 @@
     {/if}
 
     {#if chosen && inspection}
-      <button class="button primary" disabled={busy} onclick={confirm}>{t('common.continue')}</button>
+      <button bind:this={continueButton} class="button primary" disabled={busy} onclick={confirm}>{t('common.continue')}</button>
     {/if}
 
     {#if error}

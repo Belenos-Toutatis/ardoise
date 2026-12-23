@@ -30,6 +30,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { makeTemp } from './temp-dirs.mjs';
+import { readPlainSpaces } from './harness.mjs';
 import { fileURLToPath } from 'node:url';
 import { openTab } from './side-panel.mjs';
 
@@ -468,6 +469,7 @@ export async function startBrowser(exe, extraArgs = []) {
     await send('Runtime.enable');
     await send('Log.enable');
     await send('Page.enable');
+    await readPlainSpaces(send);
 
     browser.send = send;
     browser.navigate = (url) => send('Page.navigate', { url });

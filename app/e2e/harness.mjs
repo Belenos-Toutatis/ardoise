@@ -9,6 +9,25 @@ import { makeTemp, trackApp } from './temp-dirs.mjs';
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// The French catalogue puts non-breaking spaces before the punctuation (ui/src/lib/i18n-core.ts) where the journeys type
+// ordinary ones: what they read from a page comes back with ordinary spaces. What is drawn is unchanged.
+const PLAIN_SPACES = `(() => {
+  const plain = (s) => (typeof s === 'string' ? s.replace(/[\\u00a0\\u202f]/g, ' ') : s);
+  for (const [proto, name] of [[Node.prototype, 'textContent'], [HTMLElement.prototype, 'innerText']]) {
+    const own = Object.getOwnPropertyDescriptor(proto, name);
+    Object.defineProperty(proto, name, { ...own, get() { return plain(own.get.call(this)); } });
+  }
+  const attribute = Element.prototype.getAttribute;
+  Element.prototype.getAttribute = function (name) { return plain(attribute.call(this, name)); };
+})()`;
+
+/** Has a page give its texts with ordinary spaces, now and after a reload; `send` is its DevTools connection. */
+export async function readPlainSpaces(send) {
+  await send('Page.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: PLAIN_SPACES });
+  await send('Runtime.evaluate', { expression: PLAIN_SPACES });
+}
+
 /** A TCP port nobody listens on (asked of the system, then released): the share of a journey uses it, so two runs never collide. */
 export function freePort() {
   return new Promise((resolve, reject) => {
@@ -101,6 +120,7 @@ export async function startApp(exe, language, port, args = [], { settings = '', 
       pending.set(n, resolve);
       ws.send(JSON.stringify({ id: n, method, params }));
     });
+  await readPlainSpaces(send);
 
   const app = {
     dir,

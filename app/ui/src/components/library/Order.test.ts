@@ -558,7 +558,7 @@ describe('exporting and printing a binder', () => {
   async function chooseInBinderMenu(view: Ui, binder: string, label: string) {
     view.q(`[data-binder="${binder}"]`)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await view.settle();
-    await view.click(view.button(label, view.q('[role="menu"]')!));
+    await view.click(view.button(label, document.querySelector('[role="menu"]')!));
   }
 
   it('exports a binder as one PDF in its order, with a bookmark per note, and the sub-binders as an option', async () => {
@@ -660,7 +660,7 @@ describe('exporting and printing a binder', () => {
     const view = await render('fr', 3);
     view.q('[data-binder="Vide"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await view.settle();
-    const items = [...view.all('[role="menu"] [role="menuitem"]')];
+    const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')];
     const pdf = items.find((i) => i.textContent?.trim() === 'Exporter le classeur en PDF…')!;
     expect(pdf.getAttribute('aria-disabled')).toBe('true');
     const print = items.find((i) => i.textContent?.trim() === 'Imprimer le classeur…')!;

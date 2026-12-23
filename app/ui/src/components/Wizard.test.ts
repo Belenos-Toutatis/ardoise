@@ -73,6 +73,18 @@ describe('first-run wizard', () => {
     expect(onchange.mock.calls[0][0].library).toBe(FOLDER);
   });
 
+  it('brings « Continuer » into view once the folder is chosen', async () => {
+    setLocale('fr');
+    const shown: (string | undefined)[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.textContent?.trim());
+    };
+    const { button } = render(vi.fn());
+    button('Choisir un dossier').click();
+    await vi.waitFor(() => expect(shown).toContain('Continuer'));
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
   it('recognises a folder that already holds a library, in English', async () => {
     setLocale('en');
     await api.setLibrary(FOLDER);

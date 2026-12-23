@@ -278,6 +278,7 @@
         class="nav-item"
         class:drop={dropTarget === placeKey(binderPlace(node.path))}
         data-binder={node.path}
+        title={node.name}
         aria-current={current(view)}
         onclick={() => lib.setView(view)}
         ondragover={(event) => {
@@ -299,8 +300,10 @@
         <span class="count">{node.count}</span>
       </button>
       <span class="row-tool binder-menu">
+        <!-- Floating: the sidebar scrolls, and would cut a list of its own. -->
         <Menu
           bind:this={menus[node.path]}
+          floating
           label={t('library.binder.menu', { name: node.name })}
           items={[
             { id: 'rename', label: t('library.binder.rename'), onselect: () => (editing = { path: node.path, mode: 'rename' }) },

@@ -109,7 +109,7 @@ Les captures montrent le programme avec des notes de démonstration et une table
     il servira au sommaire du classeur et à la recherche (voir « Poser des signets », chapitre
     [8](#8-modifier-une-note)).
 
-11. **Enregistrez.** Rien n'est enregistré tant que vous ne cliquez pas sur **Enregistrer** (`Ctrl + S`) : l'état
+11. **Enregistrez.** L'encre et le contenu de la page ne sont enregistrés que lorsque vous cliquez sur **Enregistrer** (`Ctrl + S`) : l'état
     **Modifications non enregistrées** devient **Enregistrée**. Au besoin, donnez un titre à la note dans le champ
     **Titre de la note** (chapitre [8](#8-modifier-une-note)).
 
@@ -250,10 +250,11 @@ fenêtre d'Ardoise est ouverte.
 
 Ces dossiers sont propres à chaque ordinateur et ne sont jamais dans votre bibliothèque ni dans Nextcloud, sous
 `%LOCALAPPDATA%\Ardoise` : le dossier de WebView2 (`webview`), les miniatures (`thumbnails`), le texte reconnu pour la
-recherche (`handwriting`), l'encodeur OpenH264 si vous l'avez téléchargé (`codecs`), et trois dossiers de *copies de
+recherche (`handwriting`), l'encodeur OpenH264 si vous l'avez téléchargé (`codecs`), et quatre dossiers de *copies de
 secours* (`drafts` pour les modifications d'une note pas encore enregistrées, voir le chapitre 8, `live-backup` pour
 des pages du direct qui n'ont pas pu être écrites, `narration-backup` pour une narration qui n'a pas pu être ajoutée à
-sa note). Le dossier de WebView2, les miniatures et le texte reconnu se reconstruisent tout seuls ; ne supprimez les
+sa note, `blackboard-rescue` pour des pages du Xiaomi quand le dossier `_ardoise` de la bibliothèque ne peut pas être
+écrit). Le dossier de WebView2, les miniatures et le texte reconnu se reconstruisent tout seuls ; ne supprimez les
 copies de secours qu'après avoir vérifié que vous n'en avez plus besoin.
 
 ## 3. Premier démarrage
@@ -1310,7 +1311,7 @@ corbeille, `Ctrl + P` les imprime.
 ![Toutes les notes sélectionnées : cartes entourées de bleu, et leur menu ouvert avec « 3 notes sélectionnées » puis Déplacer vers…, Étiquettes…, Ajouter aux favoris, Exporter…, Imprimer…, Assembler…, Dupliquer, Tourner à gauche, Tourner à droite, Désélectionner, Mettre à la corbeille](images/fr/selection.webp)
 
 **Tourner à gauche** et **Tourner à droite** font pivoter *toutes* les notes sélectionnées d'un quart de tour, d'un coup. La feuille, l'écriture et l'image de fond tournent ensemble, exactement comme
-**Tourner la feuille avec l'écriture** dans l'éditeur (chapitre 8). Une barre indique l'avancement (« Rotation des notes :
+**Gauche** et **Droite** sous **Tourner et recadrer** dans l'éditeur (chapitre 8). Une barre indique l'avancement (« Rotation des notes :
 2 sur 5 »), **Arrêter** interrompt l'opération entre deux notes, et les notes qui n'ont pas pu être tournées sont
 listées avec la raison. Le message **Annuler** remet les notes dans leur sens (voir « La corbeille »).
 
@@ -1340,7 +1341,7 @@ de la première note est gardée.
 
 ### Chercher une note
 
-Tapez dans **Rechercher une note** : Ardoise cherche dans les *titres*, les *étiquettes*, les *signets*, les *textes tapés* (outil
+Tapez dans **Rechercher une note** : Ardoise cherche dans les *titres*, les *étiquettes*, les *noms des classeurs*, les *signets*, les *textes tapés* (outil
 **Texte**, et le code des équations, sur les calques affichés) et l'*écriture manuscrite*, sans tenir compte des accents ni des majuscules. Les notes trouvées grâce à l'écriture sont regroupées
 sous **Trouvé dans l'écriture manuscrite**. `Ctrl + F` place le curseur dans le champ, `Échap` l'efface.
 
@@ -1388,7 +1389,8 @@ sont pas modifiés. Les fichiers temporaires `.part` laissés par un arrêt brut
 
 Cliquez sur une carte pour ouvrir la note. En haut : **Bibliothèque** (retour), le **Titre de la note**, l'état
 (**Enregistrée** ou **Modifications non enregistrées**), **Annuler (Ctrl+Z)**, **Rétablir (Ctrl+Y)** et
-**Enregistrer** (`Ctrl + S`). *Rien n'est enregistré tant que vous ne cliquez pas sur Enregistrer* ; en quittant avec des
+**Enregistrer** (`Ctrl + S`). *Rien n'est enregistré tant que vous ne cliquez pas sur Enregistrer*, sauf le **titre** : il
+est écrit (et le fichier renommé) dès que vous quittez son champ, et **Revenir sans enregistrer** ne le rétablit pas. En quittant avec des
 modifications, Ardoise demande : **Enregistrer et revenir**, **Revenir sans enregistrer** ou **Rester**. Annuler et
 rétablir n'ont pas de limite pendant que la note est ouverte.
 
@@ -1756,8 +1758,8 @@ L'onglet **Page** du panneau de côté règle la feuille :
 - **Format de la feuille** : **A4**, **A5**, **Letter**, **Tablette** (216 × 297 mm, la page de la Bamboo Slate) ou
   **Personnalisé** (largeur et hauteur en millimètres, puis **Appliquer**). **Adapter l'écriture à la feuille** réduit ou
   agrandit l'écriture et l'image de fond avec la feuille, sans déformation.
-- **Tourner la feuille avec l'écriture** (**Gauche** ou **Droite**) : un quart de tour de tout ensemble, comme tourner
-  une feuille de papier.
+- **Tourner et recadrer**, **Gauche** ou **Droite** : un quart de tour de tout ensemble (la feuille avec l'écriture),
+  comme tourner une feuille de papier.
 - **Recadrer autour du contenu** (automatique) et **Recadrer à la main** (tracez le rectangle à garder).
 
 ### Image ou PDF de fond
@@ -2272,7 +2274,8 @@ le fichier `guide\assistant.fr.html`, et `guide\assistant.en.html` en anglais).
 ## 15. Vie privée
 
 - Vos notes restent dans *votre* dossier, sur vos ordinateurs. Ardoise n'a pas de compte et n'envoie rien nulle part.
-- Seule connexion sortante : le téléchargement d'OpenH264 chez Cisco, *seulement si vous le demandez*. Ardoise
+- Seule connexion sortante : le téléchargement d'OpenH264 chez Cisco, *seulement si vous le demandez* (sans le dossier
+  `guide`, `F1` ouvre en plus le guide sur GitHub, dans votre navigateur). Ardoise
   n'écoute sur aucun port réseau, sauf pendant un partage sur le réseau que *vous* avez lancé (chapitre 6), qui ne
   montre que la feuille partagée et s'arrête avec Ardoise.
 - La reconnaissance d'écriture est celle de Windows, hors connexion, et le texte reconnu reste dans un cache local à
@@ -2341,8 +2344,8 @@ permet de comprendre ce qui s'est passé.
 
 ## 17. Raccourcis clavier
 
-`F1` ouvre ce guide, partout dans la fenêtre principale. Ces raccourcis n'agissent pas quand vous tapez dans un champ de texte, sauf `F1` et ceux de **Fermer et quitter**. Chaque fenêtre
-montre aussi sa liste dans l'onglet **Aide** de son panneau de côté : c'est la même liste, que les tests de l'application
+`F1` ouvre ce guide, partout dans la fenêtre principale. Ces raccourcis n'agissent pas quand vous tapez dans un champ de texte, sauf `F1` et ceux de **Fermer et quitter**. L'éditeur et le mode
+direct montrent aussi leur liste dans l'onglet **Aide** de leur panneau de côté : c'est la même liste, que les tests de l'application
 comparent aux touches que la fenêtre traite vraiment.
 
 ### Les touches d'un navigateur
@@ -2440,5 +2443,5 @@ projection ; la fenêtre n'a pas d'autre touche.
 
 | Touches | Action |
 |---|---|
-| `Échap` | Fermer la fenêtre ouverte (export, impression, assemblage, import d'Inkspace…), où que soit le focus ; pas pendant une opération en cours, qu'il faut d'abord arrêter ou laisser finir |
+| `Échap` | Fermer la fenêtre ouverte (export, impression, assemblage, import d'Inkspace…), où que soit le focus. Pendant un export (images, PDF, texte ou vidéo), l'arrêter ; pendant une autre opération, rien : il faut d'abord l'arrêter ou la laisser finir |
 | `Échap` | Fermer le panneau **Réglages**, **Tablette** ou **Diagnostic** ; pas pendant un test de la tablette, qui s'arrête par son bouton |
