@@ -16,6 +16,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { makeTemp } from './temp-dirs.mjs';
+import { readPlainSpaces } from './harness.mjs';
 import { fileURLToPath } from 'node:url';
 
 const locales = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'src', 'locales');
@@ -88,12 +89,15 @@ async function devtools(port) {
     pending.get(data.id)?.(data);
     pending.delete(data.id);
   });
-  const evaluate = async (expression) => {
-    const reply = await new Promise((resolve) => {
+  const send = (method, params = {}) =>
+    new Promise((resolve) => {
       const n = ++id;
       pending.set(n, resolve);
-      ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
+      ws.send(JSON.stringify({ id: n, method, params }));
     });
+  await readPlainSpaces(send);
+  const evaluate = async (expression) => {
+    const reply = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (reply.result?.exceptionDetails) throw new Error(`page error: ${reply.result.exceptionDetails.exception?.description}`);
     return reply.result?.result?.value;
   };

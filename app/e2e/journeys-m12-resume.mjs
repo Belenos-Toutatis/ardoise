@@ -24,6 +24,7 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readPlainSpaces } from './harness.mjs';
 import { crc32, deflateRawSync, deflateSync, inflateRawSync } from 'node:zlib';
 import { assertNoBrowserProblem, findEdge, startBrowser } from './journeys-m11-share.mjs';
 import { openTab } from './side-panel.mjs';
@@ -351,6 +352,7 @@ export async function attach(port, predicate, what, timeout = 20_000) {
       pending.set(n, resolve);
       ws.send(JSON.stringify({ id: n, method, params }));
     });
+  await readPlainSpaces(send);
   const window = {
     async evaluate(expression) {
       const reply = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });

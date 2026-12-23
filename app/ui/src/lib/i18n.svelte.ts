@@ -1,8 +1,9 @@
 import en from '../locales/en.json';
 import fr from '../locales/fr.json';
-import { interpolate, lookup, lookupPlural, type Locale, type Messages } from './i18n-core';
+import { frenchSpacing, interpolate, lookup, lookupPlural, type Locale, type Messages } from './i18n-core';
 
-export const catalogs: Record<Locale, Messages> = { fr, en };
+/** The words of the Markdown and Word exports go into the user's files as written. */
+export const catalogs: Record<Locale, Messages> = { fr: frenchSpacing(fr, ['handwriting.export.labels']), en };
 
 let current = $state<Locale>('fr');
 
