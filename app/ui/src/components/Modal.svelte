@@ -39,18 +39,43 @@
   const titleId = `modal-title-${id}`;
   let dialog = $state<HTMLElement | null>(null);
 
-  const FOCUSABLE = 'button, input, select, textarea, [href], [tabindex]:not([tabindex="-1"])';
+  const FOCUSABLE = 'button, input, select, textarea, summary, [href], [tabindex]';
 
+  /** Whether `el` is on screen: not hidden, nor in the closed part of a `<details>`. */
+  function shown(el: HTMLElement): boolean {
+    if (getComputedStyle(el).visibility === 'hidden') return false;
+    for (let node = el; node !== dialog && node.parentElement; node = node.parentElement) {
+      if (node.hidden || getComputedStyle(node).display === 'none') return false;
+      const parent = node.parentElement;
+      if (parent instanceof HTMLDetailsElement && !parent.open && node !== parent.querySelector(':scope > summary')) return false;
+    }
+    return true;
+  }
+
+  /** A radio that Tab passes over: another one of its group is checked, and the arrows move between them. */
+  function passedOver(el: HTMLElement): boolean {
+    if (!(el instanceof HTMLInputElement) || el.type !== 'radio' || el.checked || !el.name) return false;
+    return [...(dialog?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? [])].some(
+      (other) => other.name === el.name && other.form === el.form && other.checked,
+    );
+  }
+
+  /** The stops of Tab inside the dialog, in order. `:disabled` also covers the controls of a disabled fieldset. */
   function focusable(): HTMLElement[] {
     return [...(dialog?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter(
-      (el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true',
+      (el) =>
+        !el.matches(':disabled') &&
+        el.getAttribute('tabindex') !== '-1' &&
+        el.getAttribute('aria-hidden') !== 'true' &&
+        !passedOver(el) &&
+        shown(el),
     );
   }
 
   /** The focus went nowhere (the control that had it was disabled): back to the dialog. */
   function recoverFocus() {
     const active = document.activeElement;
-    const lost = !active || active === document.body || (active instanceof HTMLElement && dialog?.contains(active) && 'disabled' in active && active.disabled);
+    const lost = !active || active === document.body || (dialog?.contains(active) && active.matches(':disabled'));
     if (lost && document.hasFocus()) dialog?.focus();
   }
 
