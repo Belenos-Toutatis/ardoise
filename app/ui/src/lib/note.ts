@@ -382,6 +382,19 @@ export interface TabletInfo {
 
 export type ExportFormat = 'png' | 'jpg' | 'webp' | 'svg' | 'pdf';
 
+/** What the export and print dialogs need to know of a note before they offer their choices (`ExportFacts` in Rust). */
+export interface ExportFacts {
+  page: PageSize;
+  /** How many visible layers hold something an export draws: ink, typed text, an equation (not a bookmark). */
+  visibleLayers: number;
+  /** A hidden layer holds such content: the export leaves it out. */
+  hiddenContent: boolean;
+  /** The paper is slate or a dark colour. */
+  darkPaper: boolean;
+  /** Something the export draws is too light to be read on white, where it goes without its paper. */
+  lightInk: boolean;
+}
+
 export interface ExportOptions {
   /** Resolution of raster formats, 72..=600. */
   dpi: number;

@@ -19,16 +19,16 @@
     DPI_CHOICES,
     FORMATS,
     dpiFits,
+    exportFacts,
     exportStem,
     hasLayers,
     isRaster,
-    layerInk,
     loadChoice,
     saveChoice,
   } from '../lib/export-options';
   import { t } from '../lib/i18n.svelte';
   import type { SummaryChoices, SummaryRow } from '../lib/library-logic';
-  import type { ExportFormat, ExportOptions, ExportSource, Note } from '../lib/note';
+  import type { ExportFacts, ExportFormat, ExportOptions, ExportSource } from '../lib/note';
   import { beginWork } from '../lib/work';
   import Modal from './Modal.svelte';
   import SummaryChoicesGroup from './SummaryChoicesGroup.svelte';
@@ -101,9 +101,9 @@
   let cancelled = $state(false);
   /** Cancellation was asked and the export has not stopped yet. */
   let cancelling = $state(false);
-  /** The exported notes, once read: their page sizes (an image over 16 384 px is refused) and their layers. */
-  let notes = $state.raw<Note[] | null>(null);
-  const pages = $derived(notes ? notes.map((note) => note.page) : null);
+  /** What the notes that can be read hold, once known: their page sizes (an image over 16 384 px is refused) and their layers. */
+  let facts = $state.raw<ExportFacts[] | null>(null);
+  const pages = $derived(facts ? facts.map((note) => note.page) : null);
   let written = $state<string[]>([]);
   let destination = $state('');
 
@@ -120,22 +120,22 @@
   const nothingFits = $derived(!fits.includes(true));
   /** The format whose layers the dialog offers to keep apart; null for an image. */
   const layerFormat = $derived(hasLayers(format) ? format : null);
-  // The layers block matters only for a note with two or more visible layers holding ink; the sentence about hidden
-  // layers only for a note whose hidden layer holds ink. Until the notes are read, neither is shown.
-  const several = $derived(notes?.some((note) => layerInk(note).visible >= 2) ?? false);
-  const someHidden = $derived(notes?.some((note) => layerInk(note).hidden) ?? false);
+  // The layers block matters only for a note with two or more visible layers holding ink, typed text or equations; the
+  // sentence about hidden layers only for a note whose hidden layer holds some. Until the facts are known, neither is shown.
+  const several = $derived(facts?.some((note) => note.visibleLayers >= 2) ?? false);
+  const someHidden = $derived(facts?.some((note) => note.hiddenContent) ?? false);
 
-  // The notes held by the library are read once; until then (or if it fails) every resolution is offered and the
-  // desktop app refuses what is too large. A binder's PDF needs none of it (no resolution, merged layers).
+  // Rust reads the notes of the library once, one at a time, and tells only these facts; until then (or if it fails)
+  // every resolution is offered and the desktop app refuses what is too large. A binder's PDF needs none of it (no
+  // resolution, merged layers).
   $effect(() => {
     if (binder) return;
     let alive = true;
-    const read = untrack(() => sources).map((source) =>
-      source.note ? Promise.resolve(source.note) : api.openNote(source.path).then((opened) => opened.note),
-    );
-    Promise.all(read)
-      .then((all) => {
-        if (alive) notes = all;
+    const inMemory = untrack(() => sources).flatMap((source) => (source.note ? [exportFacts(source.note)] : []));
+    const paths = untrack(() => sources).flatMap((source) => (source.note ? [] : [source.path]));
+    (paths.length > 0 ? api.exportFacts(paths) : Promise.resolve([]))
+      .then((read) => {
+        if (alive) facts = [...inMemory, ...read.filter((note) => note !== null)];
       })
       .catch(() => {});
     return () => {
@@ -180,7 +180,7 @@
     destination = chosen;
     try {
       // The request names the layers only when the dialog offered the choice (an SVG or a PDF of notes with two
-      // shown layers holding ink): an image has none, and a one-layer note must not get a layer of its own in the
+      // shown layers holding something): an image has none, and a one-layer note must not get a layer of its own in the
       // PDF (an optional content group, the reader's layers panel opened) because « Separate » was remembered.
       const request: ExportOptions = layerFormat && several ? { ...options, layers: layers[layerFormat] } : { ...options };
       const files = sources.map((source) => ({ ...source }));
