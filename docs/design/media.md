@@ -395,8 +395,9 @@ A recording made during a lesson cannot be made again, so its samples never live
   (just under 4 hours). The samples are synced to the disk first, the WAV header (which counts them) is rewritten after:
   cut at any moment, the file is a valid WAV that misses at most its last seconds.
 - **Never in the way.** The keeper reads the recorder's samples by chunks, outside the capture thread. A folder that cannot
-  be written or a full disk goes to the log only, and is tried again each time from where the file stopped; the recording
-  goes on in memory.
+  be written goes to the log only, and is tried again each time from where the file stopped; the recording goes on in memory.
+  The same below 500 MB free (`FREE_SPACE_FLOOR`, `fsutil::free_space`): the library is often on that disk, and its pages come
+  first.
 - **Whose it is.** Next to the sound, `<sound file>.json` (`Label`: version, origin, note, start). The process keeps it open
   with an exclusive lock (`File::try_lock`) for as long as it has the sound in hand; Windows releases it when the process
   ends, however it ends. A label that can be locked is a recording left behind, one that cannot is another Ardoise's, and

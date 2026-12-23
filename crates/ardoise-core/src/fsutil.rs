@@ -305,6 +305,36 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     with_retry(|| move_no_replace(from, to))
 }
 
+/// The bytes that can still be written on the disk of the folder `dir`, or of its nearest parent when
+/// it is not there yet; `None` when the system does not say.
+#[cfg(windows)]
+pub fn free_space(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    let dir = verbatim(dir.ancestors().find(|dir| dir.is_dir())?).ok()?;
+    // A network share is named with a final backslash.
+    let end = [u16::from(b'\\'), 0];
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(end).collect();
+    let mut free = 0;
+    // SAFETY: `wide` is a NUL-terminated UTF-16 path and `free` a `u64`, both outlive the call; the
+    // two other results are optional.
+    let known = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (known != 0).then_some(free)
+}
+
+#[cfg(not(windows))]
+pub fn free_space(_dir: &Path) -> Option<u64> {
+    None
+}
+
 /// Removes a file, retrying while a sync client or antivirus briefly holds it open.
 pub fn remove_file_with_retry(path: &Path) -> io::Result<()> {
     with_retry(|| fs::remove_file(path))
@@ -760,6 +790,14 @@ mod tests {
         let short = temp_path_for(&dir.path().join("a.ardoise"));
         let short_name = short.file_name().unwrap().to_str().unwrap();
         assert!(short_name.starts_with(".a.ardoise."), "{short_name}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_room_on_a_disk_is_known_even_for_a_folder_to_come() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(free_space(dir.path()).unwrap() > 0);
+        assert!(free_space(&dir.path().join("a").join("b")).unwrap() > 0);
     }
 
     #[test]

@@ -428,3 +428,38 @@ fn a_file_being_played_when_its_notes_have_it_goes_later_without_being_announced
     assert_eq!(left_behind(dir.path()), []);
     assert_eq!(names(dir.path()), Vec::<String>::new());
 }
+
+#[test]
+fn a_disk_almost_full_is_left_to_the_pages_and_the_file_goes_on_once_there_is_room() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("narration-backup");
+    let sound = ramp(0, 3_000);
+    let read = |until: usize| {
+        let sound = &sound[..until];
+        move |from: usize, max: usize| {
+            sound
+                .iter()
+                .skip(from)
+                .take(max)
+                .copied()
+                .collect::<Vec<i16>>()
+        }
+    };
+    let mut recording = live(&folder);
+    recording.free_space = |_| Some(FREE_SPACE_FLOOR - 1);
+    let error = recording.catch_up(read(1_000)).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+    assert!(!folder.exists(), "nothing written");
+
+    recording.free_space = |_| Some(FREE_SPACE_FLOOR);
+    recording.catch_up(read(1_000)).unwrap();
+    let path = recording.growing.as_ref().unwrap().kept.path().to_owned();
+    recording.free_space = |_| Some(0);
+    recording.catch_up(read(2_000)).unwrap_err();
+    assert_eq!(wav_samples(&path), ramp(0, 1_000), "as it was");
+
+    // Room again: nothing is missing.
+    recording.free_space = |_| None;
+    recording.catch_up(read(3_000)).unwrap();
+    assert_eq!(wav_samples(&path), sound);
+}

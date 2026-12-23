@@ -4,8 +4,8 @@
 //! WAV file of the backup folder ([`super::backup_dir`]: local to this PC, never the library), every
 //! [`KEEP_INTERVAL`] ([`Keeper`]). The samples reach the disk before the header counts them, so the
 //! file can be played after a power cut: it lacks a few seconds at most. A folder that cannot be
-//! written never stops the recording, which goes on in memory: each turn tries again, from where the
-//! file stopped.
+//! written, or a disk almost full ([`FREE_SPACE_FLOOR`]), never stops the recording, which goes on in
+//! memory: each turn tries again, from where the file stopped.
 //!
 //! The file goes once its sound is written in its notes, or when the user drops the recording. Any
 //! other end leaves it: the program killed, the battery flat, the window closed or the Windows
@@ -39,6 +39,10 @@ use crate::video::duration_ms;
 
 /// How often the samples received go to the disk: what a power cut takes away at most.
 pub const KEEP_INTERVAL: Duration = Duration::from_secs(3);
+
+/// The room left to others on the disk: the library is often on it, and a page that cannot be saved
+/// for want of room is worse than a recording in memory only. Below it nothing more is written.
+pub const FREE_SPACE_FLOOR: u64 = 500_000_000;
 
 /// The samples read and written at once (10 s): the recorder's lock is held only to copy them.
 const CHUNK: usize = 10 * NARRATION_SAMPLE_RATE as usize;
@@ -254,6 +258,8 @@ pub struct Recording {
     written: usize,
     /// The last attempt failed (said once in the log).
     failing: bool,
+    /// The bytes free on the disk of a folder, when they are known.
+    free_space: fn(&Path) -> Option<u64>,
 }
 
 impl Recording {
@@ -265,6 +271,7 @@ impl Recording {
             growing: None,
             written: 0,
             failing: false,
+            free_space: fsutil::free_space,
         }
     }
 
@@ -288,6 +295,12 @@ impl Recording {
     /// Adds `samples` after those written: on the disk first, then counted by the header. After a
     /// failure the file still ends where it did, and the same samples can be given again.
     fn append(&mut self, samples: &[i16]) -> io::Result<()> {
+        if (self.free_space)(&self.dir).is_some_and(|free| free < FREE_SPACE_FLOOR) {
+            return Err(io::Error::new(
+                io::ErrorKind::StorageFull,
+                "too little room is left on the disk",
+            ));
+        }
         if self.growing.is_none() {
             self.growing = Some(self.create()?);
             self.written = 0;
