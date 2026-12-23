@@ -459,6 +459,25 @@ fn a_disk_almost_full_is_left_to_the_pages_and_the_file_goes_on_once_there_is_ro
     assert_eq!(wav_samples(&path), sound);
 }
 
+/// A microphone gives more while what it gave is being written: waiting for nothing to be left would
+/// never end, and « Arrêter » would wait for it.
+#[test]
+fn catching_up_ends_while_the_microphone_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut recording = live(dir.path());
+    let reads = AtomicUsize::new(0);
+    recording
+        .catch_up(|from, max| {
+            // Ten seconds late at first, then a little more each time.
+            let late = [CHUNK + 700, 480, 480, 480][reads.fetch_add(1, Ordering::SeqCst).min(3)];
+            assert!(reads.load(Ordering::SeqCst) < 100, "it never ends");
+            ramp(from, late.min(max))
+        })
+        .unwrap();
+    assert_eq!(reads.load(Ordering::SeqCst), 2);
+    assert_eq!(recording.written, CHUNK + 480);
+}
+
 #[test]
 fn a_file_that_ran_out_of_room_says_so_until_it_has_everything() {
     let dir = tempfile::tempdir().unwrap();

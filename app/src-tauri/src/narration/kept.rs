@@ -373,8 +373,9 @@ impl Recording {
         Ok(())
     }
 
-    /// Writes what `read` gives from a sample on (at most so many) until there is no more, as long as
-    /// the recording runs. A failure is left for the next time.
+    /// Writes what `read` gives from a sample on (at most so many), as long as the recording runs: up
+    /// to what was there when it was last read, for more comes meanwhile. A failure is left for the
+    /// next time.
     fn catch_up(&mut self, read: impl Fn(usize, usize) -> Vec<i16>) -> io::Result<()> {
         self.advance(read, FREE_SPACE_FLOOR)
     }
@@ -403,6 +404,10 @@ impl Recording {
                 self.say_cut(true);
             }
             appended?;
+            if samples.len() < CHUNK {
+                self.say_cut(false);
+                return Ok(());
+            }
         }
     }
 
