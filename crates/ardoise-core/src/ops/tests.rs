@@ -1048,6 +1048,22 @@ fn split_at_time_puts_a_bookmark_before_the_first_moved_content_at_zero() {
     );
 }
 
+/// Nothing but bookmarks before the cut: the note would keep a blank page.
+#[test]
+fn split_at_time_refuses_when_only_bookmarks_come_before_the_cut() {
+    let mut note = note_with("A", vec![stroke(0, &[(0.0, 0.0, 5000), (1.0, 1.0, 6000)])]);
+    note.objects = vec![PageObject::bookmark("early", 0, 2000, 0.0, 0.0, "Avant")];
+    assert_eq!(
+        split_at_time(&note, 3000, new_note("B")),
+        Err(OpsError::NothingToSplit)
+    );
+    // A text frame there is content: it stays, with the bookmark.
+    note.objects.push(frame("text", 0, 1000, 0.0, 0.0));
+    let split = split_at_time(&note, 3000, new_note("B")).unwrap();
+    assert_eq!(ids(&split.kept), ["early", "text"]);
+    assert_eq!(split.extracted.strokes.len(), 1);
+}
+
 #[test]
 fn split_by_zone_moves_the_objects_whose_centre_is_inside_on_visible_layers() {
     let mut note = note_with(

@@ -81,6 +81,11 @@ fn has_points(strokes: &[Stroke]) -> bool {
     strokes.iter().any(|s| !s.points.is_empty())
 }
 
+/// Whether `objects` put something on the page: a bookmark alone does not make a note.
+fn has_content(objects: &[PageObject]) -> bool {
+    objects.iter().any(|o| !o.is_bookmark())
+}
+
 /// The note made of what moved: a new, non-favourite note of this app, in the page, background,
 /// layers, tags and timing of `source`.
 fn extracted_note(
@@ -124,7 +129,7 @@ fn kept_note(source: &Note, new_now: i64, strokes: Vec<Stroke>, objects: Vec<Pag
 /// right away. Strokes without any sample stay where they are.
 ///
 /// Refused with [`OpsError::NothingToSplit`] when nothing (sample or object) is before the
-/// instant, or nothing is at or after it.
+/// instant, or nothing is at or after it; a bookmark is no content, and does not count.
 pub fn split_at_time(note: &Note, at_ms: u32, new: NewNote) -> Result<Split, OpsError> {
     let first_moved = note
         .strokes
@@ -167,7 +172,7 @@ pub fn split_at_time(note: &Note, at_ms: u32, new: NewNote) -> Result<Split, Ops
     }
     let (kept_objects, moved_objects): (Vec<PageObject>, Vec<PageObject>) =
         note.objects.iter().cloned().partition(|o| o.t < at_ms);
-    if !has_points(&kept) && kept_objects.is_empty() {
+    if !has_points(&kept) && !has_content(&kept_objects) {
         return Err(OpsError::NothingToSplit);
     }
     let moved_objects = moved_objects
@@ -247,9 +252,8 @@ pub fn split_by_zone(note: &Note, polygon: &[[f32; 2]], new: NewNote) -> Result<
             let [x, y] = o.page_centre();
             (visible(o.layer) || o.is_bookmark()) && in_polygon(polygon, f64::from(x), f64::from(y))
         });
-    let drawn = |objects: &[PageObject]| objects.iter().any(|o| !o.is_bookmark());
-    if (!has_points(&moved) && !drawn(&moved_objects))
-        || (!has_points(&kept) && !drawn(&kept_objects))
+    if (!has_points(&moved) && !has_content(&moved_objects))
+        || (!has_points(&kept) && !has_content(&kept_objects))
     {
         return Err(OpsError::NothingToSplit);
     }
