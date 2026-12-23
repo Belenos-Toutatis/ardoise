@@ -656,8 +656,31 @@ fn comments(packet: &[u8]) -> Vec<&str> {
 
 // --- WAV ---
 
-/// Length of the header of [`wav_bytes`].
-const WAV_HEADER_LEN: usize = 44;
+/// Length of the header of a WAV file ([`wav_header`]): its samples follow.
+pub const WAV_HEADER_LEN: usize = 44;
+
+/// The header of a 16-bit PCM WAV file at 48 kHz whose samples take `data_len` bytes. A file that
+/// grows writes it again as it does: a reader takes the samples the header counts, whatever follows.
+pub fn wav_header(channels: u16, data_len: u32) -> [u8; WAV_HEADER_LEN] {
+    let channels = channels.max(1);
+    let block_align = channels.saturating_mul(2);
+    let mut header = [0; WAV_HEADER_LEN];
+    header[0..4].copy_from_slice(b"RIFF");
+    header[4..8].copy_from_slice(&data_len.saturating_add(36).to_le_bytes());
+    header[8..12].copy_from_slice(b"WAVE");
+    header[12..16].copy_from_slice(b"fmt ");
+    header[16..20].copy_from_slice(&16u32.to_le_bytes());
+    header[20..22].copy_from_slice(&1u16.to_le_bytes()); // PCM
+    header[22..24].copy_from_slice(&channels.to_le_bytes());
+    header[24..28].copy_from_slice(&NARRATION_SAMPLE_RATE.to_le_bytes());
+    let byte_rate = NARRATION_SAMPLE_RATE.saturating_mul(u32::from(block_align));
+    header[28..32].copy_from_slice(&byte_rate.to_le_bytes());
+    header[32..34].copy_from_slice(&block_align.to_le_bytes());
+    header[34..36].copy_from_slice(&16u16.to_le_bytes()); // bits per sample
+    header[36..40].copy_from_slice(b"data");
+    header[40..44].copy_from_slice(&data_len.to_le_bytes());
+    header
+}
 
 /// `clip` as a 16-bit PCM WAV file (the editor plays it during the replay).
 pub fn wav_bytes(clip: &AudioClip) -> Vec<u8> {
@@ -670,19 +693,7 @@ pub fn wav_bytes(clip: &AudioClip) -> Vec<u8> {
     let data_len = (samples.len() * 2) as u32;
 
     let mut wav = Vec::with_capacity(WAV_HEADER_LEN + samples.len() * 2);
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
-    wav.extend_from_slice(b"WAVE");
-    wav.extend_from_slice(b"fmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    wav.extend_from_slice(&channels.to_le_bytes());
-    wav.extend_from_slice(&NARRATION_SAMPLE_RATE.to_le_bytes());
-    wav.extend_from_slice(&(NARRATION_SAMPLE_RATE * block_align).to_le_bytes());
-    wav.extend_from_slice(&(block_align as u16).to_le_bytes());
-    wav.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&data_len.to_le_bytes());
+    wav.extend_from_slice(&wav_header(channels, data_len));
     for sample in samples {
         wav.extend_from_slice(&sample.to_le_bytes());
     }
