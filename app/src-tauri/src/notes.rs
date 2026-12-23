@@ -736,7 +736,10 @@ mod tests {
 
     /// How many files `dir` holds.
     fn files_in(dir: &Path) -> usize {
-        std::fs::read_dir(dir).map_or(0, |entries| entries.count())
+        // The sounds, without their labels.
+        let sound =
+            |entry: &std::fs::DirEntry| entry.path().extension().is_none_or(|x| x != "json");
+        std::fs::read_dir(dir).map_or(0, |entries| entries.flatten().filter(sound).count())
     }
 
     #[test]

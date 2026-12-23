@@ -142,6 +142,12 @@ impl Pipeline {
             .extend(self.converted.iter().map(|&s| to_i16(s)));
     }
 
+    /// The samples converted since they were last taken from here (48 kHz mono, none for a
+    /// monitor): [`Pipeline::finish`] gives what is left.
+    pub fn converted_samples(&mut self) -> &mut Vec<i16> {
+        &mut self.samples
+    }
+
     /// Level of the last completed 50 ms window (zero before the first one).
     pub fn level(&self) -> Level {
         self.level
@@ -171,7 +177,8 @@ impl Pipeline {
         self.silence.is_all_silent()
     }
 
-    /// Flushes the resampler and returns the narration (empty for a monitor).
+    /// Flushes the resampler and returns the narration, or its end when the rest was taken
+    /// ([`Pipeline::converted_samples`]); empty for a monitor.
     pub fn finish(mut self) -> Result<AudioClip, MediaError> {
         if self.record {
             self.converted.clear();

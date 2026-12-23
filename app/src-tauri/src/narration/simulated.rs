@@ -9,8 +9,9 @@
 //! ([`Source::elapsed`]) is the time since then, so the watcher's anchor is the wall clock at which
 //! it opened; the capture is always `Receiving`; the level is that of the simulated voice at that
 //! instant; and a recording stopped after `d` of capture is exactly
-//! `simulated_narration(d, 1)` (deterministic, voice-like, never digital silence). A monitor
-//! keeps no audio, as a real one.
+//! `simulated_narration(d, 1)` (deterministic, voice-like, never digital silence). While it runs,
+//! what it has recorded so far is the start of that voice, over and over: its file on the disk
+//! (`narration::kept`) grows as a real one's. A monitor keeps no audio, as a real one.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -82,6 +83,18 @@ impl Source for SimulatedMicrophone {
         CaptureStatus::Receiving
     }
 
+    fn recorded(&self, from: usize, max: usize) -> Vec<i16> {
+        if !self.record {
+            return Vec::new();
+        }
+        let received = (self.since_open)().as_nanos() * u128::from(NARRATION_SAMPLE_RATE);
+        let received = usize::try_from(received / 1_000_000_000).unwrap_or(usize::MAX);
+        let count = received.saturating_sub(from).min(max);
+        let voice = voice();
+        let voice = voice.iter().cycle().skip(from % voice.len().max(1));
+        voice.take(count).copied().collect()
+    }
+
     fn stop(self: Box<Self>) -> Result<AudioClip, MediaError> {
         Ok(if self.record {
             simulated_narration((self.since_open)(), 1)
@@ -107,16 +120,21 @@ pub fn level_at(at: Duration) -> Level {
         .unwrap_or_default()
 }
 
+/// [`LEVEL_LOOP`] of the voice, computed once.
+fn voice() -> &'static [i16] {
+    static VOICE: OnceLock<Vec<i16>> = OnceLock::new();
+    VOICE.get_or_init(|| simulated_narration(LEVEL_LOOP, 1).samples)
+}
+
 /// The levels of the windows of [`LEVEL_LOOP`] of the voice, computed once.
 fn levels() -> &'static [Level] {
     static LEVELS: OnceLock<Vec<Level>> = OnceLock::new();
     LEVELS.get_or_init(|| {
-        let clip = simulated_narration(LEVEL_LOOP, 1);
         let rate = u128::from(NARRATION_SAMPLE_RATE);
         let window = usize::try_from(LEVEL_WINDOW.as_nanos() * rate / 1_000_000_000)
             .unwrap_or(1)
             .max(1);
-        clip.samples.chunks(window).map(level_of).collect()
+        voice().chunks(window).map(level_of).collect()
     })
 }
 
@@ -172,9 +190,23 @@ mod tests {
         // Exactly the simulated voice: the same every time.
         assert_eq!(clip, simulated_narration(Duration::from_millis(2_250), 1));
 
+        // While it runs, a voice too, as long as it has run; read in pieces, the same one.
+        let (microphone, now) = on_clock(true);
+        assert!(microphone.recorded(0, usize::MAX).is_empty());
+        now.store(6_000, Ordering::Relaxed);
+        let recorded = microphone.recorded(0, usize::MAX);
+        assert_eq!(recorded.len(), 6 * 48_000);
+        assert!(recorded.iter().any(|&s| s.unsigned_abs() > 1_000));
+        assert_eq!(
+            microphone.recorded(130_000, 1_000),
+            recorded[130_000..131_000]
+        );
+        assert!(microphone.recorded(6 * 48_000, 10).is_empty());
+
         // A monitor keeps nothing.
         let (monitor, now) = on_clock(false);
         now.store(1_000, Ordering::Relaxed);
+        assert!(monitor.recorded(0, usize::MAX).is_empty());
         assert_eq!(monitor.elapsed(), Duration::from_secs(1));
         assert!(monitor.stop().unwrap().samples.is_empty());
     }
@@ -283,6 +315,7 @@ mod tests {
             .map(|entries| {
                 entries
                     .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .filter(|name| !name.ends_with(".json"))
                     .collect()
             })
             .unwrap_or_default()

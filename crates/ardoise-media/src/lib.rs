@@ -63,7 +63,8 @@ pub use mp4::{
     probe_mp4_animation,
 };
 pub use narration::{
-    MAX_NARRATION_FRAMES, Narration, NarrationBase, decode_narration, encode_narration, wav_bytes,
+    MAX_NARRATION_FRAMES, Narration, NarrationBase, WAV_HEADER_LEN, decode_narration,
+    encode_narration, wav_bytes, wav_header,
 };
 pub use narration::{NarrationHeader, narration_header};
 pub use opus::{OPUS_FRAME_SAMPLES, OpusEncoder, OpusHead, OpusPacket, default_opus_bitrate};

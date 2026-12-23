@@ -350,6 +350,12 @@ export interface SheetFork {
   path: string;
 }
 
+/** What `live_start` and `live_resume` answer: the session, and what became of the sound of the one before. */
+export type LiveStarted = LiveSnapshot & {
+  /** A recording of the session before could not join its pages: as `LiveStopped.narration`. Absent otherwise. */
+  previousNarration?: { code: string; message: string };
+};
+
 /** What `live_stop` answers: the view closes on it, so what the last write did is said here too. */
 export interface LiveStopped {
   /** Paths of the session's notes. */
@@ -358,7 +364,7 @@ export interface LiveStopped {
   forks: SheetFork[];
   /**
    * A recording still running at the stop could not join its pages: `errorMessage` says why, and
-   * where its sound is kept (`narrationTooLong`, `narrationUnreadable`). `null` otherwise.
+   * where its sound is kept (`narrationTooLong`, `narrationUnreadable`, `narrationNoPage`). `null` otherwise.
    */
   narration: { code: string; message: string } | null;
 }

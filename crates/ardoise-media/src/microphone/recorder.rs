@@ -108,6 +108,9 @@ impl State {
 #[derive(Default)]
 pub(crate) struct Shared {
     state: Mutex<State>,
+    /// What a recording recorded so far (48 kHz mono): read as it grows ([`Recorder::recorded`]),
+    /// given at the stop. Its lock is never held with the state's.
+    samples: Mutex<Vec<i16>>,
 }
 
 impl Shared {
@@ -115,7 +118,27 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn update(&self, pipeline: &Pipeline) {
+    fn samples(&self) -> MutexGuard<'_, Vec<i16>> {
+        self.samples.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// See [`Recorder::recorded`].
+    fn recorded(&self, from: usize, max: usize) -> Vec<i16> {
+        let samples = self.samples();
+        let end = from.saturating_add(max).min(samples.len());
+        samples.get(from..end).unwrap_or_default().to_vec()
+    }
+
+    /// What was recorded, taken out of here.
+    fn take_clip(&self) -> AudioClip {
+        AudioClip {
+            channels: 1,
+            samples: std::mem::take(&mut *self.samples()),
+        }
+    }
+
+    fn update(&self, pipeline: &mut Pipeline) {
+        self.samples().append(pipeline.converted_samples());
         let mut state = self.lock();
         let frames = pipeline.frames_received();
         if frames != state.frames {
@@ -186,10 +209,12 @@ fn consume(
         match event {
             Some(CaptureEvent::Samples(samples)) => {
                 if let Err(e) = pipeline.push(&samples) {
+                    // As a device that fails: what was recorded before is kept.
                     shared.fail(e.to_string());
-                    return Err(e);
+                    failure = Some(e.to_string());
+                    break;
                 }
-                shared.update(&pipeline);
+                shared.update(&mut pipeline);
                 // The longest narration: the capture ends (the device closes) and keeps what
                 // it has, as at a stop.
                 if pipeline.is_full() {
@@ -205,7 +230,14 @@ fn consume(
         }
     }
     let all_silent = pipeline.is_all_silent();
-    let clip = pipeline.finish()?;
+    let end = pipeline.finish();
+    let mut clip = shared.take_clip();
+    match end {
+        Ok(end) => clip.samples.extend(end.samples),
+        // The last milliseconds, still in the resampler, are missing.
+        Err(e) if clip.samples.is_empty() => return Err(e),
+        Err(_) => {}
+    }
     Ok(CaptureOutcome {
         clip,
         all_silent,
@@ -321,6 +353,13 @@ impl Recorder {
         self.shared.lock().elapsed
     }
 
+    /// What was recorded from sample `from` on (48 kHz, mono), at most `max` samples: for whoever
+    /// keeps a copy of the recording while it is made. Empty when there is nothing more yet, and
+    /// for a monitor. What [`Recorder::stop`] returns begins with the same samples.
+    pub fn recorded(&self, from: usize, max: usize) -> Vec<i16> {
+        self.shared.recorded(from, max)
+    }
+
     /// See [`CaptureStatus`].
     pub fn status(&self) -> CaptureStatus {
         self.shared.lock().status(self.started, Instant::now())
@@ -340,10 +379,14 @@ impl Recorder {
         let Some(worker) = self.worker.take() else {
             return Ok(AudioClip::default());
         };
-        let outcome = worker.join().map_err(|_| MediaError::Microphone {
-            step: "recording",
-            message: "the capture thread panicked".into(),
-        })??;
+        let outcome = match worker.join() {
+            Ok(outcome) => outcome?,
+            Err(_) => CaptureOutcome {
+                clip: self.shared.take_clip(),
+                all_silent: false,
+                failure: Some("the capture thread panicked".into()),
+            },
+        };
         if self.record {
             if outcome.all_silent {
                 return Err(MediaError::MicrophoneSilent);
@@ -423,6 +466,51 @@ mod tests {
         assert_eq!(state.elapsed, Duration::from_secs(1));
         assert!((state.level.peak - 0.3).abs() < 0.02);
         assert!(!state.silent);
+    }
+
+    #[test]
+    fn a_recording_is_read_as_it_grows_and_the_stop_gives_the_same_samples() {
+        let (tx, rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let shared = Arc::new(Shared::default());
+        let worker = {
+            let (stop, shared) = (Arc::clone(&stop), Arc::clone(&shared));
+            std::thread::spawn(move || run_capture(&rx, MONO_44K, true, &stop, &shared))
+        };
+        let mut read = Vec::new();
+        let mut follow = |at_least: usize| {
+            let begun = Instant::now();
+            while read.len() < at_least && begun.elapsed() < Duration::from_secs(10) {
+                // In small pieces, as many as it takes.
+                let piece = shared.recorded(read.len(), 1_000);
+                assert!(piece.len() <= 1_000);
+                if piece.is_empty() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                read.extend(piece);
+            }
+            read.len()
+        };
+        tx.send(CaptureEvent::Samples(tone(44_100, 1, 22_050))).ok();
+        // The resampler holds a few milliseconds back until the end.
+        assert!(follow(20_000) >= 20_000);
+        tx.send(CaptureEvent::Samples(tone(44_100, 1, 22_050))).ok();
+        assert!(follow(44_000) >= 44_000);
+        // Past what there is: nothing, whatever is asked for.
+        assert!(shared.recorded(usize::MAX, usize::MAX).is_empty());
+
+        stop.store(true, Ordering::Release);
+        let outcome = worker.join().expect("no panic").expect("outcome");
+        assert_eq!(outcome.clip.samples.len(), 48_000);
+        assert_eq!(outcome.clip.samples[..read.len()], read[..]);
+        drop(tx);
+
+        // A monitor gives nothing to read.
+        let (outcome, shared) = run_with(MONO_44K, false, |tx| {
+            tx.send(CaptureEvent::Samples(tone(44_100, 1, 22_050))).ok();
+        });
+        assert!(outcome.expect("outcome").clip.samples.is_empty());
+        assert!(shared.recorded(0, usize::MAX).is_empty());
     }
 
     #[test]

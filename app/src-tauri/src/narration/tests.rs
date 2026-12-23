@@ -80,6 +80,11 @@ impl Source for Fake {
         CaptureStatus::Receiving
     }
 
+    fn recorded(&self, from: usize, max: usize) -> Vec<i16> {
+        let samples = self.clip.samples.iter().skip(from).take(max);
+        samples.copied().collect()
+    }
+
     fn stop(self: Box<Self>) -> Result<AudioClip, MediaError> {
         Ok(self.clip)
     }
@@ -142,6 +147,10 @@ impl Source for Blocked {
         CaptureStatus::Silent
     }
 
+    fn recorded(&self, from: usize, max: usize) -> Vec<i16> {
+        vec![0; (2 * 48_000usize).saturating_sub(from).min(max)]
+    }
+
     fn stop(self: Box<Self>) -> Result<AudioClip, MediaError> {
         Err(MediaError::MicrophoneSilent)
     }
@@ -178,12 +187,13 @@ fn latest_first_sample(clock_ms: f64) -> i64 {
     (wall_now_ms() - 1_000.0 - clock_ms).ceil() as i64 + 1
 }
 
-/// The names in `dir`, sorted (none when it does not exist).
+/// The names in `dir` but those of the labels (`kept`), sorted (none when it does not exist).
 fn names(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir)
         .map(|entries| {
             entries
                 .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|name| !name.ends_with(".json"))
                 .collect()
         })
         .unwrap_or_default();
@@ -232,7 +242,7 @@ fn shapes_are_those_of_video_ts() {
     assert_eq!(
         serde_json::to_value(NarrationStatus::idle()).unwrap(),
         json!({ "state": "idle", "capture": null, "level": { "peak": 0.0, "rms": 0.0 },
-                "elapsedMs": 0, "device": null, "failure": null, "pending": false })
+                "elapsedMs": 0, "device": null, "failure": null, "pending": false, "saving": false })
     );
     let recording = NarrationStatus {
         state: NarrationState::Recording,
@@ -245,6 +255,7 @@ fn shapes_are_those_of_video_ts() {
         device: Some("Micro".into()),
         failure: None,
         pending: true,
+        saving: true,
     };
     let value = serde_json::to_value(recording).unwrap();
     assert_eq!(value["state"], "recording");
@@ -262,6 +273,7 @@ fn shapes_are_those_of_video_ts() {
         duration_ms: 3000,
         pages: 2,
         staged: None,
+        kept: None,
     };
     assert_eq!(
         serde_json::to_value(saved).unwrap(),
@@ -272,6 +284,7 @@ fn shapes_are_those_of_video_ts() {
         duration_ms: 3000,
         pages: 1,
         staged: Some("abc".into()),
+        kept: None,
     };
     assert_eq!(
         serde_json::to_value(staged).unwrap()["staged"],
@@ -1500,4 +1513,219 @@ fn writes_a_long_narration_into_a_note() {
         path.display(),
         started.elapsed()
     );
+}
+
+// --- The recording on the disk (`kept`) -----------------------------------------------------------
+
+/// Waits until `there` holds.
+fn wait_until(what: &str, there: impl Fn() -> bool) {
+    let begun = std::time::Instant::now();
+    while !there() {
+        assert!(begun.elapsed() < Duration::from_secs(20), "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The recordings announced in `backup`: their note and the extension of their file.
+fn announced(backup: &Path) -> Vec<(Option<String>, String)> {
+    kept::left_behind(backup)
+        .into_iter()
+        .map(|left| {
+            let extension = Path::new(&left.file).extension().unwrap();
+            (left.note, extension.to_string_lossy().into_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn a_recording_is_on_the_disk_while_it_runs_and_gone_once_saved_or_cancelled() {
+    let (_dir, library) = library();
+    let saved = write_sample(&library, "", "Essai");
+    let backup = tempfile::tempdir().unwrap();
+    let hub = LiveHub::new(HubConfig::default());
+    let runtime =
+        fake_runtime(vec![tone(4_800, 1)], backup.path()).keeping_every(Duration::from_millis(5));
+    let activity = runtime.activity();
+    assert!(!activity.busy());
+
+    for save in [true, false] {
+        start_replay(&runtime, &library, &saved.path, &hub);
+        assert!(activity.busy());
+        wait_until("the file", || names(backup.path()).len() == 1);
+        let file = names(backup.path()).remove(0);
+        assert!(
+            file.starts_with("2026-10-24 Essai ") && file.ends_with(".wav"),
+            "{file}"
+        );
+        // Under way: nobody announces it.
+        assert_eq!(announced(backup.path()), []);
+        let request = if save { keep() } else { discard() };
+        stop_in(&runtime, &request, &hub).unwrap();
+        assert!(!activity.busy());
+        assert_eq!(fs::read_dir(backup.path()).unwrap().count(), 0);
+    }
+
+    // Silence, or a microphone that gives nothing: no file stays either.
+    let runtime = NarrationRuntime::new(
+        Box::new(|_, _| Ok(Box::new(Blocked) as Box<dyn Source>)),
+        backup.path().to_path_buf(),
+    )
+    .keeping_every(Duration::from_millis(5));
+    start_writing(&runtime, &library, &saved.path, &hub);
+    wait_until("the file", || names(backup.path()).len() == 1);
+    stop_in(&runtime, &keep(), &hub).unwrap_err();
+    assert_eq!(fs::read_dir(backup.path()).unwrap().count(), 0);
+    // A monitor is never written, nor waited for.
+    monitor_in(&runtime, None).unwrap();
+    assert!(!runtime.activity().busy());
+    monitor_stop_in(&runtime);
+}
+
+#[test]
+fn an_unwritable_backup_folder_never_stops_a_recording() {
+    let (dir, library) = library();
+    let saved = write_sample(&library, "", "Essai");
+    let backup = dir.path().join("in the way");
+    fs::write(&backup, b"a file").unwrap();
+    let hub = LiveHub::new(HubConfig::default());
+    let runtime =
+        fake_runtime(vec![tone(48_000, 1)], &backup).keeping_every(Duration::from_millis(1));
+    start_replay(&runtime, &library, &saved.path, &hub);
+    std::thread::sleep(Duration::from_millis(30));
+    assert_eq!(runtime.status().state, NarrationState::Recording);
+    let stored = stop_in(&runtime, &keep(), &hub).unwrap().unwrap();
+    assert_eq!(stored.duration_ms, 1_000);
+    assert!(narration_info_in(&library, &saved.path).unwrap().is_some());
+}
+
+#[test]
+fn a_killed_process_leaves_its_recording_and_the_next_one_announces_it() {
+    let (_dir, library) = library();
+    let saved = write_sample(&library, "", "Essai");
+    let backup = tempfile::tempdir().unwrap();
+    let hub = LiveHub::new(HubConfig::default());
+    let runtime =
+        fake_runtime(vec![tone(4_800, 1)], backup.path()).keeping_every(Duration::from_millis(5));
+    start_writing(&runtime, &library, &saved.path, &hub);
+    wait_until("the file", || names(backup.path()).len() == 1);
+    // As a process that ends: nothing is stopped, the system only closes what was open.
+    drop(runtime);
+    let next = fake_runtime(vec![tone(4_800, 1)], backup.path());
+    let left = kept_recordings_in(&next);
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0].origin, Origin::Writing);
+    assert_eq!(left[0].note.as_deref(), Some("2026-10-24 Essai"));
+    assert_eq!(left[0].duration_ms, Some(100));
+
+    // The commands: kept without being announced, then nothing more to say of it.
+    let file = left[0].file.clone();
+    settle_kept_in(&next, &file, KeptAction::Keep).unwrap();
+    assert_eq!(kept_recordings_in(&next), []);
+    assert_eq!(names(backup.path()), std::slice::from_ref(&file));
+    settle_kept_in(&next, &file, KeptAction::Delete).unwrap();
+    assert_eq!(names(backup.path()), [file], "no longer ours to remove");
+    let action: KeptAction = serde_json::from_value(json!("delete")).unwrap();
+    assert_eq!(action, KeptAction::Delete);
+}
+
+#[test]
+fn a_recording_of_the_editor_stays_in_its_file_when_windows_ends_the_session() {
+    let (_dir, library) = library();
+    let saved = write_sample(&library, "", "Essai");
+    let before = fs::read(&saved.path).unwrap();
+    let hub = LiveHub::new(HubConfig::default());
+    for start in [start_replay, start_writing] {
+        let backup = tempfile::tempdir().unwrap();
+        let runtime = fake_runtime(vec![tone(4_800, 1)], backup.path());
+        start(&runtime, &library, &saved.path, &hub);
+        leave_in_file(&runtime);
+        assert_eq!(runtime.status().state, NarrationState::Idle);
+        assert!(!runtime.activity().busy());
+        assert_eq!(
+            announced(backup.path()),
+            [(Some("2026-10-24 Essai".to_owned()), "wav".to_owned())]
+        );
+        let left = kept::left_behind(backup.path());
+        assert_eq!(left[0].duration_ms, Some(100), "all of it");
+        settle_kept_in(&runtime, &left[0].file, KeptAction::Delete).unwrap();
+        assert_eq!(fs::read_dir(backup.path()).unwrap().count(), 0);
+        // Nothing under way: nothing to do.
+        leave_in_file(&runtime);
+    }
+    assert_eq!(fs::read(&saved.path).unwrap(), before);
+}
+
+#[test]
+fn only_a_sound_nobody_has_in_hand_is_announced() {
+    let (_dir, library) = library();
+    let saved = write_sample(&library, "", "Essai");
+    let hub = LiveHub::new(HubConfig::default());
+    let one = || (Some("2026-10-24 Essai".to_owned()), "opus".to_owned());
+
+    // Staged: in the hands of the editor. A newer one takes its place: announced. Dropped: gone.
+    let backup = tempfile::tempdir().unwrap();
+    let runtime = fake_runtime(vec![tone(4_800, 1)], backup.path());
+    let stage = || {
+        start_writing(&runtime, &library, &saved.path, &hub);
+        let stored = stop_in(&runtime, &keep_on_clock(wall_now_ms()), &hub);
+        stored.unwrap().unwrap().staged.unwrap()
+    };
+    stage();
+    assert_eq!(names(backup.path()).len(), 1);
+    assert_eq!(announced(backup.path()), []);
+    let key = stage();
+    assert_eq!(announced(backup.path()), [one()]);
+    assert_eq!(kept::left_behind(backup.path())[0].duration_ms, Some(100));
+    runtime.drop_staged(&key);
+    assert_eq!(names(backup.path()).len(), 1);
+    // Ardoise ends before the note is saved.
+    stage();
+    drop(runtime);
+    assert_eq!(announced(backup.path()), [one(), one()]);
+
+    // Pending, then dropped by the user: its copy stays, without a word.
+    let backup = tempfile::tempdir().unwrap();
+    let runtime = fake_runtime(vec![tone(4_800, 1)], backup.path());
+    let stale = StopRequest {
+        stamp: Some(FileStamp {
+            len: 1,
+            ..saved.stamp
+        }),
+        ..keep()
+    };
+    start_replay(&runtime, &library, &saved.path, &hub);
+    stop_in(&runtime, &stale, &hub).unwrap_err();
+    assert!(runtime.has_pending());
+    assert_eq!(announced(backup.path()), []);
+    discard_in(&runtime);
+    assert_eq!(announced(backup.path()), []);
+    assert_eq!(names(backup.path()).len(), 1);
+    // Pending when Ardoise ends.
+    start_replay(&runtime, &library, &saved.path, &hub);
+    stop_in(&runtime, &stale, &hub).unwrap_err();
+    drop(runtime);
+    assert_eq!(announced(backup.path()), [one()]);
+}
+
+#[test]
+fn a_change_of_activity_is_told_once() {
+    let activity = SoundActivity::default();
+    let told = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&told);
+    activity.watch(Box::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    }));
+    let mut first = activity.begin();
+    let second = activity.begin();
+    assert_eq!(told.load(Ordering::SeqCst), 1);
+    first.settle();
+    first.settle();
+    assert!(activity.busy() && activity.settling());
+    drop(first);
+    assert!(activity.busy() && !activity.settling());
+    assert_eq!(told.load(Ordering::SeqCst), 1);
+    drop(second);
+    assert!(!activity.busy());
+    assert_eq!(told.load(Ordering::SeqCst), 2);
+    assert!(!activity.wait_settled(), "nothing to wait for");
 }

@@ -1,6 +1,7 @@
 //! Windows ending the session (shutdown, restart for an update, logoff, an installer's Restart
 //! Manager) while a note has unsaved changes (M10; `docs/design/interface.md`, "M10: drafts and
-//! session end") or live mode runs (M12; `docs/design/tablet-live-classroom.md`, "Session end").
+//! session end"), live mode runs (M12; `docs/design/tablet-live-classroom.md`, "Session end") or a
+//! recording is not in its notes yet (`narration.rs`).
 //!
 //! Tao, Tauri's windowing layer, raises no `CloseRequested` for `WM_QUERYENDSESSION`: it lets
 //! Windows go on, and on `WM_ENDSESSION` it ends the process at once (`std::process::exit(0)` in
@@ -8,8 +9,8 @@
 //! editor's leave dialog never shows and its unsaved edits would be gone, as would what the live
 //! session has not written yet: the ink of the last seconds and the narration under way. Here:
 //!
-//! - while the interface reports unsaved work ([`set_unsaved_work`]) or live mode runs, the main
-//!   window carries a shutdown block reason (`ShutdownBlockReasonCreate`): Windows names Ardoise and
+//! - while the interface reports unsaved work ([`set_unsaved_work`]), live mode runs or the
+//!   microphone records (until the sound is in its notes), the main window carries a shutdown block reason (`ShutdownBlockReasonCreate`): Windows names Ardoise and
 //!   the reason on its "apps preventing shutdown" screen;
 //! - the main window is subclassed ([`install`]): on `WM_QUERYENDSESSION` it asks the interface
 //!   to write its drafts at once (event [`SESSION_ENDING`]) and live mode to write its pages and,
@@ -29,6 +30,7 @@ use tauri::{AppHandle, Manager};
 use crate::AppContext;
 use crate::diagnostic::report_language;
 use crate::live::{Activity, LiveRuntime};
+use crate::narration::{NarrationRuntime, SoundActivity};
 
 /// The event asking the main window to write its drafts now.
 pub const SESSION_ENDING: &str = "session-ending";
@@ -41,13 +43,13 @@ const MAX_REASON: usize = 255;
 /// gives a program about 5 s to answer before it ends it, or shows its screen (assumed: the default
 /// of `WaitToKillAppTimeout`, not measured here, and a machine may set it otherwise). A pass over
 /// the pages is written long before that; what may not fit is encoding a long narration, whose
-/// sound is on disk by then (`narration::finish_live_ending`).
+/// sound is on disk by then (`narration::kept`).
 pub const SESSION_END_BUDGET: Duration = Duration::from_secs(4);
 
 /// Runs `work` on a thread of its own and waits for it, at most `budget` (the window procedure
 /// cannot go on holding Windows up). Returns whether it ended in time; otherwise it goes on until
-/// the process ends. Nothing it writes can be left half done: every write is atomic.
-#[cfg_attr(not(windows), allow(dead_code))]
+/// the process ends. Nothing it writes can be left half done: every write in the library is atomic,
+/// and a sound's file can be played wherever it stops.
 pub fn run_within(budget: Duration, work: impl FnOnce() + Send + 'static) -> bool {
     let (done, ended) = std::sync::mpsc::channel();
     let thread = std::thread::Builder::new()
@@ -73,10 +75,13 @@ pub const ENDSESSION_CRITICAL: u32 = 0x4000_0000;
 static UNSAVED: AtomicBool = AtomicBool::new(false);
 /// Whether live mode runs, read in the window procedure: no lock, and always up to date.
 static LIVE: OnceLock<Activity> = OnceLock::new();
+/// Whether a sound is not in its notes yet, read there too.
+static SOUND: OnceLock<SoundActivity> = OnceLock::new();
 /// What the main window's reason is made of.
 static REASONS: Mutex<Reasons> = Mutex::new(Reasons {
     editor: None,
     live: None,
+    sound: None,
 });
 
 /// Why the session should not end, each as [`block_reason`] gives it.
@@ -84,12 +89,17 @@ static REASONS: Mutex<Reasons> = Mutex::new(Reasons {
 struct Reasons {
     editor: Option<Vec<u16>>,
     live: Option<Vec<u16>>,
+    sound: Option<Vec<u16>>,
 }
 
 impl Reasons {
-    /// The one Windows shows (the editor and live mode are never open together).
+    /// The one Windows shows (the editor and live mode are never open together). A sound comes last:
+    /// the other two say to go back to the very window that shows it.
     fn shown(&self) -> Option<&[u16]> {
-        self.editor.as_deref().or(self.live.as_deref())
+        self.editor
+            .as_deref()
+            .or(self.live.as_deref())
+            .or(self.sound.as_deref())
     }
 }
 
@@ -107,10 +117,22 @@ fn live_reason(french: bool) -> &'static str {
     }
 }
 
-/// Whether anything would be lost if the session ended now.
+/// What Windows shows while the microphone records in the editor, or while a sound is on its way to
+/// its notes.
+fn sound_reason(french: bool) -> &'static str {
+    if french {
+        "Un enregistrement du micro n'est pas encore dans sa note. Revenez dans Ardoise pour le terminer."
+    } else {
+        "A microphone recording is not in its note yet. Go back to Ardoise to finish it."
+    }
+}
+
+/// Whether anything would be lost if the session ended now, or would not be where it belongs.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn work_unsaved() -> bool {
-    UNSAVED.load(Ordering::SeqCst) || LIVE.get().is_some_and(Activity::live)
+    UNSAVED.load(Ordering::SeqCst)
+        || LIVE.get().is_some_and(Activity::live)
+        || SOUND.get().is_some_and(SoundActivity::busy)
 }
 
 /// Whether `WM_QUERYENDSESSION` with these `lParam` flags is answered FALSE: only while work is
@@ -160,9 +182,9 @@ fn show_reason(app: &AppHandle) {
     }
 }
 
-/// Live mode started or stopped: the reason follows (from a thread of its own, in the hub's lock:
-/// the language is looked up, and the window's thread may be waiting for that lock).
-fn live_changed(app: &AppHandle) {
+/// Live mode or a recording started or stopped: the reason follows (from a thread of its own, in the
+/// hub's lock: the language is looked up, and the window's thread may be waiting for that lock).
+fn work_changed(app: &AppHandle) {
     let app = app.clone();
     let thread = std::thread::Builder::new()
         .name("session-end-reason".to_owned())
@@ -170,7 +192,7 @@ fn live_changed(app: &AppHandle) {
             let french = app
                 .try_state::<AppContext>()
                 .is_some_and(|context| report_language(&context) == "fr");
-            follow_live(&REASONS, LIVE.get(), french);
+            follow(&REASONS, LIVE.get(), SOUND.get(), french);
             show_reason(&app);
         });
     if let Err(error) = thread {
@@ -178,26 +200,37 @@ fn live_changed(app: &AppHandle) {
     }
 }
 
-/// Gives `reasons` the lesson's reason while `live` says live mode runs, none otherwise. Read
-/// under their lock: of the threads of a start and of the stop that follows at once, the one that
-/// writes last reads the state after both, so the reason never outlives live mode.
-fn follow_live(reasons: &Mutex<Reasons>, live: Option<&Activity>, french: bool) {
+/// Gives `reasons` the lesson's reason while `live` says live mode runs, and the sound's while
+/// `sound` says one is not in its notes, none otherwise. Read under their lock: of the threads of a
+/// start and of the stop that follows at once, the one that writes last reads the state after both,
+/// so the reason never outlives what it speaks of.
+fn follow(
+    reasons: &Mutex<Reasons>,
+    live: Option<&Activity>,
+    sound: Option<&SoundActivity>,
+    french: bool,
+) {
     let mut reasons = reasons.lock().unwrap_or_else(PoisonError::into_inner);
-    let running = live.is_some_and(Activity::live);
-    reasons.live = running
-        .then(|| block_reason(Some(live_reason(french))))
-        .flatten();
+    let reason = |on: bool, text| on.then(|| block_reason(Some(text))).flatten();
+    reasons.live = reason(live.is_some_and(Activity::live), live_reason(french));
+    reasons.sound = reason(sound.is_some_and(SoundActivity::busy), sound_reason(french));
 }
 
-/// Watches the session's end on the main window and tao's hidden one, and live mode's state (call
-/// from the thread that created them).
+/// Watches the session's end on the main window and tao's hidden one, and the state of live mode and
+/// of the recordings (call from the thread that created them).
 pub fn install(app: &AppHandle) {
     if let Some(runtime) = app.try_state::<LiveRuntime>() {
         let _ = LIVE.set(runtime.hub().activity());
         let watching = app.clone();
         runtime
             .hub()
-            .watch_running(Box::new(move |_| live_changed(&watching)));
+            .watch_running(Box::new(move |_| work_changed(&watching)));
+    }
+    if let Some(narration) = app.try_state::<NarrationRuntime>() {
+        let sound = narration.activity();
+        let watching = app.clone();
+        sound.watch(Box::new(move || work_changed(&watching)));
+        let _ = SOUND.set(sound);
     }
     if let Some(window) = app.get_webview_window(MAIN) {
         imp::install(app, &window);
@@ -370,7 +403,8 @@ mod imp {
 
         use super::*;
         use crate::live::Activity;
-        use crate::session_end::{ENDSESSION_CRITICAL, LIVE, UNSAVED};
+        use crate::narration::SoundActivity;
+        use crate::session_end::{ENDSESSION_CRITICAL, LIVE, SOUND, UNSAVED};
 
         static ASKED: AtomicUsize = AtomicUsize::new(0);
         static ENDS: AtomicUsize = AtomicUsize::new(0);
@@ -440,11 +474,20 @@ mod imp {
             UNSAVED.store(false, Ordering::SeqCst);
             assert_eq!(ASKED.load(Ordering::SeqCst), 4);
 
+            // So does a recording that is not in its note, whatever window it was started from.
+            let sound = SoundActivity::default();
+            assert!(SOUND.set(sound.clone()).is_ok());
+            let recording = sound.begin();
+            assert_eq!(send(main, WM_QUERYENDSESSION, 0, 0), 0);
+            drop(recording);
+            assert_ne!(send(main, WM_QUERYENDSESSION, 0, 0), 0);
+            assert_eq!(ASKED.load(Ordering::SeqCst), 6);
+
             // Tao's window answers nothing itself and asks for nothing at the query.
             live.set_live(true);
             assert_ne!(send(tao, WM_QUERYENDSESSION, 0, 0), 0);
             live.set_live(false);
-            assert_eq!(ASKED.load(Ordering::SeqCst), 4);
+            assert_eq!(ASKED.load(Ordering::SeqCst), 6);
 
             // The end was called off: nothing happens.
             send(main, WM_ENDSESSION, 0, 0);
@@ -518,7 +561,12 @@ mod tests {
         reasons.editor = Some(editor.clone());
         assert_eq!(reasons.shown(), Some(editor.as_slice()));
         reasons.editor = None;
+        // The sound's reason comes last.
+        reasons.sound = block_reason(Some(sound_reason(true)));
+        assert_eq!(reasons.shown(), reasons.live.as_deref());
         reasons.live = None;
+        assert_eq!(reasons.shown(), reasons.sound.as_deref());
+        reasons.sound = None;
         assert_eq!(reasons.shown(), None);
     }
 
@@ -533,7 +581,7 @@ mod tests {
         // The thread told of the start is held up (another one has the lock) while live mode stops.
         let held = reasons.lock().unwrap();
         std::thread::scope(|scope| {
-            let started = scope.spawn(|| follow_live(&reasons, Some(&live), true));
+            let started = scope.spawn(|| follow(&reasons, Some(&live), None, true));
             std::thread::sleep(Duration::from_millis(100));
             live.set_live(false);
             drop(held);
@@ -542,23 +590,25 @@ mod tests {
         assert_eq!(reasons.lock().unwrap().live, None);
         // Running: the reason, in the language asked for.
         live.set_live(true);
-        follow_live(&reasons, Some(&live), false);
+        follow(&reasons, Some(&live), None, false);
         assert_eq!(
             reasons.lock().unwrap().live,
             block_reason(Some(live_reason(false)))
         );
-        follow_live(&reasons, None, false);
+        follow(&reasons, None, None, false);
         assert_eq!(reasons.lock().unwrap().live, None);
     }
 
     #[test]
-    fn the_lessons_reason_fits_what_windows_shows_in_both_languages() {
-        for french in [true, false] {
-            let reason = live_reason(french);
-            let wide = block_reason(Some(reason)).unwrap();
-            assert_eq!(wide.len(), reason.encode_utf16().count() + 1, "not cut");
+    fn the_reasons_fit_what_windows_shows_in_both_languages() {
+        for reason in [live_reason, sound_reason] {
+            for french in [true, false] {
+                let reason = reason(french);
+                let wide = block_reason(Some(reason)).unwrap();
+                assert_eq!(wide.len(), reason.encode_utf16().count() + 1, "not cut");
+            }
+            assert_ne!(reason(true), reason(false));
         }
-        assert_ne!(live_reason(true), live_reason(false));
     }
 
     /// The other `lParam` bits (WinUser.h): an installer's Restart Manager, a logoff.

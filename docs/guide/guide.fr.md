@@ -252,9 +252,10 @@ Ces dossiers sont propres à chaque ordinateur et ne sont jamais dans votre bibl
 `%LOCALAPPDATA%\Ardoise` : le dossier de WebView2 (`webview`), les miniatures (`thumbnails`), le texte reconnu pour la
 recherche (`handwriting`), l'encodeur OpenH264 si vous l'avez téléchargé (`codecs`), et quatre dossiers de *copies de
 secours* (`drafts` pour les modifications d'une note pas encore enregistrées, voir le chapitre 8, `live-backup` pour
-des pages du direct qui n'ont pas pu être écrites, `narration-backup` pour une narration qui n'a pas pu être ajoutée à
-sa note, `blackboard-rescue` pour des pages du Xiaomi quand le dossier `_ardoise` de la bibliothèque ne peut pas être
-écrit). Le dossier de WebView2, les miniatures et le texte reconnu se reconstruisent tout seuls ; ne supprimez les
+des pages du direct qui n'ont pas pu être écrites, `narration-backup` pour le son d'un enregistrement en cours, ou qui
+n'a pas pu être ajouté à sa note, voir le chapitre 9, `blackboard-rescue` pour des pages du Xiaomi quand le dossier
+`_ardoise` de la bibliothèque ne peut pas être écrit). Le dossier de WebView2, les miniatures et le texte reconnu se
+reconstruisent tout seuls ; ne supprimez les
 copies de secours qu'après avoir vérifié que vous n'en avez plus besoin.
 
 ## 3. Premier démarrage
@@ -705,7 +706,10 @@ pendant le direct**, plus bas).
 - **Latence** : le temps entre la réception du point par l'ordinateur et son dessin, mesuré et affiché (objectif :
   moins de 30 ms).
 - **Enregistrer la narration** (onglet **Son**) : raconter pendant la séance ; le son est découpé page par page et
-  enregistré avec chaque note, la relecture de la note le rejoue (chapitre 9).
+  enregistré avec chaque note, la relecture de la note le rejoue (chapitre 9). Après une longue leçon, le son met une à
+  deux minutes à rejoindre ses notes : **Terminer** et la croix de la fenêtre l'attendent, et Ardoise le dit. Si vous êtes
+  pressé, **Fermer maintenant** ferme Ardoise tout de suite : le son reste dans son fichier (chapitre 9). Si le micro ne
+  donne plus aucun son, un avis l'annonce, quel que soit l'onglet ouvert.
 
 Le *bouton de la tablette* fait, pendant le direct, ce que l'option **Bouton de la tablette en mode direct** indique
 (nouvelle page ou nouveau calque). Un nouveau calque est créé en haut et reçoit aussitôt l'écriture de la tablette ;
@@ -1956,6 +1960,15 @@ de coupure du micro, sur certains PC, donne le même résultat).
 
 En mode direct, **Enregistrer la narration** enregistre le son pendant la séance, découpé page par page.
 
+*Si l'enregistrement est interrompu* (Ardoise fermé trop tôt, panne de batterie, arrêt de Windows), le son n'est pas perdu.
+Pendant tout enregistrement, Ardoise en écrit une copie toutes les quelques secondes, sur cet ordinateur, dans le dossier
+`%LOCALAPPDATA%\Ardoise\narration-backup` (jamais dans votre bibliothèque ni dans Nextcloud). Elle occupe environ 350 Mo
+par heure et disparaît toute seule dès que le son est dans sa note, ou que vous annulez l'enregistrement. Si elle reste,
+la bibliothèque l'annonce : « Enregistrements du micro qui n'ont pas rejoint leur note : N », avec la date, la durée et le
+fichier, un son au format WAV ou Opus. Pour chacun : **Afficher dans l'Explorateur**, **Ne plus signaler** (le fichier
+reste où il est) ou **Supprimer** (Ardoise demande confirmation). Si le disque est plein, l'enregistrement continue, mais
+sans cette copie.
+
 Un enregistrement dure au plus 4 heures (s'il est resté lancé à la fin d'un cours, par exemple) : il s'arrête alors de
 lui-même et est enregistré comme avec **Arrêter et enregistrer**, et Ardoise le dit (« L'enregistrement s'est arrêté de
 lui-même : il a atteint sa durée maximale (4 heures). »).
@@ -2332,7 +2345,8 @@ de tous les composants utilisés avec leur licence.
 | Des pages du direct n'ont pas pu être enregistrées | Elles restent en mémoire. Vérifiez le dossier de la bibliothèque (place, droits, synchronisation) ; une copie de secours est écrite dans `%LOCALAPPDATA%\Ardoise\live-backup`. |
 | « Ardoise s'est fermé sans enregistrer des modifications » (bandeau de la bibliothèque), ou fenêtre « Modifications récupérées » | Ardoise s'est arrêté avant que vous enregistriez. Rouvrez la note et récupérez les modifications (chapitre 8). |
 | « Fichiers illisibles : N » | Ardoise ne sait pas lire ces fichiers et ne les a pas modifiés ; la raison est écrite à côté de chacun (chapitres 2 et 7). |
-| Windows dit qu'« Ardoise empêche l'arrêt » | Le mode direct est en cours : ce qui est écrit est enregistré, et vous pouvez arrêter ; ou bien une note a des modifications non enregistrées : revenez dans Ardoise et enregistrez, ou arrêtez quand même (la copie de secours est déjà écrite, chapitre 8). |
+| La bibliothèque annonce des « Enregistrements du micro qui n'ont pas rejoint leur note » | Ardoise a été interrompu pendant un enregistrement, ou aucune note n'a pu recevoir le son : il est dans le fichier indiqué, voir le chapitre 9 (Narration). |
+| Windows dit qu'« Ardoise empêche l'arrêt » | Le mode direct est en cours : ce qui est écrit est enregistré, et vous pouvez arrêter ; ou bien un son est en cours d'enregistrement : arrêtez-le dans Ardoise, ou arrêtez quand même (le son reste dans un fichier, chapitre 9) ; ou bien une note a des modifications non enregistrées : revenez dans Ardoise et enregistrez, ou arrêtez quand même (la copie de secours est déjà écrite, chapitre 8). |
 | « Ardoise n'a pas trouvé Wacom Inkspace sur cet ordinateur » | Cliquez sur **Choisir un dossier…** et indiquez le dossier `LocalState` d'Inkspace ou une copie (chapitre 11). Si Ardoise dit de fermer Inkspace, fermez-le et réessayez. |
 | L'autre ordinateur n'arrive pas à se connecter au partage | Même réseau ? Adresse tapée avec `http://` et le port ? Pare-feu de Windows autorisé pour ce réseau (**Réseaux privés**, ou réseau passé en **Privé**) ? Voir « Montrer la feuille sur un autre ordinateur du réseau », chapitre 6. |
 | « Ce site ne peut pas fournir de connexion sécurisée » sur l'autre ordinateur ou le téléphone | Le navigateur a ouvert l'adresse en `https://`, souvent en la complétant tout seul. Le partage d'Ardoise est en `http://` (il reste sur le réseau local, protégé par le code) : corrigez l'adresse en `http://…`. |
