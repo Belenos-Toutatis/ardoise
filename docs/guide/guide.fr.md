@@ -434,7 +434,8 @@ toutes vos tablettes, et l'écran le dit quand vous en connaissez deux.
   son fichier a été écrit dans la bibliothèque et vérifié ; si quelque chose échoue, elle reste sur la tablette.
   **Attention** : la Bamboo Slate ne livre que sa page la plus ancienne. Sans cette option, les autres pages restent
   illisibles tant que la première n'est pas effacée, et le panneau le dit (« N pages attendent sur la tablette… »).
-  Gardez donc l'option cochée sauf raison particulière.
+  Gardez donc l'option cochée sauf raison particulière. Décochée pendant une synchronisation, elle l'arrête après la page
+  en cours : les pages qui n'ont pas encore été lues restent sur la tablette.
 - Pour la tablette Xiaomi, cette option change ce que fait **Synchroniser** (voir « Les pages de la tablette
   Xiaomi », plus bas) : désactivée, ses pages ne sont importées qu'à la demande, après confirmation, et sont effacées de
   la tablette quand même.

@@ -1743,6 +1743,17 @@ impl Worker {
             status.options = options;
             status.pending = pending;
         });
+        // A sync under way that only this option allows to delete goes no further: the pages it
+        // has not read stay on the tablet. One whose deletion the user confirmed goes on.
+        if before.delete_after_import
+            && !options.delete_after_import
+            && let Some(run) = self
+                .sync
+                .take_if(|run| run.delete && run.permission != Some(BoardPermission::Confirmed))
+        {
+            self.note("delete after import turned off: the sync ends, the pages left stay");
+            self.finish_sync(run, None);
+        }
     }
 
     fn forget(&mut self) -> Result<(), DeviceError> {

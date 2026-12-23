@@ -1244,6 +1244,61 @@ fn cancel_stops_the_sync_between_pages() {
     run.service.shutdown();
 }
 
+/// « Delete after import » turned off during a sync that deletes: the pages not read yet stay on
+/// the tablet, and the sync, which could only go on by deleting, ends between two pages.
+#[test]
+fn turning_deletion_off_during_a_sync_keeps_the_pages_left_on_the_tablet() {
+    let _report = common::report("service: deletion turned off during a sync");
+    let library = new_library();
+    let tablet = SimTablet::slate_large();
+    with_pages(&tablet, 3);
+    registered_beforehand(&tablet, library.path());
+    // The first page waits for the test, which changes the option meanwhile.
+    let (reached, page_reached) = mpsc::channel();
+    let (go, wait_go) = mpsc::channel::<()>();
+    let wait_go = Mutex::new(wait_go);
+    let reached = Mutex::new(reached);
+    let before = move |n: u16| {
+        if n == 1 {
+            reached.lock().unwrap().send(()).unwrap();
+            wait_go.lock().unwrap().recv_timeout(WAIT).unwrap();
+        }
+    };
+    let mut run = Running::virtual_time(
+        &tablet,
+        library.path(),
+        TabletOptions::default(),
+        library_store(None, Some(Box::new(before))),
+    );
+    page_reached.recv_timeout(WAIT).unwrap();
+    let keep = TabletOptions {
+        delete_after_import: false,
+        ..TabletOptions::default()
+    };
+    run.service.set_options(keep);
+    go.send(()).unwrap();
+    let status = run.wait(|s| s.last_sync.is_some());
+    let last = status.last_sync.unwrap();
+    assert_eq!((last.saved.len(), last.deleted, last.error), (1, 1, None));
+    assert_eq!(status.options, keep);
+    assert_eq!(status.connection, Connection::Connected);
+    assert_eq!(tablet.stored_page_count(), 2);
+    // The pages are counted again after the sync: nothing starts it again.
+    tablet.clock().advance(Duration::from_secs(31));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(run.service.status().connection, Connection::Connected);
+    assert_eq!(tablet.stored_page_count(), 2);
+    assert_eq!(notes(library.path()).len(), 1);
+
+    // Asked again: the oldest page left is read, and stays.
+    run.service.sync_now(false).unwrap();
+    let status = run.wait(|s| s.last_sync.as_ref().is_some_and(|l| l.deleted == 0));
+    assert_eq!(status.last_sync.unwrap().saved.len(), 1);
+    assert_eq!(tablet.stored_page_count(), 2);
+    say!("deletion off during page 1 of 3: 1 deleted, 2 left on the tablet");
+    run.service.shutdown();
+}
+
 #[test]
 fn stopping_live_mode_that_waits_for_a_sync_leaves_the_sync_shown() {
     // The automatic sync of the connection runs; live mode asked meanwhile waits for it. Leaving

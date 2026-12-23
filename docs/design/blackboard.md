@@ -163,7 +163,8 @@ Taken while building:
    and again. At most 1 000 pages per sync (`MAX_SYNC_PAGES`, in the shared step). A page of 0 bytes is kept as an
    empty note and deleted, as before (to look at in H8: whether the tablet ever announces one).
 6. **Who may delete the blackboard's pages** (a sync must, to reach the next page, SPEC §4.1). Each sync carries a
-   permission: "delete after import" on (checked again whenever the sync starts or resumes), or a request confirmed
+   permission: "delete after import" on (checked again whenever the sync starts or resumes; turned off while the sync
+   runs, it ends it between two pages, the Slate's sync too), or a request confirmed
    while the blackboard was the connected tablet (`tablet_sync({ confirmBlackboardDelete: true })` with
    `active === 'blackboard'`). Without one, a sync does nothing for the blackboard, without an error: a request made
    while nothing or the Slate is connected, a sync queued behind live mode or the Slate's automatic sync never deletes
@@ -475,7 +476,8 @@ the last connected tablet said (check `device.kind`); `lastSync` is the last syn
 - `sheetBoardPosition` (H8, « Positions, the Rust side »): `live_resume` refused at once, or the `refused` live event, for a page of the
   blackboard held the other way round than the blackboard's position (a landscape page, the blackboard set upright, or
   the reverse); nothing written on the note.
-- Already translated, also used: `tabletTimeout`, `tabletNotConnected`, `tabletBusy`, `tabletNotRegistered` (no tablet
+- Already translated, also used: `tabletTimeout`, `tabletNotConnected` (the interface has a sentence of its own for
+  each when the blackboard is known, `…Board` or `…Both`: no button wakes it, `tabletErrorMessage`), `tabletBusy`, `tabletNotRegistered` (no tablet
   known at all), `noLibrary`, `libraryAccess`, `bluetoothOff`, `bluetoothMissing`, `tablet` (an unexpected failure;
   the internal "dirty stream" state never reaches it), `simulationOnly`.
 

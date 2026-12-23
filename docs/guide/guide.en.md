@@ -404,7 +404,8 @@ screen says so when you know two.
   been written to the library and checked; if anything fails, it stays on the tablet. **Warning**: the Bamboo Slate
   hands over only its oldest page. Without this option, the other pages stay unreadable until the first one is
   deleted, and the panel says so ("N pages are waiting on the tablet…"). So leave the option ticked unless you have a
-  particular reason.
+  particular reason. Unticked during a sync, it stops the sync after the current page: the pages not read yet stay on
+  the tablet.
 - For the Xiaomi tablet this option changes what **Sync** does (see "The Xiaomi tablet's pages", below): off, its
   pages are imported only on request, after a confirmation, and are deleted from the tablet all the same.
 - **Tablet button in live mode** (Bamboo Slate): **New page** or **New layer** (chapter 6).

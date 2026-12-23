@@ -1430,6 +1430,51 @@ fn the_blackboards_pages_are_deleted_only_with_a_permission() {
     run.service.shutdown();
 }
 
+/// The permission of a sync under way: « delete after import » turned off ends the one that ran
+/// because the option was on, between two pages; the one the user confirmed goes to its end.
+#[test]
+fn turning_deletion_off_during_a_sync_ends_it_unless_the_deletion_was_confirmed() {
+    let _report = common::report("blackboard: deletion turned off during a sync");
+    let (on, off) = (options(false, true), options(false, false));
+    for (confirmed, deleted) in [(false, 1), (true, 3)] {
+        let library = new_library();
+        let board = board_with_pages(None);
+        added_beforehand(&board, library.path());
+        let later = Later::default();
+        let service = later.clone();
+        let mut run = Running::start(
+            vec![SimDevice::Board(board.clone())],
+            library.path(),
+            if confirmed { off } else { on },
+            Arc::new(ardoise_sim::SimHooks::for_board(board.clone())),
+            store_with(move |n| {
+                if n == 1 {
+                    // For the confirmed sync, turned on then off again.
+                    service.service().set_options(on);
+                    service.service().set_options(off);
+                }
+                Ok(())
+            }),
+        );
+        later.set(&run);
+        run.wait(|s| s.connection == Connection::Connected);
+        run.service.sync_now(confirmed).unwrap();
+        let status = run.wait(|s| s.last_sync.is_some());
+        let last = status.last_sync.unwrap();
+        assert_eq!(
+            (last.saved.len(), last.deleted, last.error),
+            (deleted, u16::try_from(deleted).unwrap(), None),
+            "confirmed: {confirmed}"
+        );
+        assert_eq!((status.options, status.pending), (off, None));
+        assert_eq!(status.connection, Connection::Connected);
+        assert_eq!(board.stored_page_count(), 3 - deleted);
+        assert_eq!(notes(library.path()).len(), deleted);
+        say!("confirmed: {confirmed}: {deleted} of 3 pages deleted");
+        run.service.shutdown();
+    }
+}
+
 #[test]
 fn forgetting_a_tablet_ends_what_waits_for_it_unless_the_other_holds_the_link() {
     let _report = common::report("forget: what waits for the tablet");
