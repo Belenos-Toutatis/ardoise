@@ -437,7 +437,8 @@ notes go one after the other (a rule between two notes in Markdown, a new page i
   guessed (`handwriting.export.guessed`).
 - **Drawings** wholly off the page (dragged past its edge) are left out, as in the other exports. The others are
   cropped from one rendering of the note that holds only the drawings' strokes (the text next to a
-  drawing does not creep in): ink on white (the paper stays on a dark paper so that light ink remains visible), 200
+  drawing does not creep in): ink on white (the page's background stays when it is dark, slate or a dark photo, so that light ink remains
+  visible), 200
   dpi, 2 mm of margin, PNG. Highlighter marks lying over a drawing belong to it. Markdown: see "Where the
   Markdown drawings go" below. Word: embedded, at their real size,
   reduced to the 17 cm text width (and 24 cm height).

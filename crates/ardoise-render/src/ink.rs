@@ -12,7 +12,7 @@ use tiny_skia::{
     Rect, Shader, SpreadMode, Transform,
 };
 
-use crate::look::{Blend, Fill, GRAIN_TILE, Grain, Look, grain_alpha};
+use crate::look::{Blend, Fill, GRAIN_TILE, Grain, Ground, Look, grain_alpha};
 
 /// Size of one grain cell, in millimetres (never smaller than a pixel).
 const GRAIN_MM: f32 = 0.18;
@@ -65,9 +65,9 @@ pub(crate) struct InkPainter {
 }
 
 impl InkPainter {
-    pub(crate) fn new(pixmap: &Pixmap, scale: f32, dark_paper: bool) -> Self {
+    pub(crate) fn new(pixmap: &Pixmap, scale: f32, ground: Ground) -> Self {
         Self {
-            look: Look::raster(scale, dark_paper),
+            look: Look::raster(scale, ground),
             scale,
             width: pixmap.width() as f32,
             height: pixmap.height() as f32,

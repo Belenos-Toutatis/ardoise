@@ -43,6 +43,18 @@ app/src-tauri     ardoise.exe --import-inkspace [LocalState] [--library DIR] [--
   (paper colour, template in millimetres: lined 8 mm, Seyès, grid 5 mm, millimetric, dotted 5 mm; optional
   deterministic paper texture), then visible layers in order, strokes filled from `ardoise_ink::outline`, each tool
   with its look (pencil grain, felt-tip, brush, translucent highlighter, chalk), anti-aliased. `encode_png(&Image)`.
+- **What lies under the ink** (`Ground` in `look.rs`, its twin for the screens `lib/ink-ground.ts`; `docs/questions.md` Q29)
+  decides how the highlighter blends and when white ink is drawn black. Two facts: the *tone* (the paper's colour, or with
+  an image the mean of the page's background: image coverage × opacity × mean colour of the image, the paper for the rest;
+  white where the paper is left out) and whether the note's *own* paper is dark. Dark ground (tone under 110 of luminance):
+  the highlighter is screened. Ink whose red, green and blue are all 200 or more is drawn black (its alpha kept, the note
+  unchanged) when the tone's are too, the tool is not the highlighter, and the tool is the chalk **or** the note's own paper
+  is dark (typed text and equations have no tool: the paper alone decides). So chalk shows once the blackboard is off or
+  hidden by a worksheet, and white ink shows without its slate. The limits are wanted, each has its test in both languages:
+  white ballpoint on white paper is correction fluid and stays white, so does white ink on kraft paper and on a dark photo.
+  The mean of an image is computed once, when Rust decodes it (`Picture`); the screens get the background as one picture
+  (paper, template, texture and image) and average that one once (`meanColor`, on a small canvas), only for a page with an
+  image: near the threshold the two may differ a little.
 - Deterministic output (no randomness without a fixed seed) so that reference images are stable.
 - Reference images: synthetic notes covering every tool, colour, paper and template, rendered to `testdata/golden/`;
   a test compares fresh renders with a tolerance written in the test; `cargo xtask golden` regenerates them.

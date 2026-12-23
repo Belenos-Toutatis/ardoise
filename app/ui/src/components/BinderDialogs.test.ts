@@ -108,20 +108,20 @@ describe.each(['export', 'print'] as const)('the %s dialog of a binder', (kind) 
     expect(view.run.disabled).toBe(false);
   });
 
-  it('counts the notes whose light ink is lost without their dark paper', async () => {
+  it('counts the notes whose white ink comes out black without their dark paper', async () => {
     const [first, second] = [...mockLibrary().notes.values()];
     for (const { note } of [first, second]) {
       note.background = { ...note.background, paper: 'slate' };
       for (const stroke of note.strokes) stroke.color = { r: 255, g: 255, b: 255, a: 255 };
     }
     const view = await mountDialog(kind, fakeBinder(1, 1), 'en');
-    const warning = () => view.target.querySelector('[data-slot="light-ink"]')?.textContent ?? '';
+    const sentence = () => view.target.querySelector('[data-slot="white-ink"]')?.textContent ?? '';
     const paper = [...view.target.querySelectorAll('label')].find((l) => /the background \(/.test(l.textContent!))!;
-    expect(warning()).toBe('');
+    expect(sentence()).toBe('');
     await view.click(paper.querySelector('input'));
-    expect(warning()).toContain('The light ink of a note on dark paper');
+    expect(sentence()).toContain('the white ink of a note');
     await view.click(view.include());
-    expect(warning()).toContain('The light ink of 2 notes on dark paper');
+    expect(sentence()).toContain('the white ink of 2 notes');
   });
 
   it('leaves the sub-binders out when the binder has notes of its own', async () => {

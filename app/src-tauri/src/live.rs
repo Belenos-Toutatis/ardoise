@@ -759,7 +759,8 @@ pub async fn live_command(
 /// page's (`paper::PageImage`), not in the editor's staging area, which the editor empties when it
 /// closes. The page's strokes and the tablet's input never wait for it: the hub's lock is held only
 /// to find the pixels, and the windows load the picture apart from the strokes (they ask again when
-/// the snapshot's `imagePixels.key` changes).
+/// the snapshot's `imagePixels.key` changes). Not asked while the blackboard is on, which hides the
+/// image (`docs/questions.md` Q29): the windows then draw slate with `render_background`.
 #[tauri::command]
 pub async fn live_page_background(
     runtime: State<'_, LiveRuntime>,

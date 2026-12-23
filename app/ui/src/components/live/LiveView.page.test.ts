@@ -408,6 +408,26 @@ describe('the live window Fond tab', () => {
     expect(view.fondBlock().querySelector('[data-slot="background-image-name"]')).toBeNull();
   });
 
+  it('hides the image under the blackboard and says so; it can be changed there, and comes back after it', async () => {
+    window.localStorage.clear();
+    (window as E2eWindow).__ardoiseE2eOpenPath = 'C:\\Photos\\tableau.jpg';
+    const view = render();
+    await live(view);
+    const sentence = () => view.fondBlock().querySelector('[data-slot="image-hidden"]')?.textContent;
+    view.board().click();
+    await vi.waitFor(() => expect(view.canvas().dataset.paper).toBe('slate'));
+    // No image: nothing is hidden.
+    expect(sentence()).toBeUndefined();
+    view.button('Choisir un PDF ou une image…').click();
+    await vi.waitFor(() => expect(sentence()).toContain("Tableau noir : l'image est cachée et reviendra quand il sera éteint (B)."));
+    expect(view.fondBlock().querySelector('[data-slot="background-image-name"]')!.textContent).toContain('tableau.jpg');
+    expect(view.canvas().dataset.image).toBe('');
+    view.board().click();
+    await vi.waitFor(() => expect(view.canvas().dataset.image).toBe('tableau.jpg'));
+    expect(view.canvas().dataset.paper).toBe('white');
+    expect(sentence()).toBeUndefined();
+  });
+
   it('keeps the image on its page: the next page has none, the first page finds it again', async () => {
     (window as E2eWindow).__ardoiseE2eOpenPath = 'C:\\Photos\\tableau.jpg';
     const view = render();

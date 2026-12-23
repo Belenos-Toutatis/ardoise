@@ -588,14 +588,13 @@ fn the_facts_of_an_export_have_the_names_of_the_interface() {
         page: ardoise_core::note::A4_PORTRAIT,
         visible_layers: 2,
         hidden_content: true,
-        dark_paper: true,
-        light_ink: false,
+        white_turns_black: true,
     };
     assert_eq!(
         serde_json::to_value([Some(facts), None]).unwrap(),
         json!([
             { "page": { "width": 21600, "height": 29700 }, "visibleLayers": 2, "hiddenContent": true,
-              "darkPaper": true, "lightInk": false },
+              "whiteTurnsBlack": true },
             null
         ])
     );

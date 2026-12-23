@@ -249,6 +249,23 @@ describe('resuming a sheet with the blackboard connected', () => {
     }
   });
 
+  it('starts on the blackboard for a slate sheet, not for a worksheet over slate, which it would hide', async () => {
+    mockLiveConfig.waitMs = 0;
+    const path = [...mockLibrary().notes].find(([, s]) => s.note.title === 'Cours de physique')![0];
+    const { note } = mockLibrary().notes.get(path)!;
+    note.background = { paper: 'slate', template: 'seyes', texture: false };
+    expect((invoke('live_resume', { path }) as LiveSnapshot).view.board).toBe(true);
+    invoke('live_stop');
+    note.backgroundImage = { name: 'fiche.pdf', pdfPage: 1, rect: { x: 0, y: 0, width: 29700, height: 21600 }, quarterTurns: 0, opacity: 1 };
+    const resumed = invoke('live_resume', { path }) as LiveSnapshot;
+    expect(resumed.view.board).toBe(false);
+    expect(resumed.style.tool).not.toBe('chalk');
+    // The next page: white, as the worksheet looked.
+    await snapshotNow();
+    invoke('live_command', { command: { kind: 'newPage' } });
+    expect((await snapshotNow()).page.background).toEqual({ paper: 'white', template: 'seyes', texture: false });
+  });
+
   it('does not refuse for the position while no tablet is connected: the connection decides', () => {
     setMockLiveBoardPosition('buttonsBottom');
     expect((invoke('live_resume', { path: boardSheet(WIDE) }) as LiveSnapshot).state).toBe('waiting');

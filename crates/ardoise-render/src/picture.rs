@@ -22,6 +22,8 @@ use std::io::Cursor;
 use ardoise_core::note::{BackgroundImage, ImageRect, Note};
 use tiny_skia::{FilterQuality, Paint, Pattern, Pixmap, Rect, SpreadMode, Transform};
 
+use crate::background::paper_color;
+use crate::look::Ground;
 use crate::{Image, check_pixels, encode_png, jpeg};
 
 /// Longest side of a stored background image, in pixels.
@@ -107,6 +109,37 @@ pub struct Picture {
     image: Image,
     /// Set for a JPEG a PDF can embed without decoding it.
     dct: Option<DctColor>,
+    /// The mean of its pixels, computed once: what the ink over it is drawn for ([`Ground`]).
+    mean: Mean,
+}
+
+/// The mean of an image's pixels: its colour multiplied by its alpha (0..255), and its alpha
+/// (0..1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Mean {
+    premultiplied: [f32; 3],
+    alpha: f32,
+}
+
+impl Mean {
+    fn of(image: &Image) -> Self {
+        let mut sums = [0u64; 3];
+        let mut alphas = 0u64;
+        let pixels = image.pixels.as_chunks::<4>().0;
+        for &[r, g, b, a] in pixels {
+            let a = u64::from(a);
+            alphas += a;
+            for (sum, v) in sums.iter_mut().zip([r, g, b]) {
+                *sum += u64::from(v) * a;
+            }
+        }
+        // At most 50 megapixels of 255 × 255: far from overflowing.
+        let count = pixels.len().max(1) as f64 * 255.0;
+        Self {
+            premultiplied: sums.map(|sum| (sum as f64 / count) as f32),
+            alpha: (alphas as f64 / count) as f32,
+        }
+    }
 }
 
 impl Picture {
@@ -144,11 +177,13 @@ impl Picture {
                 }
             }
         };
+        let mean = Mean::of(&image);
         Ok(Picture {
             format,
             bytes,
             image,
             dct,
+            mean,
         })
     }
 
@@ -198,6 +233,38 @@ impl<'a> NoteView<'a> {
     pub(crate) fn placed(&self) -> Option<PlacedPicture<'a>> {
         let image = self.note.background_image.as_ref()?;
         PlacedPicture::of(image, self.picture?)
+    }
+
+    /// What lies under the ink when the note is drawn on its paper: the paper, or the mean
+    /// colour of what its image makes of the page (the part of the page it covers, its opacity,
+    /// its own mean colour).
+    pub fn ground(&self) -> Ground {
+        let paper = self.note.background.paper;
+        let ground = Ground::paper(paper);
+        let Some(placed) = self.placed() else {
+            return ground;
+        };
+        let page = self.note.page;
+        let (page_w, page_h) = (page.width as f32, page.height as f32);
+        let r = placed.rect;
+        let across = (r.x + r.width).min(page_w) - r.x.max(0.0);
+        let down = (r.y + r.height).min(page_h) - r.y.max(0.0);
+        let area = page_w * page_h;
+        if area <= 0.0 || across <= 0.0 || down <= 0.0 {
+            return ground;
+        }
+        let share = (across * down / area).min(1.0) * placed.opacity;
+        let Mean {
+            premultiplied,
+            alpha,
+        } = placed.picture.mean;
+        let under = paper_color(paper);
+        let mix = |paper: u8, picture: f32| {
+            // `as` saturates; adding 0.5 rounds.
+            (f32::from(paper) * (1.0 - share * alpha) + share * picture + 0.5) as u8
+        };
+        let [red, green, blue] = premultiplied;
+        ground.with_tone([mix(under.r, red), mix(under.g, green), mix(under.b, blue)])
     }
 }
 

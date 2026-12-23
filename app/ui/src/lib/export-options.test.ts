@@ -195,17 +195,27 @@ describe('layers of a note at export', () => {
     expect(layerInk(note(two(true), [stroke(0)], blank))).toEqual({ visible: 1, hidden: false });
   });
 
-  it('tells dark paper, and shown ink too light to be read on white', () => {
-    const facts = (paper: Paper, color: Rgba, visible = true) => {
-      const { darkPaper, lightInk } = exportFacts(
-        note([['A', true], ['B', visible]], [stroke(0), { ...stroke(1), color }], [], paper),
-      );
-      return { darkPaper, lightInk };
-    };
-    expect(facts('slate', white)).toEqual({ darkPaper: true, lightInk: true });
-    expect(facts('slate', { r: 255, g: 230, b: 60, a: 255 })).toEqual({ darkPaper: true, lightInk: false });
-    expect(facts('slate', white, false)).toEqual({ darkPaper: true, lightInk: false });
-    expect(facts('white', { ...black, a: 40 })).toEqual({ darkPaper: false, lightInk: true });
-    expect(exportFacts(note([['A', true]], [], [object('text', 0, { ...type, text: 'Titre', color: white })])).lightInk).toBe(true);
+  it('tells white ink that comes out black without its paper, as Rust does (`notes.rs`)', () => {
+    const facts = (paper: Paper, tool: Stroke['tool'], color: Rgba, visible = true) =>
+      exportFacts(note([['A', true], ['B', visible]], [stroke(0), { ...stroke(1), tool, color }], [], paper)).whiteTurnsBlack;
+    expect(facts('slate', 'ballpoint', white)).toBe(true);
+    expect(facts('slate', 'chalk', white)).toBe(true);
+    // A colour, a highlighter, a layer that is not exported.
+    expect(facts('slate', 'chalk', { r: 255, g: 230, b: 60, a: 255 })).toBe(false);
+    expect(facts('slate', 'highlighter', white)).toBe(false);
+    expect(facts('slate', 'chalk', white, false)).toBe(false);
+    // Correction fluid stays white; chalk on white paper is black already; on kraft it is white until the paper goes.
+    expect(facts('white', 'ballpoint', white)).toBe(false);
+    expect(facts('white', 'chalk', white)).toBe(false);
+    expect(facts('kraft', 'chalk', white)).toBe(true);
+    expect(facts('kraft', 'ballpoint', white)).toBe(false);
+    // With an image, which may be dark, the chalk is told of.
+    const page = note([['A', true]], [{ ...stroke(0), tool: 'chalk', color: white }], [], 'white');
+    const backgroundImage = { name: 'photo.png', rect: { x: 0, y: 0, width: 10, height: 10 }, quarterTurns: 0, opacity: 1 };
+    expect(exportFacts({ ...page, backgroundImage } as Note).whiteTurnsBlack).toBe(true);
+    // Typed text goes by the paper alone.
+    const title = [object('text', 0, { ...type, text: 'Titre', color: white })];
+    expect(exportFacts(note([['A', true]], [], title, 'slate')).whiteTurnsBlack).toBe(true);
+    expect(exportFacts(note([['A', true]], [], title, 'white')).whiteTurnsBlack).toBe(false);
   });
 });

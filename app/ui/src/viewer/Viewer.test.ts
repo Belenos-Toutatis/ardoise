@@ -491,6 +491,7 @@ describe('viewer page: the shared page', () => {
     function papersDrawn(contexts: FakeContext[]) {
       const drawn: { args: unknown[]; transform: unknown[]; inkAfter: unknown[][] }[] = [];
       for (const ctx of contexts) {
+        if (ctx.measured) continue;
         let transform: unknown[] = [];
         for (const [i, call] of ctx.calls.entries()) {
           if (call.op === 'setTransform') transform = call.args;
@@ -538,6 +539,31 @@ describe('viewer page: the shared page', () => {
       await vi.waitFor(() => expect(view.canvas()?.dataset.page).toBe('2/2'));
       await new Promise((resolve) => setTimeout(resolve, 60));
       expect(papersDrawn(contexts)).toEqual([]);
+    });
+
+    it('draws the ink for what the picture shows when it holds an image, for the paper colour otherwise', async () => {
+      const contexts = recordContexts();
+      const view = render();
+      await join(view);
+      const chalk: Stroke = { ...stroke(1000), tool: 'chalk', color: { r: 255, g: 255, b: 255, a: 255 } };
+      const sheet = liveSnapshot([chalk]);
+      sheet.page.background = { paper: 'slate', template: 'seyes', texture: false };
+      /** The colour of the stroke once the picture of the paper is drawn. */
+      const ink = async (snapshot: LiveSnapshot) => {
+        for (const ctx of contexts) ctx.reset();
+        pc.send(live(snapshot));
+        pc.send({ type: 'livePaper', key: snapshot.paperKey!, version: 'v1' });
+        await vi.waitFor(() => expect(papersDrawn(contexts).at(-1)?.inkAfter.length).toBeGreaterThan(0));
+        return contexts.flatMap((ctx) => ctx.ops('fill').map((c) => c.fillStyle)).at(-1);
+      };
+      try {
+        FakeContext.pixel = [248, 248, 248];
+        // The slate's own picture (its ruling) is never measured.
+        expect(await ink({ ...sheet, paperKey: 'k1' })).toBe('rgb(255, 255, 255)');
+        expect(await ink({ ...sheet, paperKey: 'k2', paperImage: true })).toBe('rgb(0, 0, 0)');
+      } finally {
+        FakeContext.pixel = null;
+      }
     });
 
     it('keeps drawing the strokes on the paper colour when the picture cannot be fetched', async () => {

@@ -20,7 +20,7 @@ use ardoise_media::microphone::simulated_narration;
 use ardoise_media::replay::ReplayOptions;
 use ardoise_media::{Narration, NarrationBase, decode_narration, encode_narration};
 use ardoise_proto::live::LiveRecord;
-use ardoise_render::encode_png;
+use ardoise_render::{Image, encode_png};
 use serde_json::json;
 
 use super::super::edits::LiveEditError;
@@ -32,7 +32,7 @@ use super::super::model::{
     ForkReason, LiveCommandKind, LiveEvent, LiveMark, LiveSessionState, LiveStyle, LiveViewState,
     MarkPoint,
 };
-use super::super::paper::LivePageImageOp;
+use super::super::paper::{ImageChange, LivePageImageOp};
 use super::super::session::LiveSession;
 use super::super::tests::{
     A5, Window, audio_of, break_folder, change, config, fixed, keys, note_narration, notes_in,
@@ -699,6 +699,119 @@ fn a_slate_sheet_stays_a_slate_sheet_and_the_next_page_follows_the_blackboard() 
     set_board(&mut session, false);
     assert_eq!(session.pages()[1].note.background.paper, Paper::Slate);
     assert!(session.pages()[1].note.background_image.is_none());
+}
+
+/// A sheet with slate paper and an image of one colour over the whole page, black ink on it.
+fn slate_under(rgba: [u8; 4]) -> NoteFile {
+    let mut note = sheet(A4_LANDSCAPE);
+    note.background.paper = Paper::Slate;
+    note.background_image = Some(BackgroundImage {
+        name: "fiche.png".to_owned(),
+        pdf_page: None,
+        rect: ImageRect::fit(A4_LANDSCAPE, (40, 20), ImageFit::Stretch),
+        quarter_turns: 0,
+        opacity: 1.0,
+    });
+    let mut file = NoteFile::new(note);
+    let image = Image {
+        width: 40,
+        height: 20,
+        pixels: rgba.repeat(40 * 20),
+    };
+    file.background = Some(BackgroundFile {
+        extension: "png".to_owned(),
+        bytes: encode_png(&image).unwrap(),
+    });
+    file
+}
+
+/// A worksheet finished on the blackboard has slate paper under its image: the blackboard hides the
+/// image, so it is not turned on by itself (`docs/questions.md` Q29).
+#[test]
+fn a_worksheet_over_slate_is_resumed_without_the_blackboard_that_would_hide_it() {
+    let mut session = resumed_file(slate_under([250, 250, 250, 255]), Orientation::Landscape);
+    let snapshot = session.snapshot();
+    assert!(!snapshot.view.board);
+    assert_eq!(snapshot.style, LiveStyle::default(), "seen on white");
+    assert!(snapshot.image_pixels.is_some());
+    assert_eq!(
+        snapshot.page_paper,
+        Paper::Slate,
+        "its paper is what it was"
+    );
+    assert!(!session.pages()[0].needs_write());
+
+    // The blackboard, asked for: chalk, and the page keeps its image, hidden. Then back.
+    set_board(&mut session, true);
+    let on_board = session.snapshot();
+    assert_eq!(on_board.style, LiveStyle::chalk());
+    assert_eq!(
+        on_board.page.background_image,
+        snapshot.page.background_image
+    );
+    set_board(&mut session, false);
+    let back = session.snapshot();
+    assert_eq!(back.style, LiveStyle::default());
+    assert_eq!(back.page.background, snapshot.page.background);
+    assert!(!session.pages()[0].needs_write());
+
+    // The next page has no image: white, as the worksheet looked, not the slate nobody saw.
+    let new_page = |session: &mut LiveSession| {
+        let mut out = Vec::new();
+        session.command(
+            LiveCommandKind::NewPage,
+            LiveButton::NewPage,
+            RESUMED_AT,
+            &mut out,
+        );
+        session.snapshot().page.background.paper
+    };
+    assert_eq!(new_page(&mut session), Paper::White);
+    // Unless that slate was chosen for the sheet, or its image was taken off.
+    let mut session = resumed_file(slate_under([250, 250, 250, 255]), Orientation::Landscape);
+    session
+        .set_page_image(0, ImageChange::Remove, &mut Vec::new())
+        .unwrap();
+    assert_eq!(new_page(&mut session), Paper::Slate);
+}
+
+#[test]
+fn a_dark_photo_over_slate_is_resumed_with_chalk_and_without_the_blackboard() {
+    let red = LiveStyle {
+        tool: Tool::FeltTip,
+        color: Rgba::rgb(200, 0, 0),
+        width: 110.0,
+    };
+    for rgba in [[60, 50, 70, 255], [255, 255, 255, 20]] {
+        let mut session = resumed_file(slate_under(rgba), Orientation::Landscape);
+        assert!(!session.view().board, "the photo stays in sight");
+        assert_eq!(session.style(), LiveStyle::chalk());
+        // The next session gets the ink from before the sheet...
+        assert_eq!(
+            session.carried_ink(),
+            (LiveStyle::default(), None, false),
+            "{rgba:?}"
+        );
+        // ...also after the blackboard...
+        set_board(&mut session, true);
+        assert_eq!(session.style(), LiveStyle::chalk());
+        set_board(&mut session, false);
+        assert_eq!(session.style(), LiveStyle::default());
+        // ...or the ink chosen on the sheet.
+        let mut session = resumed_file(slate_under(rgba), Orientation::Landscape);
+        session.set_style(red, &mut Vec::new());
+        assert_eq!(session.carried_ink(), (red, None, false));
+    }
+}
+
+#[test]
+fn slate_under_an_image_that_cannot_be_drawn_is_resumed_as_slate() {
+    let mut file = slate_under([250, 250, 250, 255]);
+    // A header that gives its size, and no pixels.
+    file.background.as_mut().unwrap().bytes.truncate(40);
+    let session = resumed_file(file, Orientation::Landscape);
+    assert!(session.view().board);
+    assert_eq!(session.style(), LiveStyle::chalk());
 }
 
 #[test]

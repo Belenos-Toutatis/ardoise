@@ -584,7 +584,9 @@ The button is greyed out while the tablet is not registered or is busy (sync und
   its recognised text and everything else it holds are kept. If you draw nothing, the file is not touched.
 - **The blackboard** does not make you lose the sheet's background: when you leave it, you get the sheet's paper and
   image back. If you finish without leaving it, the sheet keeps its paper as long as you have written nothing; if you
-  wrote on it in chalk, it is saved as slate so that the chalk stays readable.
+  wrote on it in chalk, it is saved as slate so that the chalk stays readable. If it has a light background image (a
+  worksheet), that image is kept and shows again in the note, with the chalk in black over it; resumed in live mode, the
+  worksheet opens with the blackboard off, since it would hide it.
 - **The format**: if the sheet is not the size of the tablet, what you write is scaled down or up to fit whole inside
   the sheet, centred, without distortion. The width of the stroke does not change.
 - **The orientation** (Bamboo Slate): the sheet is never turned. If it is landscape and the tablet is set to portrait (or the other
@@ -653,7 +655,9 @@ mode**, below).
   are managed in the **Layers** tab of the side panel (see **The control window's side panel** below and **Correcting during live mode**). **Clear the page** (or `Ctrl + Delete`) clears the current page only; a "Page cleared." message offers **Undo
   clearing** for 8 seconds, which gives the ink back (`Ctrl + Z` gives it back too, with no time limit: see **Touching up during live mode**). If the page has changed meanwhile, Ardoise says the clearing can
   no longer be undone.
-- **Blackboard**: slate background and white chalk. **Laser pointer**: the pen hovering, without touching the tablet,
+- **Blackboard**: slate background and white chalk; the page's image or PDF is hidden while it is on. Once the
+  blackboard is off, the white chalk already written is shown *in black* on the light paper, and in white again when you
+  turn it back on. **Laser pointer**: the pen hovering, without touching the tablet,
   shows a red dot on screen *without writing anything*; touching the tablet writes again. Both can also be set with
   switches, in the **Projection** tab (**Projected area** block); the toolbar buttons stay, within reach.
 - **Tablet position**: four buttons that change the position at once; the current page turns with what is already
@@ -888,6 +892,10 @@ current page, **Whole** (all of it visible, without distortion); **Placement** (
 **Stretched**), **Opacity**, **Turn the image alone**, **Replace…** and **Remove the image** then set it, as in the editor
 (chapter 8). Importing a PDF page can take a few seconds: the tablet goes on writing meanwhile.
 
+- **The blackboard hides the image**: while it is on (`B`), the page is an empty slate where the chalk can be read
+  everywhere, and the **Background** tab says that the image comes back when it is turned off. You can already add or
+  change it. With the blackboard off, the worksheet comes back, and the white chalk written meanwhile is shown in black
+  over it (in white if the image is dark).
 - **A new page has no image.** Going back to the previous page finds its own: the worksheet can be on page 2 and a photo
   on page 3.
 - **The image is saved with the page**, as the note's background image. A page that has only the image, with nothing
@@ -1921,9 +1929,10 @@ Settings: **Resolution** (**96 dpi (screen)**, **150 dpi (usual)**, **300 dpi (p
 is exported). Ardoise then asks for the file to create (or the folder, for a one-file-per-note export: no existing
 file is overwritten). Resolutions that would give an image more than 16,384 pixels on a side are not offered; use the
 PDF or the SVG then. The SVG keeps the stroke's width according to pressure.
-All formats draw the strokes exactly as the screen does. Light ink written on dark paper (the chalk of the blackboard) is not
-visible without its paper: when **Include the background** is unticked, the window warns you and says how many notes are
-concerned. For the note's layers, see just below.
+All formats draw the strokes exactly as the screen does. White ink written on dark paper (the chalk of the blackboard) would
+not be visible without its paper: when **Include the background** is unticked, it *comes out in black*, and the window says so
+and counts the notes concerned. The note itself keeps its white ink, and the other colours do not change. White ink put on
+white paper, like correction fluid, stays white. For the note's layers, see just below.
 
 ### Layers in exports
 
@@ -1981,8 +1990,8 @@ could not analyse the layout, Ardoise says so: the structure is then guessed fro
   the notes out in order on the sheet, each in its own cell and undistorted (two portrait notes side by side on a landscape
   sheet, two landscape notes one above the other; four notes two by two); this setting is Ardoise's own, not the printer
   driver's (which would only act on sheets that are already made). In the Windows window the *pages* are then the sheets: five
-  notes at two per sheet make three pages. As in the export, the window warns you when **Print the background** is unticked and a
-  note on dark paper has light ink, which would not be visible on the white sheet.
+  notes at two per sheet make three pages. As in the export, when **Print the background** is unticked, the white ink of a note
+  on dark paper *is printed in black*, and the window says so; the note itself does not change.
 
   ![Ardoise's Print window: Print the background, Size on the sheet (Real size or Fitted to the sheet) and Notes per sheet (1, 2 per sheet or 4 per sheet)](images/en/imprimer.webp)
 

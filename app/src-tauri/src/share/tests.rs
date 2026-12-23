@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 use super::assets::{AssetSource, ViewerAssetsError, content_type, viewer_assets};
 use super::feed::{Memo, batch_json, subscriber_label};
 use super::live_paper::{LivePapers, paper_key};
-use super::page::{NoteSharer, PAPER_PX, Paper as SharedPaper};
+use super::page::{NoteSharer, PAPER_PX, Paper as SharedPaper, SharedPage};
 use super::{ShareContent, ShareRuntime, render_paper};
 use crate::background::tests::halves;
 use crate::library::blank_note;
@@ -663,6 +663,38 @@ fn a_viewer_gets_only_the_fields_the_viewer_draws() {
     assert_eq!(page["origin"], json!({"kind": "ardoise"}));
     assert_eq!(keys(&page["layers"][0]), ["name", "visible"]);
     assert_eq!(page["layers"][0]["name"], "");
+}
+
+/// Of the image under a page, the viewers are told that there is one, for the ink over it, and
+/// where to fetch the picture of the paper; nothing under the blackboard, which hides it.
+#[test]
+fn a_viewer_knows_that_the_paper_holds_an_image_and_nothing_more_of_it() {
+    let shared = |snapshot: LiveSnapshot| {
+        let batch = LiveBatch {
+            events: vec![LiveEvent::Snapshot {
+                snapshot: Arc::new(snapshot),
+            }],
+            sent_at: 1.0,
+        };
+        let text = batch_json(&batch).unwrap();
+        assert!(!text.contains("photo de la classe"));
+        let value: Value = serde_json::from_str(&text).unwrap();
+        value["events"][0]["snapshot"].clone()
+    };
+    let sheet = snapshot_of(note_of_the_class());
+    let mut board = sheet.clone();
+    board.view.board = true;
+    let shown = shared(sheet);
+    assert_eq!(shown["paperImage"], true);
+    assert!(shown["paperKey"].is_string());
+    assert!(shown["page"].get("backgroundImage").is_none());
+    assert!(shared(board).get("paperImage").is_none());
+
+    let note = serde_json::to_value(SharedPage::of(note_of_the_class())).unwrap();
+    assert_eq!(note["paperImage"], true);
+    assert!(note.get("backgroundImage").is_none());
+    let plain = serde_json::to_value(SharedPage::of(note_with(Vec::new()))).unwrap();
+    assert!(plain.get("paperImage").is_none());
 }
 
 /// A red mark of two points.
@@ -2464,7 +2496,7 @@ fn a_resumed_sheet_lets_each_viewer_fetch_its_paper() {
     assert_eq!(b.next().unwrap().0["reset"], true);
     assert_eq!(b.next().unwrap().0["type"], "livePaper");
 
-    // The blackboard: the same sheet on slate paper, as the editor would show it, a new picture.
+    // The blackboard: slate with the sheet's template, without its image, a new picture.
     hub.set_view(LiveViewState {
         board: true,
         ..LiveViewState::whole(A5)
@@ -2478,10 +2510,15 @@ fn a_resumed_sheet_lets_each_viewer_fetch_its_paper() {
     let drawn = decode_png(&fetch_paper(port, &cookie, &paper)).unwrap();
     assert!(paper_shows(&drawn, SLATE));
     let (x, y) = at(7_000, 4_000);
-    assert!(near(rgb(&drawn, x, y), RED), "{:?}", rgb(&drawn, x, y));
+    // Between the lines of the template.
+    let shown: Vec<[u8; 3]> = (y..y + 40).map(|y| rgb(&drawn, x, y)).collect();
+    assert!(shown.iter().any(|&c| near(c, SLATE)), "{shown:?}");
+    assert!(!shown.iter().any(|&c| near(c, RED)), "{shown:?}");
     hub.set_view(LiveViewState::whole(A5)).unwrap();
     let paper = a.until("the paper again", RENDERING, |m| m["type"] == "livePaper");
     assert_eq!(paper["key"], key.as_str());
+    let drawn = decode_png(&fetch_paper(port, &cookie, &paper)).unwrap();
+    assert!(near(rgb(&drawn, x, y), RED), "the image is back");
     // The previous paper is gone from the server.
     assert_eq!(
         fetch(port, &format!("/paper/{board_key}"), Some(&cookie)).0,
@@ -2779,12 +2816,21 @@ fn the_paper_key_follows_what_the_picture_shows() {
     let mut lined = sheet.clone();
     lined.background.template = Template::Lined;
     assert_ne!(of(lined).as_ref(), Some(&key));
-    // The same with the blackboard as with slate paper: the picture is the same.
+    // The blackboard is slate paper without the image: the picture is the same.
     let mut slate = sheet.clone();
     slate.background.paper = Paper::Slate;
+    slate.background_image = None;
     let mut board = snapshot_of(sheet.clone());
     board.view.board = true;
     assert_eq!(paper_key(&board), of(slate));
+    // Without a template, it is plain slate, whatever the image.
+    let mut worksheet = sheet.clone();
+    worksheet.background.template = Template::Blank;
+    worksheet.background.texture = false;
+    let mut board = snapshot_of(worksheet.clone());
+    board.view.board = true;
+    assert!(of(worksheet).is_some());
+    assert_eq!(paper_key(&board), None);
     // A template or a texture alone is enough.
     let mut textured = note_with(Vec::new());
     textured.background.texture = true;

@@ -1993,9 +1993,9 @@
       "svg": "Unchecked: only the ink is exported, without paper.",
       "pdf": "Unchecked: only the ink is exported, without paper."
     },
-    "lightInk": {
-      "one": "The light ink of a note on dark paper will not be visible on a white background. Tick “Include the background” to keep it visible.",
-      "other": "The light ink of {count} notes on dark paper will not be visible on a white background. Tick “Include the background” to keep it visible."
+    "whiteInk": {
+      "one": "Without the background, the white ink of a note comes out in black. The note itself does not change.",
+      "other": "Without the background, the white ink of {count} notes comes out in black. The notes themselves do not change."
     },
     "layers": {
       "legend": "Layers",
@@ -2036,9 +2036,9 @@
     "options": "Settings",
     "background": "Print the background (paper, lines, texture, background image)",
     "backgroundHint": "Unchecked: only the writing is printed, on white paper.",
-    "lightInk": {
-      "one": "The light ink of a note on dark paper will not be visible on the white sheet. Tick “Print the background” to keep it visible.",
-      "other": "The light ink of {count} notes on dark paper will not be visible on the white sheet. Tick “Print the background” to keep it visible."
+    "whiteInk": {
+      "one": "Without the background, the white ink of a note is printed in black. The note itself does not change.",
+      "other": "Without the background, the white ink of {count} notes is printed in black. The notes themselves do not change."
     },
     "fit": "Size on the sheet",
     "fitActual": "Real size (reduced only if the note is larger than the sheet)",
@@ -2484,7 +2484,8 @@
       "back": "To go back, choose the previous setting again: Ctrl+Z only undoes what the computer writes."
     },
     "background": {
-      "help": "Under the writing of the current page: a worksheet or a document to fill in front of the class. The next page has no image."
+      "help": "Under the writing of the current page: a worksheet or a document to fill in front of the class. The next page has no image.",
+      "board": "Blackboard on: the image is hidden and comes back when it is turned off (B). It can already be changed."
     },
     "xiaomi": {
       "label": "Xiaomi tablet position",

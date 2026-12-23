@@ -52,7 +52,8 @@ them out); the PDF carries them in its outline (`ardoise_render::bookmark_outlin
 - PDF: `notes_to_pdf(&[&Note], &PdfOptions) -> Result<Vec<u8>, RenderError>`: one page per note, in order;
   page size `Actual` (the note's size: 1 device unit = 72 / 2540 pt) or `A4` (210 × 297 mm, orientation of the
   note, the note scaled to fit and centred); strokes as vector paths (non-zero fill), opacity through
-  ExtGState, highlighter with `/BM /Multiply` (or `/Screen` on dark paper); background as for SVG.
+  ExtGState, highlighter with `/BM /Multiply` (or `/Screen` on a dark ground: `Ground`,
+  `notes-and-rendering.md`); background as for SVG. Without the background, the ground is white.
 - Clipboard data: `clipboard_image(&Image) -> ClipboardImage { png, dib }`: `png` for the registered "PNG"
   clipboard format (Word, OneNote keep transparency and quality), `dib` for `CF_DIB` (BITMAPINFOHEADER, 24-bit
   BI_RGB, bottom-up rows padded to 4 bytes, alpha flattened over white) for every other program. Pure function,
@@ -299,13 +300,15 @@ PDF "merged" already, and a hidden layer is in neither: its strokes are not in t
 - Shown only when it matters: the fieldset and the image sentence when at least one exported note has two or more
   visible layers holding ink, typed text or an equation, the hidden sentence when one has a hidden layer holding some.
   `note_export_facts` (`api.exportFacts(paths)`) tells, for each note, its page size, `visibleLayers` and `hiddenContent`
-  (and `darkPaper` and `lightInk`: ink lost on a white page), `null` for a note that cannot be read: Rust reads the notes
+  (and `whiteTurnsBlack`: white ink that comes out black without the paper), `null` for a note that cannot be read: Rust reads the notes
   one at a time and the notes themselves never reach the interface. For the editor's note, in memory, `exportFacts` of
   `lib/export-options.ts` says the same. Until it answers, nothing is shown. Most notes have one layer: for them the dialog does not change. (The mockup showed the
   block on a note of two layers; this is our reading of it, easy to turn into "always".)
-- **Light ink left without its dark paper** (`lib/light-ink.ts`, both dialogs): when the paper is left out and a note has
-  `darkPaper` and `lightInk`, `p[data-slot="light-ink"]` says how many notes lose ink (`export.lightInk`,
-  `print.lightInk`). Nothing is recoloured. For a binder, and in the print dialog, the notes are read only once the box is
+- **White ink left without its dark paper** (`lib/light-ink.ts`, both dialogs): it is drawn black (`Ground`,
+  `notes-and-rendering.md`), with no option and no change to the note (Q29). When the paper is left out and a note has
+  `whiteTurnsBlack`, `p[data-slot="white-ink"]` says how many notes are concerned, as quietly as the other hints
+  (`export.whiteInk`, `print.whiteInk`). With an image under the page, the sentence may show while the ink is black on the
+  page already: the facts do not decode the image. For a binder, and in the print dialog, the notes are read only once the box is
   unticked.
 - `lib/mock-export.ts` accepts `layers` and refuses another value, as Rust's serde would.
 

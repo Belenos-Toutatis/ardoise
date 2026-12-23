@@ -167,6 +167,8 @@ export class LiveState {
   imagePixels = $state.raw<ImagePixels | null>(null);
   /** The share's viewers: the picture of the paper this page wants (`LiveSnapshot.paperKey`). */
   paperKey = $state<string | null>(null);
+  /** The share's viewers: that picture holds an image (`LiveSnapshot.paperImage`). */
+  paperImage = $state(false);
   layers = $state.raw<Layer[]>([]);
   /** The page's objects (text frames of a resumed sheet or of a projected note), drawn with their layers; never edited here. */
   objects = $state.raw<PageObject[]>([]);
@@ -502,6 +504,7 @@ export class LiveState {
     const pixels = s.imagePixels ?? null;
     if (JSON.stringify(this.imagePixels) !== JSON.stringify(pixels)) this.imagePixels = pixels;
     this.paperKey = s.paperKey ?? null;
+    this.paperImage = s.paperImage ?? false;
     if (JSON.stringify(this.layers) !== JSON.stringify(s.page.layers)) this.layers = s.page.layers;
     const objects = s.page.objects ?? [];
     if (JSON.stringify(this.objects) !== JSON.stringify(objects)) this.objects = objects;

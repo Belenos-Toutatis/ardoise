@@ -12,7 +12,9 @@ use ardoise_core::settings::{LiveButton, Orientation};
 use ardoise_device::pages::oriented_size;
 use ardoise_device::transport::TabletKind;
 use ardoise_proto::live::LiveRecord;
-use ardoise_render::{NoteView, Picture, RenderOptions, decode_png, encode_png, render_note};
+use ardoise_render::{
+    Image, NoteView, Picture, RenderOptions, decode_png, encode_png, render_note,
+};
 
 use super::super::hub::{LiveError, LiveHub};
 use super::super::model::{LiveCommandKind, LiveEvent, LiveSessionState, LiveStyle, LiveViewState};
@@ -1226,6 +1228,55 @@ fn a_page_that_cannot_be_written_is_backed_up_with_its_image() {
     assert_eq!(file.background.as_ref(), Some(&member));
     assert_eq!(file.note.background_image.as_ref(), Some(&image));
     assert!(shows_the_halves(file.thumbnail.as_ref().unwrap()));
+}
+
+/// The blackboard over a worksheet (`docs/questions.md` Q29): hidden on screen, the image stays the
+/// page's, which is saved with it, on slate, the chalk white. Drawn black over the image in the
+/// thumbnail, as everywhere.
+#[test]
+fn a_page_finished_on_the_blackboard_keeps_its_image_and_its_white_chalk() {
+    let (_dir, library) = library();
+    let hub = LiveHub::new(config());
+    let staging = Staging::default();
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    let white = Image {
+        width: 40,
+        height: 20,
+        pixels: vec![255; 40 * 20 * 4],
+    };
+    let member = BackgroundFile {
+        extension: "png".to_owned(),
+        bytes: encode_png(&white).unwrap(),
+    };
+    let key = staging.put(Staged {
+        file: member.clone(),
+        width: 40,
+        height: 20,
+    });
+    let image = placed("fiche.png", A5, (40, 20), ImageFit::Stretch);
+    let mut view = hub.snapshot().view;
+    view.board = true;
+    hub.set_view(view).unwrap();
+    // Chosen under the blackboard too.
+    hub.change_page_image(0, set_op(&key, &image), &staging)
+        .unwrap();
+    for y in [3000, 5000, 7000] {
+        stroke(&mut sink, y, 40);
+    }
+    hub.stop().unwrap();
+    let path = notes_in(&library).remove(0);
+    let file = library.read(&path).unwrap().file;
+    assert_eq!(file.note.background.paper, Paper::Slate);
+    assert_eq!(file.note.background_image.as_ref(), Some(&image));
+    assert_eq!(file.background.as_ref(), Some(&member));
+    let chalk = LiveStyle::chalk();
+    assert!(file.note.strokes.len() == 3);
+    assert!(file.note.strokes.iter().all(|s| s.color == chalk.color));
+    let thumbnail = decode_png(file.thumbnail.as_ref().unwrap()).unwrap();
+    let darkest = thumbnail.pixels.as_chunks::<4>().0.iter().map(|p| p[0]);
+    let lightest = darkest.clone().max();
+    assert_eq!(lightest, Some(255), "the worksheet");
+    assert!(darkest.min().is_some_and(|v| v < 160), "the chalk in black");
 }
 
 /// The pictures the windows get for the page (`live_page_background`) show its image.

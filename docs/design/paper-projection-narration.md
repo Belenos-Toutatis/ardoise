@@ -762,6 +762,7 @@ New (French in the user's tone: short, plain, « » and plain spaces):
 | `live.page.slate` | Pour écrire à la craie, allumez plutôt le tableau noir (B). | To write in chalk, turn the blackboard on instead (B). |
 | `live.page.back` | Pour revenir en arrière, rechoisissez l'ancien réglage : Ctrl+Z n'annule que ce qu'écrit l'ordinateur. | To go back, choose the previous setting again: Ctrl+Z only undoes what the computer writes. |
 | `live.background.help` | Sous l'écriture de la page en cours : une fiche ou un document à compléter devant la classe. La page suivante n'a pas d'image. | Under the writing of the current page: a worksheet or a document to fill in front of the class. The next page has no image. |
+| `live.background.board` | Tableau noir : l'image est cachée et reviendra quand il sera éteint (B). Elle peut déjà être changée. | Blackboard on: the image is hidden and comes back when it is turned off (B). It can already be changed. |
 | `live.failed.paper` | Le papier de la page n'a pas pu être changé. | The page's paper could not be changed. |
 | `live.failed.image` | L'image de fond n'a pas pu être changée. | The background image could not be changed. |
 | `live.failed.pageStale` | La page a changé entre-temps : refaites le choix. | The page changed in the meantime: choose again. |

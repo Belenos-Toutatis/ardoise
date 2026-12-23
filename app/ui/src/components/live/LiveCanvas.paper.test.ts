@@ -152,12 +152,53 @@ describe('live canvas: what it says of the page', () => {
     await settle();
     expect(canvas.dataset.paper).toBe('slate');
     expect(canvas.dataset.template).toBe('seyes');
+    // It hides the page's image, which comes back after it.
+    expect(canvas.dataset.image).toBe('');
+    live.receive({ events: [{ type: 'view', view: { zoom: 2, x: 10000, y: 5000, board: false, laser: false } }], sentAt: 0 });
+    await settle();
+    expect(canvas.dataset.image).toBe('fiche.pdf');
     // A custom colour, a page without an image.
     show(live, snapshot({ background: { paper: { custom: { r: 1, g: 2, b: 3, a: 255 } }, template: 'blank', texture: false } }));
     await settle();
     expect(canvas.dataset.paper).toBe('custom');
     expect(canvas.dataset.template).toBe('blank');
     expect(canvas.dataset.image).toBe('');
+  });
+
+  it('draws the ink for what the image shows: the chalk black on a worksheet, white on a dark photo and on the blackboard', async () => {
+    const contexts: FakeContext[] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
+      const ctx = new FakeContext();
+      contexts.push(ctx);
+      return ctx as unknown as RenderingContext;
+    });
+    vi.spyOn(api, 'livePageBackground').mockResolvedValue(PICTURE);
+    vi.spyOn(api, 'renderBackground').mockResolvedValue(PLAIN);
+    const chalk: Stroke = { ...line(8000, 3000), tool: 'chalk', color: { r: 255, g: 255, b: 255, a: 255 } };
+    const sheet = (key: string) =>
+      snapshot({ background: { paper: 'slate', template: 'blank', texture: false }, backgroundImage: IMAGE, strokes: [chalk] }, { imagePixels: { key, width: 100, height: 50 } });
+    /** The colour the stroke has at the end of `change`, once the picture of the paper is drawn. */
+    const inkAfter = async (change: () => void) => {
+      for (const ctx of contexts) ctx.reset();
+      change();
+      for (let i = 0; i < 3; i++) await settle();
+      return contexts.flatMap((ctx) => ctx.ops('fill').map((c) => c.fillStyle)).at(-1);
+    };
+    const view = (board: boolean) =>
+      live.receive({ events: [{ type: 'view', view: { zoom: 1, x: 10000, y: 5000, board, laser: false } }], sentAt: 0 });
+    const live = new LiveState();
+    live.initial(sheet('k1'));
+    try {
+      FakeContext.pixel = [248, 248, 248];
+      expect(await inkAfter(() => render(live))).toBe('rgb(0, 0, 0)');
+      expect(await inkAfter(() => view(true))).toBe('rgb(255, 255, 255)');
+      expect(await inkAfter(() => view(false))).toBe('rgb(0, 0, 0)');
+      // Another picture in the same place: a dark photo.
+      FakeContext.pixel = [60, 50, 70];
+      expect(await inkAfter(() => show(live, sheet('k2')))).toBe('rgb(255, 255, 255)');
+    } finally {
+      FakeContext.pixel = null;
+    }
   });
 
   it('says the picture of the paper is ready once it is drawn, and not again for the same paper at another zoom', async () => {

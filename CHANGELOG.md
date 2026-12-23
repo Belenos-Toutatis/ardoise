@@ -4,6 +4,10 @@
 
 ### Choix de l'utilisateur après le second audit (Q29)
 
+- **Le tableau noir cache la fiche** : en direct, allumer le tableau noir (`B`) sur une page qui a une image ou un PDF en fond montre une ardoise vide, sur laquelle la craie se lit partout ; l'éteindre fait revenir la fiche. L'onglet **Fond** le dit, et l'image peut être changée pendant ce temps. Reprendre en direct une fiche posée sur du papier ardoise ne la cache pas : le tableau noir reste éteint.
+- **La craie se voit après le tableau noir** : la craie blanche est dessinée en noir quand la page est claire (papier blanc, fiche ou photo claire), et redevient blanche sur l'ardoise. C'est pareil à l'écran, au vidéoprojecteur, sur les écrans du partage, dans l'éditeur, les vignettes, la relecture, les vidéos et les exports. La couleur enregistrée dans la note ne change pas.
+- **L'encre blanche d'un papier sombre sort en noir quand le fond n'est ni imprimé, ni exporté, ni copié.** Les fenêtres **Exporter** et **Imprimer** le disent au lieu d'avertir que cette encre ne se verra pas. Les autres couleurs ne changent pas ; l'encre blanche qui sert de correcteur sur du papier blanc, ou écrite sur du kraft ou sur une photo sombre, reste blanche.
+- Dans l'éditeur, une page au papier sombre couverte d'une fiche claire est traitée comme une page claire : le surligneur y est visible.
 - **La bibliothèque a sa liste des raccourcis**, dans une petite fenêtre : le bouton **Raccourcis**, à côté de **Guide**, ou la touche `?` ; `Échap` la ferme et le focus revient où il était. Elle est rangée en quatre groupes (ouvrir et créer, sélectionner, organiser, fenêtres), et les tests la comparent aux touches que la bibliothèque traite vraiment. Le guide (chapitre 17) la mentionne, et dit maintenant que `Ctrl + F`, `Ctrl + N` et `Ctrl + P` agissent aussi depuis un champ de texte de la bibliothèque, que `Maj + Entrée` et `Ctrl + Entrée` sur une carte sélectionnent, et que la touche `Menu` ou `Maj + F10` ouvre le menu de la carte.
 
 ### Corrigé et modifié (second audit complet, 2026-12-23, demandé par l'utilisateur ; `docs/questions.md` Q29)
@@ -60,7 +64,7 @@ Import, réglages et écriture :
 
 Exports et impression :
 
-- Les fenêtres Exporter et Imprimer avertissent quand une encre claire ne se verra pas sans son papier sombre (la page pouvait sortir blanche).
+- Les fenêtres Exporter et Imprimer avertissent quand une encre claire ne se verra pas sans son papier sombre (la page pouvait sortir blanche). Depuis, l'encre blanche sort en noir : voir plus haut.
 - Annuler l'export d'un long PDF agit dès la page suivante. L'export d'une vidéo MP4 au nom très long n'échoue plus. La fenêtre Exporter compte le texte tapé et les équations dans les calques, et ne charge plus les notes entières.
 - Un dessin glissé hors de la page n'empêche plus d'enregistrer le texte en Markdown ou en Word ; un prix en dollars n'y est plus pris pour une formule.
 

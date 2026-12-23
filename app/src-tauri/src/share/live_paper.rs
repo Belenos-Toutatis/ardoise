@@ -2,7 +2,8 @@
 //! of a live page"): a page may have a template, a texture, a background image or a page of a PDF
 //! (a resumed sheet's, or chosen in the live window's Page and Fond tabs: M17), which a browser
 //! cannot draw by itself. Plain paper (a white page of the session, any colour without template,
-//! texture or image) gets no key, no picture and no thread.
+//! texture or image) gets no key, no picture and no thread. The blackboard hides the page's image
+//! (`docs/questions.md` Q29): its paper is slate with the page's template and texture.
 //!
 //! - **The snapshots** sent to the viewers name the paper the page wants ([`paper_key`]), so a page
 //!   change shows or hides a picture at once, whatever the order in which things arrive.
@@ -45,6 +46,22 @@ fn effective_background(background: Background, board: bool) -> Background {
     }
 }
 
+/// The image drawn, with the key of its pixels: the page's, none while the blackboard is on
+/// (`effectiveImage` in `live-render.ts`).
+fn effective_image(snapshot: &LiveSnapshot) -> Option<(&BackgroundImage, Option<&str>)> {
+    if snapshot.view.board {
+        return None;
+    }
+    let image = snapshot.page.background_image.as_ref()?;
+    Some((image, pixels_key(snapshot)))
+}
+
+/// The picture of the paper ([`paper_key`]) holds an image: the viewers draw the ink for what it
+/// shows, not for the paper's colour (`lib/ink-ground.ts`).
+pub fn paper_image(snapshot: &LiveSnapshot) -> bool {
+    effective_image(snapshot).is_some()
+}
+
 /// What the live page of `snapshot` wants drawn under its strokes, without the title, tags or
 /// anything else of the note: an opaque name, `None` on plain paper. It changes with the note, the
 /// page size, the paper, the template, the texture, the image (its file's name goes only into
@@ -54,16 +71,12 @@ fn effective_background(background: Background, board: bool) -> Background {
 pub fn paper_key(snapshot: &LiveSnapshot) -> Option<String> {
     let note = &snapshot.page;
     let background = effective_background(note.background, snapshot.view.board);
-    if is_plain_paper(background, note.background_image.is_some()) {
+    let image = effective_image(snapshot);
+    if is_plain_paper(background, image.is_some()) {
         return None;
     }
-    key_for(
-        &note.id,
-        note.page,
-        background,
-        note.background_image.as_ref(),
-        pixels_key(snapshot),
-    )
+    let (image, pixels) = image.unzip();
+    key_for(&note.id, note.page, background, image, pixels.flatten())
 }
 
 /// The key of the pixels of the snapshot's image.
@@ -97,6 +110,8 @@ struct Sheet {
     /// The image and the key of its pixels, as the snapshot has them: what the hub has when the
     /// picture is made may be newer (a snapshot on its way), and is then left to that snapshot.
     image: Option<(BackgroundImage, Option<String>)>,
+    /// The blackboard is on: the image the page may have is not drawn.
+    board: bool,
 }
 
 impl Sheet {
@@ -107,11 +122,9 @@ impl Sheet {
             page_index: snapshot.page_index,
             page: snapshot.page.page,
             background: effective_background(snapshot.page.background, snapshot.view.board),
-            image: snapshot
-                .page
-                .background_image
-                .clone()
-                .map(|image| (image, pixels_key(snapshot).map(str::to_owned))),
+            image: effective_image(snapshot)
+                .map(|(image, pixels)| (image.clone(), pixels.map(str::to_owned))),
+            board: snapshot.view.board,
         })
     }
 }
@@ -239,7 +252,11 @@ impl LivePapers {
 
     /// The picture for `sheet`, rendered unless it is among those kept ([`Made`]).
     fn picture(&self, sheet: &Sheet) -> Made {
-        let source = self.hub.page_image(sheet.page_index);
+        let source = if sheet.board {
+            None
+        } else {
+            self.hub.page_image(sheet.page_index)
+        };
         // The image described without pixels (a member that cannot be read) draws nothing either
         // way; any other difference is a change on its way to the viewers.
         let wanted = sheet.image.as_ref().and_then(|(_, key)| key.as_deref());

@@ -18,6 +18,7 @@ use ardoise_ink::{Point, Rgba, Stroke};
 use ardoise_proto::SLATE_MAX_PRESSURE;
 use ardoise_proto::live::LiveRecord;
 use ardoise_proto::stroke::Point as PenPoint;
+use ardoise_render::Ground;
 
 use super::edits::{
     CheckedEdit, ColourChange, EditAction, History, LiveEditError, ON_PAGE, Prepared, RedoStep,
@@ -77,9 +78,12 @@ struct Resumed {
     rewritten: bool,
     fork: Option<SheetFork>,
     /// Ink was added while the blackboard was on: the sheet then needs the slate it was written
-    /// on, white chalk being invisible on most paper. Until then the blackboard is a matter of
-    /// display, which the file does not hear of (`hub::written_sheet`).
+    /// on, for white chalk to stay white and coloured chalk to be read. Until then the blackboard
+    /// is a matter of display, which the file does not hear of (`hub::written_sheet`).
     ink_on_board: bool,
+    /// Its slate was under a light image when it was resumed: nobody sees that slate, which may
+    /// only be the blackboard it was finished on ([`Page::paper_of_next`]).
+    slate_covered: bool,
     /// A deliberate change of the layers in the live window (add, rename, show or hide, move,
     /// merge; not where a pen acts): from then on the sheet's layers are written as they are, new
     /// ink or not, as in the editor (`hub::written_sheet`). The layer the session adds by itself
@@ -225,6 +229,7 @@ impl Page {
             saved,
             time_base,
             image,
+            over_slate,
         } = seed;
         let mut note = base.file.note.clone();
         if !note.layers.iter().any(|layer| layer.visible) {
@@ -260,6 +265,7 @@ impl Page {
             rewritten: false,
             fork: None,
             ink_on_board: false,
+            slate_covered: over_slate.is_some_and(|ground| !ground.is_dark()),
             layers_edited: false,
             paper_edited: false,
             image_edited: false,
@@ -274,6 +280,21 @@ impl Page {
             self.paper_before_board.unwrap_or(Paper::White)
         } else {
             self.note.background.paper
+        }
+    }
+
+    /// The own paper of a page made from this one: the same, except slate that a light image covers
+    /// on a resumed sheet, as long as neither was changed: the page looks white, is written on with
+    /// a dark pen, and its image does not follow. The new page is white.
+    fn paper_of_next(&self, board: bool) -> Paper {
+        let own = self.own_paper(board);
+        let covered = self.resumed.as_ref().is_some_and(|resumed| {
+            resumed.slate_covered && !resumed.paper_edited && !resumed.image_edited
+        });
+        if covered && own == Paper::Slate {
+            Paper::White
+        } else {
+            own
         }
     }
 
@@ -734,9 +755,9 @@ impl Page {
         if self.file.is_none() {
             self.urgent = true;
         }
-        // White chalk needs the slate it was written on, also on a page that was not the one on
-        // screen when the blackboard was turned on (windows draw slate either way). Its own paper
-        // comes back when the blackboard is turned off on it: a stroke lifted after that leaves it.
+        // Chalk keeps the slate it was written on, also on a page that was not the one on screen
+        // when the blackboard was turned on (windows draw slate either way). Its own paper comes
+        // back when the blackboard is turned off on it: a stroke lifted after that leaves it.
         if drawing.on_board {
             if board {
                 self.note.background.paper = Paper::Slate;
@@ -946,7 +967,9 @@ pub struct LiveSession {
     /// upright ([`Page::before_tablet`]).
     streamed: bool,
     style: LiveStyle,
-    /// Style before the blackboard was turned on, given back when it is turned off.
+    /// Style before the blackboard was turned on, given back when it is turned off. Also the style
+    /// before the chalk a dark sheet was resumed with, until another one is chosen
+    /// ([`resuming`](Self::resuming)).
     style_before_board: Option<LiveStyle>,
     /// The blackboard is on because the resumed sheet is slate, not because it was asked for: the
     /// next session does not inherit it.
@@ -1065,20 +1088,28 @@ impl LiveSession {
     /// new note, as always. The view shows the whole sheet, and the blackboard is on only for a
     /// sheet with slate paper, whatever it was before: it never changes the paper of a sheet by
     /// itself. On slate paper the ink is chalk, as when the blackboard is turned on.
+    ///
+    /// Slate under an image starts without the blackboard, which would hide the image (a worksheet
+    /// finished on the blackboard has slate paper): written on with the usual pen when the page is
+    /// light, with chalk when it stays dark (a photo, a drawing on a transparent page), until
+    /// another ink is chosen.
     pub fn resuming(mut self, seed: ResumeSeed, now_ms: i64) -> Self {
         let revision = first_revision(self.id);
+        let over_slate = seed.over_slate;
         let page = Page::resumed(seed, self.orientation, self.french, now_ms, revision);
-        let board = page.note.background.paper == Paper::Slate;
+        let slate = page.note.background.paper == Paper::Slate;
+        let board = slate && over_slate.is_none();
+        let chalk = slate && over_slate.is_none_or(Ground::is_dark);
         self.view = LiveViewState {
             board,
             laser: self.view.laser,
             ..LiveViewState::whole(page.note.page)
         };
-        if board {
+        if chalk {
             self.style_before_board = Some(self.style);
             self.style = LiveStyle::chalk();
-            self.board_imposed = true;
         }
+        self.board_imposed = board;
         self.pages = vec![page];
         self.current = 0;
         self
@@ -1203,7 +1234,7 @@ impl LiveSession {
     /// back when the blackboard is turned off).
     fn new_page(&self, now_ms: i64, from: Option<&Page>) -> Page {
         let board = self.view.board;
-        let own = from.map(|page| page.own_paper(board));
+        let own = from.map(|page| page.paper_of_next(board));
         let kept = from.map_or_else(Background::default, |page| page.note.background);
         let paper = if board {
             Paper::Slate
@@ -2558,13 +2589,19 @@ impl LiveSession {
             return;
         }
         self.style = style;
+        if !self.view.board {
+            // The ink chosen is the one to go on with, not the one from before a dark sheet.
+            self.style_before_board = None;
+        }
         self.push_snapshot(out);
     }
 
     /// The shared view. Turning the blackboard on gives the current page (and new pages) slate
     /// paper and switches to white chalk; turning it off gives back the paper the page had
-    /// (white for a page made while the blackboard was on) and the style used before. Other pages
-    /// keep their paper, so that ink written on one stays visible. On a resumed sheet that slate
+    /// (white for a page made while the blackboard was on) and the style used before. While it is
+    /// on, the windows and the share draw the page without its image (`docs/questions.md` Q29); the
+    /// page keeps it, and so does its note. Other pages keep their
+    /// paper, so that ink written on one stays as it was. On a resumed sheet that slate
     /// reaches the file only with ink written under it (`hub::written_sheet`): pressing B in front
     /// of a sheet is not a change of the sheet.
     pub fn set_view(&mut self, view: LiveViewState, out: &mut Vec<LiveEvent>) {
@@ -2581,7 +2618,7 @@ impl LiveSession {
         self.board_imposed = false;
         let page = &mut self.pages[self.current];
         let paper = if view.board {
-            self.style_before_board = Some(self.style);
+            self.style_before_board.get_or_insert(self.style);
             self.style = LiveStyle::chalk();
             if page.note.background.paper != Paper::Slate {
                 page.paper_before_board = Some(page.note.background.paper);

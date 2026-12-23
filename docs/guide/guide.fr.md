@@ -629,7 +629,9 @@ faut aussi ne choisir qu'une seule note.
   n'est pas touché.
 - **Le tableau noir** ne fait pas perdre le fond de la feuille : en le quittant, vous retrouvez son papier et son image.
   Si vous terminez sans l'avoir quitté, la feuille garde son papier tant que vous n'avez rien écrit ; si vous y avez
-  écrit à la craie, elle est enregistrée en ardoise pour que la craie reste lisible.
+  écrit à la craie, elle est enregistrée en ardoise pour que la craie reste lisible. Si elle a une image claire en fond
+  (une fiche), cette image est gardée et se voit de nouveau dans la note, la craie en noir dessus ; reprise en direct,
+  la fiche s'ouvre avec le tableau noir éteint, qui la cacherait.
 - **Le format** : si la feuille n'a pas le format de la tablette, ce que vous écrivez est réduit ou agrandi pour tenir
   en entier dans la feuille, au milieu, sans déformation. L'épaisseur du trait ne change pas.
 - **L'orientation** (Bamboo Slate) : la feuille n'est jamais tournée. Si elle est en paysage et que la tablette est
@@ -700,7 +702,9 @@ pendant le direct**, plus bas).
   de commande** plus bas et **Corriger pendant le direct**). **Effacer la page** (ou `Ctrl + Suppr`) efface la page en cours
   seulement ; un message « Page effacée. » propose pendant 8 secondes **Annuler l'effacement**, qui rend l'encre (`Ctrl + Z` la rend aussi, sans limite de temps : voir **Retoucher pendant le direct**). Si la
   page a changé entre-temps, Ardoise dit que l'effacement ne peut plus être annulé.
-- **Tableau noir** : fond ardoise et craie blanche. **Pointeur laser** : le stylet en survol, sans toucher la tablette,
+- **Tableau noir** : fond ardoise et craie blanche ; l'image ou le PDF de la page est caché tant qu'il est allumé. Une
+  fois le tableau noir éteint, la craie blanche déjà écrite est montrée *en noir* sur le papier clair, et de nouveau en
+  blanc quand vous le rallumez. **Pointeur laser** : le stylet en survol, sans toucher la tablette,
   montre un point rouge à l'écran *sans rien écrire* ; en touchant la tablette on écrit de nouveau. Les deux se
   règlent aussi par des interrupteurs, dans l'onglet **Projection** (bloc **Zone projetée**) ; les boutons de la barre
   d'outils restent, pour les avoir sous la main.
@@ -948,6 +952,10 @@ cours, **Entière** (toute visible, sans déformation) ; **Placement** (**Entiè
 **Opacité**, **Tourner l'image seule**, **Remplacer…** et **Retirer l'image** la règlent ensuite, comme dans l'éditeur
 (chapitre 8). L'import d'une page de PDF peut prendre quelques secondes : la tablette continue d'écrire pendant ce temps.
 
+- **Le tableau noir cache l'image** : tant qu'il est allumé (`B`), la page est une ardoise vide où la craie se lit
+  partout, et l'onglet **Fond** dit que l'image reviendra quand il sera éteint. Vous pouvez déjà l'ajouter ou la changer.
+  Tableau noir éteint, la fiche revient, et la craie blanche écrite entre-temps est montrée en noir dessus (en blanc si
+  l'image est sombre).
 - **Une nouvelle page n'a pas d'image.** Revenir à la page d'avant retrouve la sienne : la fiche peut être sur la page 2 et
   une photo sur la page 3.
 - **L'image est enregistrée avec la page**, comme image de fond de la note. Une page qui n'a que l'image, sans rien
@@ -2053,9 +2061,10 @@ PDF** (**Taille réelle de la page** ou **A4 (note ajustée et centrée)**), **I
 exporté). Ardoise vous demande ensuite le fichier à créer (ou le dossier, pour un export à un fichier par note : aucun
 fichier existant n'est alors écrasé). Les résolutions qui donneraient une image de plus de 16 384 pixels de côté ne
 sont pas proposées ; utilisez alors le PDF ou le SVG. Le SVG garde l'épaisseur du trait selon la pression. Tous les
-formats dessinent les traits exactement comme l'écran. Une encre claire écrite sur un papier sombre (la craie du tableau noir)
-ne se voit pas sans son papier : quand **Inclure le fond** est décoché, la fenêtre vous en avertit et dit combien de notes sont
-concernées. Pour les calques de la note, voir juste en dessous.
+formats dessinent les traits exactement comme l'écran. L'encre blanche écrite sur un papier sombre (la craie du tableau noir)
+ne se verrait pas sans son papier : quand **Inclure le fond** est décoché, elle *sort en noir*, la fenêtre le dit et compte
+les notes concernées. La note elle-même garde son encre blanche, et les autres couleurs ne changent pas. L'encre blanche
+posée sur du papier blanc, comme un correcteur, reste blanche. Pour les calques de la note, voir juste en dessous.
 
 ### Les calques à l'export
 
@@ -2116,8 +2125,8 @@ moins juste. *Relisez toujours le texte* : la reconnaissance peut se tromper.
   être déformée (deux notes en hauteur côte à côte sur une feuille en largeur, deux notes en largeur l'une sous l'autre ;
   quatre notes en deux fois deux) ; ce réglage est celui d'Ardoise, pas celui du pilote de l'imprimante (qui n'agirait que
   sur des feuilles déjà faites). Dans la fenêtre de Windows, les *pages* sont alors les feuilles : cinq notes à deux par feuille
-  font trois pages. Comme à l'export, la fenêtre vous avertit quand **Imprimer le fond** est décoché et qu'une note au papier
-  sombre a une encre claire, qui ne se verrait pas sur la feuille blanche.
+  font trois pages. Comme à l'export, quand **Imprimer le fond** est décoché, l'encre blanche d'une note au papier sombre
+  *s'imprime en noir*, et la fenêtre le dit ; la note elle-même ne change pas.
 
   ![La fenêtre Imprimer d'Ardoise : Imprimer le fond, Taille sur la feuille (Taille réelle ou Ajustée à la feuille) et Notes par feuille (1, 2 par feuille ou 4 par feuille)](images/fr/imprimer.webp)
 

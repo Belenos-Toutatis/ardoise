@@ -81,8 +81,8 @@ refuse an equation they could not read back. The clipboard checks a pasted equat
   panel (`EquationPanel`, placed by the canvas under the tapped point, or above it near the bottom) for a new equation there, or
   for the equation of the chosen layer under the tap; a double click on an equation with the selection tool too. While a new
   one is written, a tap elsewhere moves where it will go.
-- **Panel**: the source (a monospace field), the preview (our own drawing, on the note's paper colour, in the colour the
-  equation will have), the status (MathJax's error, or « Calcul de l'aperçu… »), the keys, examples, « Annuler » and « Poser » /
+- **Panel**: the source (a monospace field), the preview (our own drawing, on the colour under the page's ink, its paper or the image over it, in
+  the colour the page will draw it with: `lib/ink-ground.ts`), the status (MathJax's error, or « Calcul de l'aperçu… »), the keys, examples, « Annuler » and « Poser » /
   « Mettre à jour ». The conversion waits 150 ms of quiet typing. Enter puts it down (when the drawing of what is typed is
   ready: an Enter typed meanwhile waits for it); Shift + Enter is a new line. Being a field, its keys never reach the editor's
   shortcuts (`isTyping`); Ctrl + S still saves. The toolbar's swatches and buttons do not take its focus (`keepFocus`: the

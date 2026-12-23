@@ -226,6 +226,9 @@ describe('viewer state: a note', () => {
     expect(snap.orientation).toBe('portraitLeft');
     expect(snap.view).toEqual({ zoom: 1, x: 10800, y: 14850, board: false, laser: false });
     expect(noteSnapshot(shared('n1')).orientation).toBe('landscape');
+    // Whether the picture of the paper holds an image, for the ink over it.
+    expect(noteSnapshot(shared('n1')).paperImage).toBeUndefined();
+    expect(noteSnapshot(shared('n1', [], { paperImage: true })).paperImage).toBe(true);
   });
 
   it('has no private field of a note', () => {
