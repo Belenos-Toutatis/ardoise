@@ -29,6 +29,7 @@
   import InkspaceImportDialog from './library/InkspaceImportDialog.svelte';
   import NewFromFileDialog from './library/NewFromFileDialog.svelte';
   import NoteGrid from './library/NoteGrid.svelte';
+  import RecordingsBanner from './library/RecordingsBanner.svelte';
   import Sidebar from './library/Sidebar.svelte';
   import SummaryDialog from './library/SummaryDialog.svelte';
   import TrashView from './library/TrashView.svelte';
@@ -388,7 +389,7 @@
   still there when the user comes back (and a library of 1,000 notes is not built again).
 -->
 {#if liveOpen}
-  <LiveView {app} {onchange} resume={resumePath} onclose={closeLive} />
+  <LiveView {app} {onchange} {windowClose} resume={resumePath} onclose={closeLive} />
 {:else if openPath}
   <Editor
     path={openPath}
@@ -503,6 +504,7 @@
           </div>
         {/if}
         <DraftsBanner {lib} onopen={openDraft} />
+        <RecordingsBanner {lib} />
         {#if inTrash}
           <TrashView {lib} />
         {:else}

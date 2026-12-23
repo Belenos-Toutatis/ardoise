@@ -230,7 +230,7 @@ describe('a recording that cannot be kept as the view goes', () => {
     view.action('resume-back')!.click();
     await vi.waitFor(() => expect(view.onclose).toHaveBeenCalledOnce());
     const [message] = view.onclose.mock.calls[0];
-    expect(message).toContain("La narration en cours d'enregistrement n'a pas pu être conservée");
+    expect(message).toContain("La narration n'a pas pu rejoindre ses notes");
     expect(message).toContain('device lost');
   });
 

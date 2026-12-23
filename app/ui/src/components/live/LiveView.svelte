@@ -11,6 +11,9 @@
    * and "Finish" (the narration stops first, then `live_stop`, then `onclose`; what `live_stop` says
    * of the last write, a sheet that went on in a new note or a narration that could not join its
    * pages, keeps the view open until it is dismissed: the view is the only place that says it).
+   * Encoding the sound of a long lesson takes a minute or two: every way out waits for it, whoever stopped
+   * the recording, and says so; the window asked to close ends the session, then closes, or at once if the
+   * user prefers (the sound then stays in its file, which the library announces at the next start).
    * The tablet's position switch is the Slate's (`tablet_set_orientation`) or, in a run of the Xiaomi
    * blackboard, the blackboard's own, with its drawings (`tablet_set_board_position`, Q19: the page
    * turns with its ink; on a page that keeps its shape only the two positions of its way round).
@@ -99,7 +102,7 @@
   import { SidePanelState, type SideBadges } from '../../lib/side-panel.svelte';
   import { tablet } from '../../lib/tablet-state.svelte';
   import type { NarrationSaved } from '../../lib/video';
-  import { askBeforeQuitting, requestWindowClose } from '../../lib/editor/window-close';
+  import { askBeforeQuitting, defaultWindowClose, requestWindowClose, type WindowClose } from '../../lib/editor/window-close';
   import Modal from '../Modal.svelte';
   import RecordPanel from '../narration/RecordPanel.svelte';
   import ProjectorBlock from '../projection/ProjectorBlock.svelte';
@@ -109,7 +112,7 @@
   import SidePanel from '../side/SidePanel.svelte';
   import OrientationIcon from '../tablet/OrientationIcon.svelte';
   import BoardDrawing from '../tablet/BoardDrawing.svelte';
-  import { NarrationRecorder } from '../narration/recorder.svelte';
+  import { NarrationRecorder, type StopResult } from '../narration/recorder.svelte';
   import LayersZone from '../layers/LayersZone.svelte';
   import BackgroundImageSection from '../editor/BackgroundImageSection.svelte';
   import PaperBlock from '../editor/PaperBlock.svelte';
@@ -122,6 +125,7 @@
     resume = null,
     onclose,
     onchange,
+    windowClose = defaultWindowClose(),
   }: {
     app: AppState;
     /** The note of the library to resume live mode on (M12); null: a new session on a blank page. */
@@ -133,6 +137,8 @@
     onclose: (notice?: string, declined?: boolean) => void;
     /** The app state changed (the microphone chosen here): the screen holding it takes the new one. */
     onchange?: (next: AppState) => void;
+    /** The window (tests stand in for it). */
+    windowClose?: WindowClose;
   } = $props();
 
   /** Nominal width per ink tool (device units), as in the editor. */
@@ -157,6 +163,8 @@
   const UNDO_CLEAR_MS = 8000;
   /** How often the latency shown is refreshed. */
   const LATENCY_REFRESH_MS = 500;
+  /** How long the sound takes to reach its notes before the view says what is waited for. */
+  const SAY_SAVING_MS = 700;
 
   const live = new LiveState();
   const selection = new LiveSelection();
@@ -195,6 +203,18 @@
   let stopped = $state(false);
   /** Why the recording still running at the stop could not join its pages, as a sentence. */
   let stoppedNarration = $state<string | null>(null);
+  /** The same for the recording of the session before this one. */
+  let previousNarration = $state<string | null>(null);
+  /** The stop of the recording under way, whoever asked for it; null once it is done. */
+  let soundStop: Promise<StopResult> | null = null;
+  /** The sound has been on its way to its notes for a moment. */
+  let savingSound = $state(false);
+  /** This session waits for the sound of the one before. */
+  let afterSound = $state(false);
+  /** The window was asked to close: it does once the session is over. */
+  let closing = $state(false);
+  /** The user read that the microphone gives no sound. */
+  let soundProblemRead = $state(false);
   let monitors = $state.raw<MonitorInfo[]>([]);
   let monitorKey = $state('');
   let monitorsLoaded = $state(false);
@@ -248,22 +268,32 @@
     narrated === null
       ? null
       : narrated.pages === 0
-        ? t('live.narration.savedNone')
+        ? t(narrated.kept ? 'live.narration.savedNoneKept' : 'live.narration.savedNone')
         : narrated.pages === 1
           ? t('live.narration.savedOne')
           : t('live.narration.savedMany', { count: narrated.pages }),
   );
+  /** The microphone of the recording gives no sound: why, as a sentence. */
+  const soundProblem = $derived.by(() => {
+    if (recorder.phase !== 'recording') return null;
+    const capture = recorder.status?.capture;
+    const detail = recorder.status?.failure;
+    if (capture === 'noData' || capture === 'silent') return t(`narration.status.${capture}`);
+    if (capture !== 'failed') return null;
+    return detail ? t('narration.status.failed', { detail }) : t('narration.status.failedUnknown');
+  });
   /**
    * The rail's badges: the layers' count and an orange dot when the tablet's or the chosen layer is hidden (what the
-   * zone's own notice says), red while recording, blue while the projector is on or a share runs. They read the layers,
-   * the recorder and the projection, never the strokes: the panel does not redraw the preview.
+   * zone's own notice says), red while recording (orange when the microphone gives no sound), blue
+   * while the projector is on or a share runs. They read the layers, the recorder and the projection, never the
+   * strokes: the panel does not redraw the preview.
    */
   const badges = $derived<SideBadges>({
     layers: {
       ...(live.layers.length > 0 ? { count: live.layers.length } : {}),
       ...(layerWarnings(live.layers, live.computerLayer, live.layer).length > 0 ? { dot: 'warn' as const } : {}),
     },
-    sound: recorder.phase === 'recording' ? { dot: 'rec' } : {},
+    sound: recorder.phase === 'recording' ? { dot: soundProblem === null ? 'rec' : 'warn' } : {},
     projection: live.presentation !== null || share.status.active ? { dot: 'live' } : {},
   });
   /** The sheet is resumed and cannot be turned: the quick position buttons wait for the next page. */
@@ -394,6 +424,39 @@
     if (!live.canUndo) untrack(dropUndo);
   });
 
+  // A problem that comes back is said again.
+  $effect(() => {
+    if (soundProblem === null) soundProblemRead = false;
+  });
+
+  // Most sounds reach their notes at once: only a wait is told.
+  $effect(() => {
+    if (recorder.phase !== 'saving') return;
+    const timer = setTimeout(() => (savingSound = true), SAY_SAVING_MS);
+    return () => {
+      clearTimeout(timer);
+      savingSound = false;
+    };
+  });
+
+  onMount(() => {
+    let gone = false;
+    let stopGuard: (() => void) | null = null;
+    windowClose.subscribe(holdClose).then(
+      (stop) => {
+        if (gone) stop();
+        else stopGuard = stop;
+      },
+      () => {
+        // No close guard (e.g. not allowed): Rust then ends the session as the window goes.
+      },
+    );
+    return () => {
+      gone = true;
+      stopGuard?.();
+    };
+  });
+
   onMount(() => {
     let alive = true;
     // The share on the network shows the live sheet while this view is open (the library says
@@ -473,8 +536,20 @@
     starting = true;
     startError = null;
     live.clearRefused();
+    // The session before may have ended by itself with the microphone on: its sound goes to its notes first.
+    const sound = settleSound();
+    if (sound) {
+      afterSound = true;
+      previousNarration = soundLost(await sound);
+    } else {
+      void api.narrationStatus().then(
+        (status) => (afterSound = starting && status.saving === true),
+        () => {},
+      );
+    }
     try {
       const snapshot = resume === null ? await api.liveStart() : await api.liveResume(resume);
+      if (snapshot.previousNarration) previousNarration = errorMessage(snapshot.previousNarration);
       if (destroyed) {
         // The view was closed while the session started: nobody would stop it.
         void api.liveStop().catch(() => {});
@@ -486,6 +561,7 @@
       if (!destroyed && !pagesFirst.refuse(error)) startError = errorMessage(error);
     } finally {
       starting = false;
+      afterSound = false;
     }
   }
 
@@ -517,8 +593,45 @@
   async function stopNarration(save: boolean) {
     // Closing the panel while it is still busy keeps its microphone picker from listening again.
     if (save) narrationOpen = false;
-    const result = await recorder.stop(save, null);
+    const result = await stopSound(save);
     if (result.ok) narrated = result.saved;
+  }
+
+  function stopSound(save: boolean): Promise<StopResult> {
+    const stop: Promise<StopResult> = recorder.stop(save, null).finally(() => {
+      if (soundStop === stop) soundStop = null;
+    });
+    soundStop = stop;
+    return stop;
+  }
+
+  /** Sends the sound of the recording under way to its notes, or waits for it when it is on its way; null without one. */
+  function settleSound(): Promise<StopResult> | null {
+    return soundStop ?? (recorder.phase === 'recording' ? stopSound(true) : null);
+  }
+
+  /** What a stop did not do, as a sentence; null when it went well or there was no sound to keep. */
+  function soundLost(result: StopResult): string | null {
+    if (result.ok || NOTHING_TO_KEEP.includes(result.code ?? '')) return null;
+    return recorder.error;
+  }
+
+  /**
+   * The window is asked to close: true holds it back while a sound is not in its notes. The session then ends as with
+   * "Finish", and the window closes after it, unless something is left to say.
+   */
+  function holdClose(): boolean {
+    if (!stopping && !recorder.busy) return false;
+    if (windowClose.destroy) {
+      closing = true;
+      void finish();
+    }
+    return true;
+  }
+
+  /** « Close now »: Rust writes the pages, and the sound stays in its file. */
+  function closeNow() {
+    void windowClose.destroy?.();
   }
 
   async function finish() {
@@ -526,12 +639,15 @@
     stopping = true;
     stopError = null;
     // The narration is handed to the session, which writes it with the pages: it stops first.
-    if (recorder.phase === 'recording') {
+    const sound = settleSound();
+    if (sound) {
       narrationOpen = false;
-      const result = await recorder.stop(true, null);
-      if (!result.ok && !NOTHING_TO_KEEP.includes(result.code ?? '')) {
-        stopError = recorder.error;
+      const result = await sound;
+      const lost = soundLost(result);
+      if (lost !== null) {
+        stopError = lost;
         stopping = false;
+        closing = false;
         return;
       }
       // A recording with nothing in it (silent or blocked microphone) is nothing to keep: leaving goes on.
@@ -550,6 +666,7 @@
       if (code !== 'liveNotRunning') {
         stopError = errorMessage(error);
         stopping = false;
+        closing = false;
         return;
       }
     }
@@ -566,15 +683,18 @@
   /**
    * The session is over. What its last write did is only told here (the view closes on this answer):
    * a sheet that went on in a new note that this window was not told of, or a narration that could
-   * not join its pages. Then the view stays, with the notices, until they are all dismissed.
+   * not join its pages. Then the view stays, with the notices, until they are all dismissed. A window
+   * asked to close goes instead of the view.
    */
   function leaveAfterStop(answer: LiveStopped | null, lost: string | null = null) {
     const unseen = answer ? live.adoptForks(answer.forks) : [];
     const problem = answer?.narration ? errorMessage(answer.narration) : lost;
     if (unseen.length === 0 && problem === null) {
-      leave();
+      if (closing) closeNow();
+      else leave();
       return;
     }
+    closing = false;
     stoppedNarration = problem;
     stopError = null;
     stopped = true;
@@ -601,10 +721,9 @@
    * silently). Null when it went well or there was nothing to keep, otherwise a sentence for the library.
    */
   async function releaseRecording(): Promise<string | null> {
-    if (recorder.phase !== 'recording') return null;
-    const result = await recorder.stop(true, null);
-    if (result.ok || NOTHING_TO_KEEP.includes(result.code ?? '')) return null;
-    return t('live.recordingLost', { message: recorder.error ?? '' });
+    const sound = settleSound();
+    const lost = sound && soundLost(await sound);
+    return lost === null ? null : t('live.recordingLost', { message: lost });
   }
 
   /**
@@ -626,7 +745,7 @@
    * that was running goes on), so only the view closes.
    */
   function leaveRefused() {
-    if (recorder.phase !== 'recording') leave();
+    if (!recorder.busy) leave();
     else void releaseRecording().then((lost) => leave(lost ?? undefined));
   }
 
@@ -1010,6 +1129,33 @@
       <button type="button" class="button small-button" data-action="dismiss-narration-problem" onclick={dismissStoppedNarration}>
         {t('live.dismiss')}
       </button>
+    </div>
+  {/if}
+  {#if previousNarration}
+    <div class="banner error live-banner" role="alert" data-slot="previous-narration">
+      <strong>{t('live.previousNarration')}</strong>
+      <p>{previousNarration}</p>
+      <button type="button" class="button small-button" data-action="dismiss-previous-narration" onclick={() => (previousNarration = null)}>
+        {t('live.dismiss')}
+      </button>
+    </div>
+  {/if}
+  {#if closing || afterSound || (stopping && savingSound)}
+    <!-- What is waited for, when it lasts: the sound of a whole lesson. -->
+    <div class="banner notice live-banner" role="status" data-slot="saving-sound">
+      <p>{t(closing ? 'live.savingSound.closing' : afterSound ? 'live.savingSound.before' : 'live.savingSound.stopping')}</p>
+      {#if closing}
+        <button type="button" class="button small-button" data-action="close-now" title={t('live.savingSound.closeNowHint')} onclick={closeNow}>
+          {t('live.savingSound.closeNow')}
+        </button>
+      {/if}
+    </div>
+  {/if}
+  {#if soundProblem !== null && !soundProblemRead}
+    <div class="banner error live-banner" role="alert" data-slot="microphone-problem">
+      <strong>{t('live.narration.noSound')}</strong>
+      <p>{soundProblem}</p>
+      <button type="button" class="button small-button" onclick={() => (soundProblemRead = true)}>{t('live.dismiss')}</button>
     </div>
   {/if}
   {#if stopError}

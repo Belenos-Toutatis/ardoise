@@ -124,6 +124,8 @@ export interface NarrationStatus {
    * into a note, or discard it.
    */
   pending: boolean;
+  /** A stopped recording is on its way to its notes (encoding a long one takes a minute or two). */
+  saving?: boolean;
 }
 
 export interface NarrationSaved {
@@ -137,6 +139,22 @@ export interface NarrationSaved {
    * `narrationDropStaged`); absent otherwise.
    */
   staged?: string;
+  /** Live target: no page took the sound (none has ink), it stays in this file. */
+  kept?: string;
+}
+
+/** A recording that did not reach its notes: its sound is in a file of this PC. */
+export interface KeptRecording {
+  /** Its file name: names it for the commands. */
+  file: string;
+  path: string;
+  origin: 'live' | 'writing' | 'replay';
+  /** The name of the note it was made for; null in live mode. */
+  note: string | null;
+  /** When it began, Unix ms. */
+  startedAt: number;
+  /** Null when the file does not say it. */
+  durationMs: number | null;
 }
 
 export interface NarrationInfo {

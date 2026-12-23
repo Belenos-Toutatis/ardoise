@@ -984,6 +984,9 @@
     "narrationTooLong": "La narration de la page et le nouveau son dépasseraient 4 heures : la narration reste telle quelle, et le nouveau son est gardé à part, dans {detail}",
     "narrationUnreadable": "La narration de la page ne peut pas être lue : elle reste telle quelle, et le nouveau son est gardé à part, dans {detail}",
     "narrationNotKept": "Le nouveau son n'a pas pu rejoindre la narration de la page, ni être gardé à part ({detail}).",
+    "narrationNoPage": "Aucune page de la séance ne contient de tracé : le son n'a rejoint aucune note, il est gardé dans {detail}",
+    "narrationSessionGone": "Une autre séance de mode direct a remplacé celle de cet enregistrement. Son fichier est signalé dans la bibliothèque.",
+    "keptRecordingFailed": "le fichier de l'enregistrement ne peut pas être affiché ou supprimé ({detail})",
     "openh264DownloadFailed": "le téléchargement d'OpenH264 a échoué ({detail}) ; vérifiez la connexion à internet puis réessayez",
     "noNarration": "Cette note n'a pas de narration.",
     "emptyRecording": "Le micro n'a rien enregistré.",
@@ -1789,6 +1792,21 @@
       "deleteNo": "Non, la garder",
       "deleted": "Narration supprimée.",
       "deleteFailed": "La narration n'a pas pu être supprimée : {message}"
+    },
+    "kept": {
+      "title": "Enregistrements du micro qui n'ont pas rejoint leur note : {count}",
+      "message": "Le son est gardé sur ce PC, dans un fichier que vous pouvez écouter ou copier ailleurs. Ardoise s'est fermé trop tôt, ou aucune note n'a pu le recevoir.",
+      "live": "Mode direct",
+      "note": "Note « {title} »",
+      "date": "{date}",
+      "dateLength": "{date}, durée {duration}",
+      "show": "Afficher dans l'Explorateur",
+      "keep": "Ne plus signaler",
+      "keepHint": "Le fichier reste où il est ; Ardoise n'en parle plus.",
+      "delete": "Supprimer",
+      "deleteConfirm": "Supprimer définitivement cet enregistrement ?",
+      "deleteYes": "Oui, supprimer",
+      "deleteNo": "Non, le garder"
     }
   },
   "summaryChoices": {
@@ -2174,13 +2192,21 @@
     "retry": "Réessayer",
     "stop": "Terminer",
     "stopping": "Enregistrement…",
+    "savingSound": {
+      "stopping": "Le son de la séance rejoint ses notes. Pour une longue leçon, cela peut prendre une à deux minutes.",
+      "before": "Le son de la séance précédente rejoint ses notes, le mode direct démarre juste après.",
+      "closing": "Le son de la séance rejoint ses notes, puis Ardoise se ferme.",
+      "closeNow": "Fermer maintenant",
+      "closeNowHint": "Le son reste dans un fichier de ce PC, signalé dans la bibliothèque au prochain démarrage."
+    },
     "stopHint": "Termine le mode direct : chaque page est enregistrée comme une note de la bibliothèque.",
     "stopFailed": "Le mode direct ne s'est pas arrêté correctement.",
     "closeAnyway": "Fermer quand même",
     "stopped": {
       "narration": "La narration n'a pas pu être ajoutée aux pages"
     },
-    "recordingLost": "La narration en cours d'enregistrement n'a pas pu être conservée : {message}",
+    "previousNarration": "La narration de la séance précédente n'a pas pu être ajoutée à ses pages",
+    "recordingLost": "La narration n'a pas pu rejoindre ses notes : {message}",
     "saved": {
       "none": "Aucune note enregistrée pour l'instant",
       "one": "1 note enregistrée",
@@ -2340,7 +2366,9 @@
       "hint": "Le son est découpé page par page et enregistré avec chaque note ; la relecture de la note le rejoue.",
       "savedOne": "Narration enregistrée sur 1 page.",
       "savedMany": "Narration enregistrée sur {count} pages.",
-      "savedNone": "Aucune page de la séance ne contient de tracé : la narration n'a pas été conservée."
+      "savedNone": "Aucune page de la séance ne contient de tracé : la narration n'a pas été conservée.",
+      "savedNoneKept": "Aucune page de la séance ne contient de tracé : la narration n'a rejoint aucune note. Son fichier est signalé dans la bibliothèque.",
+      "noSound": "La narration n'enregistre aucun son."
     },
     "clearDone": "Page effacée.",
     "clearUndo": "Annuler l'effacement",

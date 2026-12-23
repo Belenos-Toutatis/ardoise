@@ -1,6 +1,6 @@
 /**
  * Browser stand-in for the microphone and narration commands (`list_microphones`,
- * `microphone_monitor*`, `narration_*`, `delete_narration`; `set_microphone` is in `mock.ts`, with
+ * `microphone_monitor*`, `narration_*`, `kept_recording*`, `delete_narration`; `set_microphone` is in `mock.ts`, with
  * the app state). Two fake microphones, a level that moves with the time, the states of the real
  * capture (waiting, receiving, silent, no data, failed), and narrations stored per note (by note
  * id, so that a rename keeps them) whose saving and deletion change the note's stamp like the
@@ -14,7 +14,7 @@
  */
 import { UNHANDLED, freshStamp, mockLibrary, notifyLibraryChanged, sameStamp } from './mock-data';
 import type { FileStamp } from './note';
-import type { Microphone, NarrationInfo, NarrationSaved, NarrationStatus, NarrationTarget } from './video';
+import type { KeptRecording, Microphone, NarrationInfo, NarrationSaved, NarrationStatus, NarrationTarget } from './video';
 
 /**
  * Switches for tests and for development. `silent` makes the capture deliver exact digital silence
@@ -39,6 +39,12 @@ export const mockNarration = {
   silentAfterMs: 1000,
   /** Pages a live recording gives narration to when it is saved. */
   livePages: 1,
+  /** A stopped recording is on its way to its notes. */
+  saving: false,
+  /** The recordings left behind in their files. */
+  kept: [] as KeptRecording[],
+  /** The files shown in the Explorer. */
+  shown: [] as string[],
 };
 
 /** A narration in the stand-in's store. */
@@ -89,6 +95,9 @@ export function resetMockNarration(): void {
   mockNarration.receivingAfterMs = 200;
   mockNarration.silentAfterMs = 1000;
   mockNarration.livePages = 1;
+  mockNarration.saving = false;
+  mockNarration.kept = [];
+  mockNarration.shown = [];
   mockNarration.microphones = [
     { id: 'mock-mic-1', name: 'Microphone Array (Realtek Audio)', isDefault: true },
     { id: 'mock-mic-2', name: 'Headset Microphone (USB Audio)', isDefault: false },
@@ -160,11 +169,12 @@ function status(): NarrationStatus {
       device: null,
       failure: null,
       pending: pending !== null,
+      saving: mockNarration.saving,
     };
   }
   const elapsedMs = Math.max(0, Date.now() - capture.startedAt);
   const device = microphoneNamed(capture.device).name;
-  const base = { state: capture.kind, elapsedMs, device, pending: pending !== null };
+  const base = { state: capture.kind, elapsedMs, device, pending: pending !== null, saving: mockNarration.saving };
   const none = { peak: 0, rms: 0 };
   if (mockNarration.failure !== null) {
     return { ...base, capture: 'failed', level: none, failure: mockNarration.failure };
@@ -319,6 +329,15 @@ export function mockNarrationInvoke(command: string, args: Record<string, unknow
     case 'narration_drop_staged':
       // Only the sound kept under this key: another (newer) one stays.
       if (staged?.key === args.key) staged = null;
+      return undefined;
+    case 'kept_recordings':
+      return mockNarration.kept.map((kept) => ({ ...kept }));
+    case 'kept_recording_settle':
+      mockNarration.kept = mockNarration.kept.filter((kept) => kept.file !== args.file);
+      return undefined;
+    case 'kept_recording_show':
+      if (!mockNarration.kept.some((kept) => kept.file === args.file)) failure('keptRecordingFailed', args.file as string);
+      mockNarration.shown.push(args.file as string);
       return undefined;
     case 'narration_info':
       return mockNarrationOf(args.path as string);

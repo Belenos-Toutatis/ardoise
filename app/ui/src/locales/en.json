@@ -984,6 +984,9 @@
     "narrationTooLong": "The page's narration and the new sound would run over 4 hours: the narration stays as it is, and the new sound is kept apart, in {detail}",
     "narrationUnreadable": "The page's narration cannot be read: it stays as it is, and the new sound is kept apart, in {detail}",
     "narrationNotKept": "The new sound could not join the page's narration, nor be kept apart ({detail}).",
+    "narrationNoPage": "No page of the session has any strokes: the sound reached no note, it is kept in {detail}",
+    "narrationSessionGone": "Another live session took the place of the one this recording belongs to. Its file is mentioned in the library.",
+    "keptRecordingFailed": "the recording's file cannot be shown or deleted ({detail})",
     "openh264DownloadFailed": "the OpenH264 download failed ({detail}); check the internet connection, then try again",
     "noNarration": "This note has no narration.",
     "emptyRecording": "The microphone recorded nothing.",
@@ -1789,6 +1792,21 @@
       "deleteNo": "No, keep it",
       "deleted": "Narration deleted.",
       "deleteFailed": "The narration could not be deleted: {message}"
+    },
+    "kept": {
+      "title": "Microphone recordings that did not reach their note: {count}",
+      "message": "The sound is kept on this PC, in a file that you can listen to or copy elsewhere. Ardoise closed too early, or no note could take it.",
+      "live": "Live mode",
+      "note": "Note “{title}”",
+      "date": "{date}",
+      "dateLength": "{date}, length {duration}",
+      "show": "Show in File Explorer",
+      "keep": "Stop mentioning it",
+      "keepHint": "The file stays where it is; Ardoise no longer mentions it.",
+      "delete": "Delete",
+      "deleteConfirm": "Permanently delete this recording?",
+      "deleteYes": "Yes, delete it",
+      "deleteNo": "No, keep it"
     }
   },
   "summaryChoices": {
@@ -2174,13 +2192,21 @@
     "retry": "Try again",
     "stop": "Finish",
     "stopping": "Saving…",
+    "savingSound": {
+      "stopping": "The session's sound is being put into its notes. For a long lesson, this can take a minute or two.",
+      "before": "The previous session's sound is being put into its notes; live mode starts right after.",
+      "closing": "The session's sound is being put into its notes, then Ardoise closes.",
+      "closeNow": "Close now",
+      "closeNowHint": "The sound stays in a file on this PC, mentioned in the library the next time Ardoise starts."
+    },
     "stopHint": "Ends live mode: each page is saved as a note of the library.",
     "stopFailed": "Live mode did not stop properly.",
     "closeAnyway": "Close anyway",
     "stopped": {
       "narration": "The narration could not be added to the pages"
     },
-    "recordingLost": "The narration being recorded could not be kept: {message}",
+    "previousNarration": "The previous session's narration could not be added to its pages",
+    "recordingLost": "The narration could not reach its notes: {message}",
     "saved": {
       "none": "No note saved yet",
       "one": "1 note saved",
@@ -2340,7 +2366,9 @@
       "hint": "The sound is cut page by page and saved with each note; the note's replay plays it back.",
       "savedOne": "Narration saved on 1 page.",
       "savedMany": "Narration saved on {count} pages.",
-      "savedNone": "No page of the session has any strokes: the narration was not kept."
+      "savedNone": "No page of the session has any strokes: the narration was not kept.",
+      "savedNoneKept": "No page of the session has any strokes: the narration reached no note. Its file is mentioned in the library.",
+      "noSound": "The narration is not recording any sound."
     },
     "clearDone": "Page cleared.",
     "clearUndo": "Undo clearing",
