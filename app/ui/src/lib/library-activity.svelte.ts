@@ -5,8 +5,8 @@
  * back, restoring the trashed ones). `ActivityBanner.svelte` draws it; `LibraryState` owns one.
  *
  * Operations on several notes run one at a time: one asked while another runs waits for it, and so do
- * the undos, each of which finds what the one before it left (`undone-versions.ts`). Notices pile up (the last few), each with its own delay, so that a notice never
- * takes the place of another one still useful.
+ * the undos, each of which finds what the one before it left (`undone-versions.ts`). Notices pile up (the last few),
+ * each with its own delay, so that a notice never takes the place of another one still useful.
  *
  * Every undo ends with the same kind of notice (`undone`, `docs/design/interface.md`, "Undoing in
  * the library"): it says what was undone and what became of the notes, « Mise à la corbeille

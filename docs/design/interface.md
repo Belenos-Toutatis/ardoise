@@ -370,7 +370,7 @@ checked: a real shutdown or logoff (Windows' own "apps preventing shutdown" scre
 
 - Watching: Windows ends a watch without a word when the folder watched goes (a network drive, a folder renamed or made
   again by a synchronisation). `watcher.rs` looks every 5 s whether the folder at the library's path is still the one
-  watched (one metadata read, its creation time), starts the watch again when it is not, and tells the interface that the
+  watched (two questions about the folder itself, nothing is listed), starts the watch again when it is not, and tells the interface that the
   library changed. A library that is not there yet is waited for the same way.
 - Listing: `Library::list_with(&mut HeaderCache)` reuses the header of every note whose file kept its stamp (the app
   keeps one cache, `library::HEADERS`; `listed_note_id` gives the thumbnails the id without opening the note), and the
@@ -452,7 +452,8 @@ User request of 2026-11-15 (`docs/questions.md` Q23): no bar of buttons above th
 - **Entries, in groups** (a rule above the first entry of each): open (Renommer, Reprendre en mode direct) · organise (Déplacer vers…, Étiquettes…, favourite, Changer la date…) · produce (Exporter…, Imprimer…, Assembler…, Dupliquer, Tourner à gauche, Tourner à droite) · Désélectionner (when `lib.selected` is not empty) · Mettre à la corbeille (`danger`). Each entry calls the function the bar's button called (`lib.openDialog(kind, notes)`, `lib.duplicateNotes`, `lib.turnNotes`, `lib.setFavorite` / `toggleFavorite`, `lib.trashNotes`, `lib.clearSelection`): the same dialogs, notices, undo steps and error handling. « Déplacer vers… » and « Étiquettes… » open `MoveDialog` and `TagsDialog` (`lib.moveDialog` / `lib.tagDialog`, the paths of the notes; modal, Escape closes), which replace the bar's two panels.
 - **Ways to open it**: a right click, a pen's barrel button or a finger's long press (the `contextmenu` event: at the pointer), the keyboard's Menu key and Shift + F10 (no position: under the card's « ⋯ » button), and the « ⋯ » button itself. `Menu` has a `floating` mode (used by the cards): its button opens the same `ContextMenu` as the right click, just under the button, so a long menu stays inside the window and scrolls (`max-height`, `overflow-y`). A press on the button that closes the open menu does not open it again with the click that ends the gesture (`ContextMenu`'s `onclose(onTrigger)`). The binders' menus in the sidebar keep the list under their button.
 - **What stays above the grid**: `.selection-count`, next to the title: « 3 notes sélectionnées » (plural message `library.selection.count`), a polite `role="status"` region that is always in the page (empty with no selection) so that a change is announced. The bar's two help lines (Ctrl + click…, the drag handle) are gone from the screen: the guides say them, and the handle's tooltip says what it does.
-- **Kept**: `Delete`, `Ctrl + A`, `Escape`, `Ctrl + P`, `F2`, `Alt + arrows` (the cards' own keys, `Home.svelte` for the window's).
+- **Kept**: `Delete`, `Ctrl + A`, `Escape`, `Ctrl + P`, `F2`, `Alt + arrows` (the cards' own keys, `Home.svelte` for the window's). `Delete`, `Escape` and `Ctrl + Z` act wherever the focus is but in a text field (a ticked box or the empty page is not one); from a card's box, `Delete` is for the ticked notes only, and a held `Delete` trashes once.
+- **An assistant opens a note** only when no dialog is over the library (`dialogOpen()` in `Home.svelte`, the test of `Ctrl + P` too) and the tablet test is closed: otherwise the app answers that it is busy.
 
 ## Closing and quitting
 
