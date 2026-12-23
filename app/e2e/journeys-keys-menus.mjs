@@ -130,6 +130,18 @@ export const keysMenusJourneys = [
         baseline.push(...(await pages(app)));
       });
 
+      await check('« ? » ouvre la liste des raccourcis, Échap la ferme et rend le focus à la carte', async () => {
+        const shortcuts = '[data-dialog="library-shortcuts"]';
+        const card = `document.querySelector(${j(`${CARD} .card-open`)})`;
+        await app.evaluate(`${card}.focus()`);
+        await app.key('?', { shift: true });
+        await app.waitFor(`document.querySelector(${j(`${shortcuts} dt[data-shortcut="help"] kbd`)}) !== null`, 'the list of shortcuts');
+        if (!(await app.evaluate(`document.querySelector('[role="dialog"]').contains(document.activeElement)`))) throw new Error('the focus did not go into the window');
+        await app.key('Escape');
+        await app.waitFor(`document.querySelector(${j(shortcuts)}) === null`, 'the window to close');
+        if (!(await app.evaluate(`document.activeElement === ${card}`))) throw new Error('the focus did not go back to the card');
+      });
+
       await check('Ctrl + P avec une note cochée : la boîte « Imprimer » d’Ardoise s’ouvre, la page répond, aucune autre page', async () => {
         await app.click(`${CARD} .card-check input`);
         await app.waitFor(`document.querySelector('.selection-count')?.textContent !== ''`, 'the count of selected notes');

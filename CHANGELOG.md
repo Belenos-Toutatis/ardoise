@@ -2,6 +2,10 @@
 
 ## Non publié
 
+### Choix de l'utilisateur après le second audit (Q29)
+
+- **La bibliothèque a sa liste des raccourcis**, dans une petite fenêtre : le bouton **Raccourcis**, à côté de **Guide**, ou la touche `?` ; `Échap` la ferme et le focus revient où il était. Elle est rangée en quatre groupes (ouvrir et créer, sélectionner, organiser, fenêtres), et les tests la comparent aux touches que la bibliothèque traite vraiment. Le guide (chapitre 17) la mentionne, et dit maintenant que `Ctrl + F`, `Ctrl + N` et `Ctrl + P` agissent aussi depuis un champ de texte de la bibliothèque, que `Maj + Entrée` et `Ctrl + Entrée` sur une carte sélectionnent, et que la touche `Menu` ou `Maj + F10` ouvre le menu de la carte.
+
 ### Corrigé et modifié (second audit complet, 2026-12-23, demandé par l'utilisateur ; `docs/questions.md` Q29)
 
 Tout le code relu une seconde fois, l'affichage mesuré écran par écran, l'exe piloté au hasard et les bibliothèques Rust nourries de données au hasard : environ quatre-vingt-dix défauts relevés, corrigés avec un test quand ils se laissent tester, puis les corrections relues à leur tour. Les essais au hasard n'ont fait perdre aucune note. Rien n'a été essayé à la main, ni avec les vraies tablettes, ni avec un vrai micro.

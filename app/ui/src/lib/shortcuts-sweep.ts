@@ -7,7 +7,7 @@
 import type { KeyInput } from './live-keys';
 import { chordEvents, chordMatches, keyPress, usKeyCode, type Shortcut, type ShortcutKey } from './shortcuts';
 
-/** The keys the backward sweep presses: letters, digits, space, the signs of the zoom, arrows, paging, edit and function keys. */
+/** The keys the backward sweep presses: letters, digits, space, the signs of the zoom, `?`, arrows, paging, edit and function keys. */
 export const SWEEP_KEYS: readonly string[] = [
   ...'abcdefghijklmnopqrstuvwxyz',
   ...'0123456789',
@@ -16,6 +16,7 @@ export const SWEEP_KEYS: readonly string[] = [
   '-',
   '=',
   '−',
+  '?',
   'ArrowLeft',
   'ArrowRight',
   'ArrowUp',

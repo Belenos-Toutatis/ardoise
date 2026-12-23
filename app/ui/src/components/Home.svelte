@@ -3,14 +3,13 @@
   import { genericError, type AppState } from '../lib/api';
   import { bridgeScreens } from '../lib/app-bridge.svelte';
   import { isTextField } from '../lib/browser-guard';
-  import { closeKey } from '../lib/close-keys';
   import { defaultWindowClose, type WindowClose } from '../lib/editor/window-close';
   import { openGuide } from '../lib/guide.svelte';
   import { currentLocale, t } from '../lib/i18n.svelte';
   import { inkspaceOffer } from '../lib/inkspace-offer.svelte';
+  import { libraryKey, searchClears, type LibraryKeyState } from '../lib/library-keys';
   import { displayTitle, type SortOrder, type SummaryChoices } from '../lib/library-logic';
   import { LibraryState } from '../lib/library-state.svelte';
-  import { isPrintKey } from '../lib/print-key';
   import { share } from '../lib/share-state.svelte';
   import { isBusy, tablet } from '../lib/tablet-state.svelte';
   import { workInProgress } from '../lib/work';
@@ -31,6 +30,7 @@
   import NewFromFileDialog from './library/NewFromFileDialog.svelte';
   import NoteGrid from './library/NoteGrid.svelte';
   import RecordingsBanner from './library/RecordingsBanner.svelte';
+  import ShortcutsDialog from './library/ShortcutsDialog.svelte';
   import Sidebar from './library/Sidebar.svelte';
   import SummaryDialog from './library/SummaryDialog.svelte';
   import TrashView from './library/TrashView.svelte';
@@ -52,6 +52,8 @@
 
   // One side panel at a time.
   let panel = $state<'settings' | 'diagnostic' | 'tablet' | null>(null);
+  /** The list of the library's shortcuts is open (the « Raccourcis » button, or `?`). */
+  let shortcutsOpen = $state(false);
   /** Live mode (and the classroom's control window) takes the whole window, like the editor. */
   let liveOpen = $state(false);
   /** Path of the note being edited; the editor then takes the whole window. */
@@ -306,38 +308,9 @@
       inkspaceOpen ||
       quitAsked ||
       share.panelOpen ||
+      shortcutsOpen ||
       modalOpen()
     );
-  }
-
-  /** Escape, Ctrl + W and Ctrl + F4 close the side panel; a tablet test under way only stops by its button. */
-  function closesPanel(event: KeyboardEvent): boolean {
-    if (!panel || away || event.defaultPrevented || modalOpen()) return false;
-    if (event.key !== 'Escape' && closeKey(event) !== 'close') return false;
-    return !(panel === 'diagnostic' && workInProgress());
-  }
-
-  /**
-   * The selection's keys wherever the focus is in the library (a card handles them itself when it has the focus), but in a
-   * text field, whose own keys they are: Ctrl+A selects every note shown instead of the window's text, Escape drops the
-   * selection (not from a list, which it closes), Delete puts it in the trash when the focus is nowhere.
-   */
-  function selectionKey(event: KeyboardEvent): boolean {
-    if (away || lib.dialog || fromFile || share.panelOpen || modalOpen() || event.defaultPrevented || isTextField(event.target)) return false;
-    const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
-    if (event.key === 'Escape' && plain && lib.selected.length > 0 && !(event.target instanceof HTMLSelectElement)) {
-      lib.clearSelection();
-      return true;
-    }
-    if (event.key === 'Delete' && plain && !event.shiftKey && lib.selected.length > 0 && event.target === document.body) {
-      if (!event.repeat) void lib.trashNotes([...lib.selected]);
-      return true;
-    }
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
-      lib.selectAll();
-      return true;
-    }
-    return false;
   }
 
   /**
@@ -357,37 +330,57 @@
     lib.notice = t('library.printNone');
   }
 
+  /** What the mapping of the window's keys (`lib/library-keys.ts`) needs to know. */
+  function keyState(event: KeyboardEvent): LibraryKeyState {
+    const target = event.target;
+    return {
+      away,
+      dialog: dialogOpen(),
+      textField: isTextField(target),
+      list: target instanceof HTMLSelectElement,
+      menu: target instanceof Element && target.closest('[role="menu"]') !== null,
+      onPage: target === document.body,
+      selection: lib.selected.length > 0,
+      // A tablet test under way only stops by its button.
+      panel: panel !== null && !(panel === 'diagnostic' && workInProgress()),
+    };
+  }
+
   function shortcuts(event: KeyboardEvent) {
-    // Ardoise's printing, never the web view's (the guard of `lib/browser-guard.ts` keeps that off in every window).
-    if (isPrintKey(event)) {
-      event.preventDefault();
-      if (!event.repeat && !away) printKey();
-      return;
-    }
-    if (selectionKey(event)) {
-      event.preventDefault();
-      return;
-    }
-    if (closesPanel(event)) {
-      event.preventDefault();
-      panel = null;
-      return;
-    }
-    // Not under the editor, live mode or a dialog of the library (« Depuis un PDF » would be unmounted).
-    if (away || lib.dialog || fromFile || share.panelOpen || modalOpen() || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
-    const key = event.key.toLowerCase();
-    if (key === 'f') {
-      event.preventDefault();
-      searchInput?.focus();
-      searchInput?.select();
-    } else if (key === 'n') {
-      event.preventDefault();
-      void newNote();
+    const command = libraryKey(event, keyState(event));
+    if (command === null) return;
+    event.preventDefault();
+    switch (command) {
+      case 'print':
+        printKey();
+        break;
+      case 'clearSelection':
+        lib.clearSelection();
+        break;
+      case 'trash':
+        void lib.trashNotes([...lib.selected]);
+        break;
+      case 'selectAll':
+        lib.selectAll();
+        break;
+      case 'closePanel':
+        panel = null;
+        break;
+      case 'find':
+        searchInput?.focus();
+        searchInput?.select();
+        break;
+      case 'newNote':
+        void newNote();
+        break;
+      case 'help':
+        shortcutsOpen = true;
+        break;
     }
   }
 
   function searchKey(event: KeyboardEvent) {
-    if (event.key === 'Escape' && lib.query) {
+    if (searchClears(event, lib.query)) {
       event.preventDefault();
       lib.query = '';
     }
@@ -477,6 +470,17 @@
       onclick={() => void openGuide('guide')}
     >
       {t('guide.button')}
+    </button>
+    <button
+      type="button"
+      class="button ghost"
+      data-action="open-shortcuts"
+      aria-haspopup="dialog"
+      aria-keyshortcuts="?"
+      title={t('library.keys.tooltip')}
+      onclick={() => (shortcutsOpen = true)}
+    >
+      {t('library.keys.button')}
     </button>
     <button
       type="button"
@@ -613,4 +617,7 @@
 {/if}
 {#if share.panelOpen}
   <SharePanel />
+{/if}
+{#if shortcutsOpen}
+  <ShortcutsDialog onclose={() => (shortcutsOpen = false)} />
 {/if}

@@ -2389,9 +2389,10 @@ permet de comprendre ce qui s'est passé.
 
 ## 17. Raccourcis clavier
 
-`F1` ouvre ce guide, partout dans la fenêtre principale. Ces raccourcis n'agissent pas quand vous tapez dans un champ de texte, sauf `F1` et ceux de **Fermer et quitter**. L'éditeur et le mode
-direct montrent aussi leur liste dans l'onglet **Aide** de leur panneau de côté : c'est la même liste, que les tests de l'application
-comparent aux touches que la fenêtre traite vraiment.
+`F1` ouvre ce guide, partout dans la fenêtre principale. Ces raccourcis n'agissent pas quand vous tapez dans un champ de texte, sauf `F1`, ceux de **Fermer et quitter** et, dans la bibliothèque, `Ctrl + F`, `Ctrl + N` et `Ctrl + P`. Ardoise montre aussi ses listes là où elles servent :
+la bibliothèque dans une petite fenêtre (le bouton **Raccourcis** en haut, à côté de **Guide**, ou la touche `?` ; `Échap` la ferme),
+l'éditeur et le mode direct dans l'onglet **Aide** de leur panneau de côté. Les tests de l'application
+comparent ces listes aux touches que chaque fenêtre traite vraiment.
 
 ### Les touches d'un navigateur
 
@@ -2418,13 +2419,15 @@ l'impression d'Ardoise (jamais l'impression de la fenêtre comme une page web). 
 | `Ctrl + N` | Nouvelle note |
 | `Ctrl + P` (ou `Ctrl + Maj + P`) | **Imprimer…** les notes sélectionnées ; sans sélection, **Imprimer le classeur…** du classeur affiché ; sinon un message vous dit de sélectionner des notes (Ardoise n'imprime pas toute une vue sur une supposition). Rien sous une boîte de dialogue |
 | Flèches, `Début`, `Fin` | Passer d'une carte à l'autre (avec `Maj` : étendre la sélection) |
-| `Entrée` | Ouvrir la note |
+| `Entrée` | Ouvrir la note (avec `Maj` : sélectionner une plage ; avec `Ctrl` : sélectionner la carte) |
 | `Espace` | Sélectionner la carte (avec `Maj` : une plage) |
 | `Ctrl + clic`, `Maj + clic` | Ajouter ou retirer une note, sélectionner une plage |
 | `Ctrl + A` | Sélectionner toutes les notes |
 | `Échap` | Désélectionner |
 | `F2` | Renommer la note |
 | `Suppr` | Mettre la note (ou la sélection) à la corbeille |
+| Touche `Menu`, `Maj + F10` | Ouvrir le menu de la carte |
+| `?` (au clavier AZERTY : `Maj + ,`) | Afficher la liste de ces raccourcis (pas depuis un champ de texte, un menu ou une boîte de dialogue) |
 | `Ctrl + Z` | Annuler la dernière action : mise à la corbeille, **Dupliquer**, **Changer la date…**, **Tourner**, suppression d'un classeur, rangement des cartes d'un classeur (plusieurs rangements, un par un), déplacement de notes vers un autre classeur, dépôt sur **Favoris** ou sur une étiquette ; un message dit ce qui a été annulé |
 | `Alt + ←`, `Alt + →`, `Alt + Début`, `Alt + Fin` | Dans un classeur trié par **Ordre du classeur** : déplacer la carte (ou la sélection) d'une place, ou au début, ou à la fin |
 
