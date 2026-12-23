@@ -17,6 +17,13 @@
 //! expected preview name is missing). It never opens the `db\` LevelDB, whose `profile` key
 //! holds an access token and an e-mail address; a test proves it with a canary.
 //!
+//! # Damaged data
+//!
+//! The checksums of the note store are verified (`integrity`): a note that may not be whole
+//! (a node missing, or in a damaged part of a file) is a [`NoteFailure`], never a note with less
+//! ink. When what is lost can be anywhere, or the list of the notes itself is damaged, the
+//! whole import fails.
+//!
 //! # Conversion rules
 //!
 //! - **Note id**: UUID v5 of the Inkspace document id under [`convert::NOTE_ID_NAMESPACE`]
@@ -30,7 +37,8 @@
 //!   mapped through the page `transform` (stroke space is the Slate's portrait space; landscape
 //!   pages use `matrix(0 -1 1 0 0 864)`: page_x = y, page_y = 864 − x), minus the
 //!   `boundingBox` origin, × 25: page coordinates as displayed, device units.
-//! - **Layers**: in stored order, all visible, named "Calque 1", "Calque 2"…
+//! - **Layers**: in stored order, all visible, named "Calque 1", "Calque 2"… (the app's import
+//!   numbers them in the language of its interface)
 //! - **Ink**: `Tool::Ballpoint`, colour from the RGBA int. The stored diameter of each point
 //!   is scaled by [`width::width_factor`] (1.0 for timed strokes, 1.1 for untimed ones, tuned
 //!   against Inkspace's previews) and × 25, then stored as a pressure through the ballpoint's
@@ -38,13 +46,16 @@
 //!   largest diameter / full-pressure ratio, so every point maps into 0..=1.
 //! - **Timing**: when every stroke has `pointsPerSecond > 0` and a `creationDate`, point i of
 //!   a stroke is at `creationDate − created + i·1000/pps` ms (`Timing::Recorded`; `created`
-//!   moves back to the first stroke if a stroke predates the document). Otherwise every
+//!   moves back to the first stroke if a stroke predates the document), and an idle time of
+//!   more than an hour lasts an hour: `Point::t` holds 49 days, and a page is taken up again
+//!   months later. Otherwise every
 //!   stroke of the note is timed at 200 Hz, in stored order, with a 250 ms gap
 //!   (`Timing::Synthesized`).
 
 pub mod compare;
 pub mod convert;
 mod decode;
+mod integrity;
 mod locate;
 mod protobuf;
 pub mod reader;
@@ -101,6 +112,8 @@ pub enum DecodeError {
     Invalid { what: &'static str, value: String },
     #[error("node {0} is missing from the database")]
     MissingNode(String),
+    #[error("node {0} is in a damaged part of the database")]
+    DamagedNode(String),
     #[error("stroke {index}: {reason}")]
     Stroke {
         index: usize,

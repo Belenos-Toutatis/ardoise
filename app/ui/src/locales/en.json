@@ -1951,6 +1951,10 @@
       "svg": "Unchecked: only the ink is exported, without paper.",
       "pdf": "Unchecked: only the ink is exported, without paper."
     },
+    "lightInk": {
+      "one": "The light ink of a note on dark paper will not be visible on a white background. Tick “Include the background” to keep it visible.",
+      "other": "The light ink of {count} notes on dark paper will not be visible on a white background. Tick “Include the background” to keep it visible."
+    },
     "layers": {
       "legend": "Layers",
       "separate": "Separate",
@@ -1990,6 +1994,10 @@
     "options": "Settings",
     "background": "Print the background (paper, lines, texture, background image)",
     "backgroundHint": "Unchecked: only the writing is printed, on white paper.",
+    "lightInk": {
+      "one": "The light ink of a note on dark paper will not be visible on the white sheet. Tick “Print the background” to keep it visible.",
+      "other": "The light ink of {count} notes on dark paper will not be visible on the white sheet. Tick “Print the background” to keep it visible."
+    },
     "fit": "Size on the sheet",
     "fitActual": "Real size (reduced only if the note is larger than the sheet)",
     "fitFit": "Fitted to the sheet",

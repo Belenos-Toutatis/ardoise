@@ -21,10 +21,12 @@
 //!
 //! # The file
 //!
-//! The sink writes a hidden temporary file next to the destination (`.<name>.<pid>.<n>.part`,
-//! the naming of `ardoise_core::fsutil`: hidden from the library, never uploaded by Nextcloud),
-//! which is synced and renamed over the destination only once the sink has finished. On an
-//! error or a cancel the temporary file is removed and the destination is left as it was.
+//! The sink writes a hidden temporary file next to the destination (`.v.<pid>.<n>.part`,
+//! the naming of `ardoise_core::fsutil`: hidden from the library, never uploaded by Nextcloud,
+//! swept from the library after a crash; short, whatever the length of the destination's name,
+//! because Windows' MP4 writer refuses a path of 260 characters), which is synced and renamed
+//! over the destination only once the sink has finished. On an error or a cancel the temporary
+//! file is removed and the destination is left as it was.
 
 use std::fs::OpenOptions;
 use std::io;
@@ -551,36 +553,18 @@ impl<'a> SoundFeed<'a> {
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Longest file name NTFS accepts, in UTF-16 code units.
-const MAX_FILE_NAME_UNITS: usize = 255;
 /// How many times a rename refused because another process holds the target open is tried
 /// (a player showing the previous export, a sync client, an antivirus).
 const RENAME_ATTEMPTS: u32 = 10;
 const RENAME_RETRY_DELAY: Duration = Duration::from_millis(50);
 
-/// A unique temporary path next to `path`: `.{name}.{pid}.{n}.part`, the naming of
+/// A unique temporary path next to `path`: `.v.{pid}.{n}.part`, the naming of
 /// `ardoise_core::fsutil` (same directory, so the rename is atomic; the leading dot hides it
-/// from the library and Nextcloud ignores `.part` files). A long name is shortened so that the
-/// temporary name still fits in one file name.
+/// from the library and Nextcloud ignores `.part` files) with one letter for the name:
+/// `MFCreateSinkWriterFromURL` refuses a path of 260 characters.
 fn temp_path_for(path: &Path) -> PathBuf {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
     let unique = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tail = format!(".{}.{unique}.part", std::process::id());
-    let room = MAX_FILE_NAME_UNITS
-        .saturating_sub(1)
-        .saturating_sub(tail.encode_utf16().count());
-    let mut used = 0;
-    let short: String = name
-        .chars()
-        .take_while(|c| {
-            used += c.len_utf16();
-            used <= room
-        })
-        .collect();
-    path.with_file_name(format!(".{short}{tail}"))
+    path.with_file_name(format!(".v.{}.{unique}.part", std::process::id()))
 }
 
 /// Flushes the finished file to disk before it replaces the destination.

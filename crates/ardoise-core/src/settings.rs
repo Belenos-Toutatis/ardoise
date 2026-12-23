@@ -1,7 +1,8 @@
 //! Portable settings stored in `ardoise.toml`.
 //!
 //! The file lives next to the executable so it travels with the app, falling back to
-//! `%APPDATA%\Ardoise` when that folder is read-only. Settings that depend on the computer
+//! `%APPDATA%\Ardoise` when that folder is read-only ([`SettingsStore::locate`]; what the file
+//! next to the executable holds is then the start). Settings that depend on the computer
 //! (such as the library folder, which differs per Nextcloud install) are stored in a
 //! `[machines."<NAME>"]` section so several PCs can share one file.
 //!
@@ -12,6 +13,8 @@ use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use ardoise_ink::ShapeTuning;
 use serde::{Deserialize, Serialize};
@@ -931,8 +934,18 @@ pub enum SettingsError {
 #[derive(Debug, Clone)]
 pub struct SettingsStore {
     path: PathBuf,
+    /// The settings file of the other place: next to the executable, or under `%APPDATA%`.
+    other: PathBuf,
     machine: String,
 }
+
+/// Held while the settings are read, changed and written, so that two changes made at the same
+/// time by this process are both kept.
+static UPDATING: Mutex<()> = Mutex::new(());
+
+/// How many times a settings file held by another program is tried, and how long apart.
+const READ_ATTEMPTS: u32 = 5;
+const READ_RETRY_DELAY: Duration = Duration::from_millis(40);
 
 impl SettingsStore {
     /// Name of the settings file.
@@ -940,24 +953,30 @@ impl SettingsStore {
 
     /// Chooses where the settings file lives. Rules, in order:
     ///
-    /// 1. `exe_dir/ardoise.toml` if it exists;
-    /// 2. `appdata_dir/Ardoise/ardoise.toml` if it exists;
+    /// 1. `exe_dir/ardoise.toml` if it exists and can be written;
+    /// 2. `appdata_dir/Ardoise/ardoise.toml` if it exists, or if the other one cannot be written
+    ///    (a write-protected stick, a read-only share);
     /// 3. `exe_dir/ardoise.toml` if `exe_dir` is writable;
     /// 4. `appdata_dir/Ardoise/ardoise.toml`.
     ///
-    /// Nothing is created: the file only appears on the first [`update`](Self::update).
+    /// Nothing is created: the file only appears on the first [`update`](Self::update), and
+    /// [`load`](Self::load) says what the file of the other place still gives.
     pub fn locate(exe_dir: &Path, appdata_dir: &Path, machine: impl Into<String>) -> SettingsStore {
         let portable = exe_dir.join(Self::FILE_NAME);
         let roaming = appdata_dir.join("Ardoise").join(Self::FILE_NAME);
-        let path = if portable.is_file() {
-            portable
-        } else if roaming.is_file() || !is_writable_dir(exe_dir) {
-            roaming
+        let next_to_exe = if portable.is_file() {
+            !is_read_only(&portable) && is_writable_dir(exe_dir)
         } else {
-            portable
+            !roaming.is_file() && is_writable_dir(exe_dir)
+        };
+        let (path, other) = if next_to_exe {
+            (portable, roaming)
+        } else {
+            (roaming, portable)
         };
         SettingsStore {
             path,
+            other,
             machine: machine.into(),
         }
     }
@@ -993,30 +1012,31 @@ impl SettingsStore {
         &self.machine
     }
 
-    /// Reads the settings. A missing file yields the defaults; an invalid one is a
-    /// [`SettingsError::Parse`] and is never overwritten.
+    /// Reads the settings. Until the file exists, those of the other place are the start (the
+    /// defaults without any); once it does, only this computer's section is looked for there,
+    /// when the file has none: which of the two counts can change, and the library this
+    /// computer uses must not be asked again. An invalid file is a [`SettingsError::Parse`] and
+    /// is never overwritten.
     pub fn load(&self) -> Result<Settings, SettingsError> {
-        let text = match fs::read_to_string(&self.path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Settings::default()),
-            Err(source) => {
-                return Err(SettingsError::Io {
-                    path: self.path.clone(),
-                    source,
-                });
-            }
+        let Some(mut settings) = read_settings(&self.path)? else {
+            return Ok(read_settings(&self.other)?.unwrap_or_default());
         };
-        toml::from_str(&text).map_err(|e| SettingsError::Parse {
-            path: self.path.clone(),
-            message: e.to_string(),
-        })
+        if !settings.machines.contains_key(&self.machine)
+            && let Ok(Some(mut other)) = read_settings(&self.other)
+            && let Some(section) = other.machines.remove(&self.machine)
+        {
+            settings.machines.insert(self.machine.clone(), section);
+        }
+        Ok(settings)
     }
 
     /// Applies `f` to the settings and saves them atomically, returning the new value.
     ///
     /// The file is re-read first, so sections written meanwhile by another PC (through
-    /// Nextcloud) are kept. The parent folder is created if needed.
+    /// Nextcloud) are kept, and one change is made at a time: `f` must not change the settings
+    /// itself. The parent folder is created if needed.
     pub fn update(&self, f: impl FnOnce(&mut Settings)) -> Result<Settings, SettingsError> {
+        let _updating = UPDATING.lock().unwrap_or_else(PoisonError::into_inner);
         let mut settings = self.load()?;
         f(&mut settings);
         // Going through `toml::Table` puts plain values before sub-tables, whatever the
@@ -1039,6 +1059,52 @@ impl SettingsStore {
         }
         write_atomic(&self.path, bytes).map_err(io_err)
     }
+}
+
+/// The settings in the file at `path`, `None` when there is none. A sync client or an antivirus
+/// may hold the file for a moment: it is then tried again.
+fn read_settings(path: &Path) -> Result<Option<Settings>, SettingsError> {
+    let mut attempt = 1;
+    let text = loop {
+        match fs::read_to_string(path) {
+            Ok(text) => break text,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(e) if attempt < READ_ATTEMPTS && is_held(&e) => {
+                attempt += 1;
+                std::thread::sleep(READ_RETRY_DELAY);
+            }
+            Err(source) => {
+                return Err(SettingsError::Io {
+                    path: path.to_path_buf(),
+                    source,
+                });
+            }
+        }
+    };
+    toml::from_str(&text)
+        .map(Some)
+        .map_err(|e| SettingsError::Parse {
+            path: path.to_path_buf(),
+            message: e.to_string(),
+        })
+}
+
+/// Windows' errors for a file another program holds: access denied, sharing violation, lock
+/// violation.
+fn is_held(error: &io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
+
+/// Whether the file at `path` has the read-only attribute (it could not be replaced).
+fn is_read_only(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|metadata| metadata.permissions().readonly())
 }
 
 /// Probes whether files can be created in `dir` by creating and deleting a temporary one.
@@ -1266,6 +1332,184 @@ mod tests {
         let exe = blocker.join("bin");
         let store = SettingsStore::locate(&exe, &appdata, "PC-A");
         assert_eq!(store.path(), appdata.join("Ardoise").join("ardoise.toml"));
+    }
+
+    /// A folder with a settings file next to the exe and one under `%APPDATA%`, both optional.
+    struct Places {
+        tmp: tempfile::TempDir,
+        exe: PathBuf,
+        appdata: PathBuf,
+    }
+
+    impl Places {
+        fn new(portable: Option<&str>, roaming: Option<&str>) -> Self {
+            let tmp = tempfile::tempdir().unwrap();
+            let places = Places {
+                exe: tmp.path().join("exe"),
+                appdata: tmp.path().join("appdata"),
+                tmp,
+            };
+            for (dir, text) in [
+                (places.exe.clone(), portable),
+                (places.appdata.join("Ardoise"), roaming),
+            ] {
+                fs::create_dir_all(&dir).unwrap();
+                if let Some(text) = text {
+                    fs::write(dir.join("ardoise.toml"), text).unwrap();
+                }
+            }
+            places
+        }
+
+        fn store(&self, machine: &str) -> SettingsStore {
+            SettingsStore::locate(&self.exe, &self.appdata, machine)
+        }
+
+        fn portable(&self) -> PathBuf {
+            self.exe.join("ardoise.toml")
+        }
+
+        fn roaming(&self) -> PathBuf {
+            self.appdata.join("Ardoise").join("ardoise.toml")
+        }
+
+        fn write_protect(&self, on: bool) {
+            let mut permissions = fs::metadata(self.portable()).unwrap().permissions();
+            permissions.set_readonly(on);
+            fs::set_permissions(self.portable(), permissions).unwrap();
+        }
+    }
+
+    const PORTABLE: &str = "language = \"fr\"\nfuture = 1\n\n[machines.PC-A]\nlibrary = 'C:\\A'\n";
+
+    /// Settings on a write-protected stick or share: they are read there, and saved on this PC.
+    #[test]
+    fn settings_that_cannot_be_written_next_to_the_exe_go_on_under_appdata() {
+        let places = Places::new(Some(PORTABLE), None);
+        places.write_protect(true);
+        let store = places.store("PC-B");
+        assert_eq!(store.path(), places.roaming());
+        let loaded = store.load().unwrap();
+        assert_eq!(loaded.language, Language::Fr);
+        assert_eq!(loaded.library_for("PC-A"), Some(Path::new(r"C:\A")));
+        assert!(!places.roaming().exists(), "load must not create the file");
+
+        store
+            .update(|s| s.set_library("PC-B", PathBuf::from(r"D:\B")))
+            .unwrap();
+        assert_eq!(fs::read_to_string(places.portable()).unwrap(), PORTABLE);
+        let next = places.store("PC-B").load().unwrap();
+        assert_eq!(next.language, Language::Fr);
+        assert_eq!(next.library_for("PC-B"), Some(Path::new(r"D:\B")));
+        assert_eq!(next.extra["future"].as_integer(), Some(1));
+
+        // The protection is lifted: the file next to the exe counts again, and this PC keeps
+        // its own section.
+        places.write_protect(false);
+        let store = places.store("PC-B");
+        assert_eq!(store.path(), places.portable());
+        let loaded = store.load().unwrap();
+        assert_eq!(loaded.library_for("PC-B"), Some(Path::new(r"D:\B")));
+        let saved = store.update(|s| s.theme = Theme::Dark).unwrap();
+        assert_eq!(saved.library_for("PC-A"), Some(Path::new(r"C:\A")));
+        assert_eq!(saved.library_for("PC-B"), Some(Path::new(r"D:\B")));
+        assert_eq!(store.load().unwrap(), saved);
+    }
+
+    /// The same with a folder where no file can be made (`icacls` takes the right away).
+    #[cfg(windows)]
+    #[test]
+    fn a_program_folder_without_write_access_does_not_keep_the_settings() {
+        let places = Places::new(Some(PORTABLE), None);
+        let icacls = |args: [&str; 2]| {
+            let status = std::process::Command::new("icacls")
+                .arg(&places.exe)
+                .args(args)
+                .output()
+                .unwrap()
+                .status;
+            assert!(status.success());
+        };
+        // Everyone may no longer add files.
+        icacls(["/deny", "*S-1-1-0:(WD)"]);
+        let store = places.store("PC-A");
+        let path = store.path().to_owned();
+        let saved = store.update(|s| s.theme = Theme::Dark);
+        icacls(["/remove:d", "*S-1-1-0"]);
+        assert_eq!(path, places.roaming());
+        let saved = saved.unwrap();
+        assert_eq!(saved.library_for("PC-A"), Some(Path::new(r"C:\A")));
+        assert_eq!(fs::read_to_string(places.portable()).unwrap(), PORTABLE);
+    }
+
+    #[test]
+    fn this_pc_finds_its_section_in_either_file() {
+        // The file that counts has the section of this PC: the other one says nothing.
+        let old = "theme = \"dark\"\n\n[machines.PC-A]\nlibrary = 'D:\\Old'\n";
+        let places = Places::new(Some(PORTABLE), Some(old));
+        let loaded = places.store("PC-A").load().unwrap();
+        assert_eq!(loaded.library_for("PC-A"), Some(Path::new(r"C:\A")));
+        assert_eq!(loaded.theme, Theme::System);
+        // Write-protected, with a file under %APPDATA% made before this PC was known there.
+        let places = Places::new(Some(PORTABLE), Some("theme = \"dark\"\n"));
+        places.write_protect(true);
+        let loaded = places.store("PC-A").load().unwrap();
+        places.write_protect(false);
+        assert_eq!(loaded.theme, Theme::Dark);
+        assert_eq!(loaded.library_for("PC-A"), Some(Path::new(r"C:\A")));
+        // A damaged second file does not get in the way of the first.
+        let places = Places::new(Some(PORTABLE), Some("[broken"));
+        let loaded = places.store("PC-B").load().unwrap();
+        assert_eq!(loaded.language, Language::Fr);
+        assert!(places.tmp.path().exists());
+    }
+
+    /// Two options changed at the same time, the first write held up by a sync client.
+    #[test]
+    fn changes_made_at_the_same_time_are_all_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        let (started, start) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let first = &store;
+            scope.spawn(move || {
+                first
+                    .update(|s| {
+                        started.send(()).unwrap();
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                        s.theme = Theme::Dark;
+                    })
+                    .unwrap();
+            });
+            start.recv().unwrap();
+            // Another handle on the same file, as in another command.
+            store.clone().update(|s| s.language = Language::En).unwrap();
+        });
+        let settings = store.load().unwrap();
+        assert_eq!(settings.theme, Theme::Dark);
+        assert_eq!(settings.language, Language::En);
+    }
+
+    /// A sync client or an antivirus holds the file for a moment.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_a_moment_is_read_all_the_same() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        let saved = store.update(|s| s.language = Language::Fr).unwrap();
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(store.path())
+            .unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(60));
+                drop(held);
+            });
+            assert_eq!(store.load().unwrap(), saved);
+        });
     }
 
     #[test]

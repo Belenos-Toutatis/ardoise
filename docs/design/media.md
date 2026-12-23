@@ -201,7 +201,8 @@ pub fn page_frame_size(page: PageSize, long_side: u32) -> (u32, u32); // "taille
 - Narration is ignored by GIF and WebP (`audio_channels: None`, no sound pushed) and by a format without sound; for
   MP4/WebM it is pushed in chunks interleaved with the frames: before frame `k`, the samples up to the end of frame `k`
   (silence before `audio_start`), then whatever remains before `finish`.
-- The file is written to a hidden temporary name next to `path` (`.<name>.<pid>.<n>.part`, like `fsutil`) and renamed
+- The file is written to a hidden temporary name next to `path` (`.v.<pid>.<n>.part`, named like `fsutil`'s so that the
+  library's sweep knows it, and short: `MFCreateSinkWriterFromURL` refuses a path of 260 characters) and renamed
   over `path` only when the sink has finished; on error or cancel the temporary file is removed and `path` untouched.
 - `cancel` is checked before every frame: `MediaError::Cancelled`. `progress` is called after every frame.
 

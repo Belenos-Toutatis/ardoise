@@ -194,7 +194,8 @@ Ardoise cannot do anything about it: ask your IT department for permission.
 ### The settings file
 
 Your settings are in `ardoise.toml`, *next to `ardoise.exe`*: the file travels with the program. If that folder is
-not writable, Ardoise uses `%APPDATA%\Ardoise\ardoise.toml`. The exact path is shown at the bottom of **Settings**.
+not writable (a write-protected USB stick, a read-only share), Ardoise uses `%APPDATA%\Ardoise\ardoise.toml`,
+starting from the settings of the file next to it if there is one. The exact path is shown at the bottom of **Settings**.
 The file is plain text, but you never need to edit it by hand.
 
 ### Starting Ardoise twice
@@ -1911,7 +1912,9 @@ Settings: **Resolution** (**96 dpi (screen)**, **150 dpi (usual)**, **300 dpi (p
 is exported). Ardoise then asks for the file to create (or the folder, for a one-file-per-note export: no existing
 file is overwritten). Resolutions that would give an image more than 16,384 pixels on a side are not offered; use the
 PDF or the SVG then. The SVG keeps the stroke's width according to pressure.
-All formats draw the strokes exactly as the screen does. For the note's layers, see just below.
+All formats draw the strokes exactly as the screen does. Light ink written on dark paper (the chalk of the blackboard) is not
+visible without its paper: when **Include the background** is unticked, the window warns you and says how many notes are
+concerned. For the note's layers, see just below.
 
 ### Layers in exports
 
@@ -1969,7 +1972,8 @@ could not analyse the layout, Ardoise says so: the structure is then guessed fro
   the notes out in order on the sheet, each in its own cell and undistorted (two portrait notes side by side on a landscape
   sheet, two landscape notes one above the other; four notes two by two); this setting is Ardoise's own, not the printer
   driver's (which would only act on sheets that are already made). In the Windows window the *pages* are then the sheets: five
-  notes at two per sheet make three pages.
+  notes at two per sheet make three pages. As in the export, the window warns you when **Print the background** is unticked and a
+  note on dark paper has light ink, which would not be visible on the white sheet.
 
   ![Ardoise's Print window: Print the background, Size on the sheet (Real size or Fitted to the sheet) and Notes per sheet (1, 2 per sheet or 4 per sheet)](images/en/imprimer.webp)
 
@@ -2059,7 +2063,10 @@ in French, ends with "N/N notes importées".
 - Inkspace does not keep the *pressure* but the stroke's width: Ardoise estimates the pressure from the width. The look
   is very close, but not identical.
 - Inkspace does not always keep the *timing* of the writing: when it is missing, Ardoise makes it up (the "synthétisé"
-  column of the command-line report), and the replay of those notes is only indicative.
+  column of the command-line report), and the replay of those notes is only indicative. When the timing is there, a break
+  of more than an hour (a page taken up again months later) only lasts an hour in the imported note.
+- A note whose data is *damaged* in Inkspace is never half imported: the report names it, and a new import will take it if
+  you give it a sound copy of the folder.
 - Imported notes use the *ballpoint pen*, on a white background, with no title or paper; you can edit them like any
   others.
 - Wacom's cloud and Inkspace's collaboration do not exist in Ardoise: only the notes present on the PC are taken over.

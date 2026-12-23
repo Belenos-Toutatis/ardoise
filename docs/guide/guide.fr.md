@@ -207,7 +207,8 @@ continuer. Ardoise n'y peut rien : il faut demander une autorisation au service 
 ### Le fichier de réglages
 
 Vos réglages sont dans `ardoise.toml`, *à côté de `ardoise.exe`* : le fichier voyage avec le programme. Si ce
-dossier n'est pas accessible en écriture, Ardoise utilise `%APPDATA%\Ardoise\ardoise.toml`. Le chemin exact est
+dossier n'est pas accessible en écriture (clé USB protégée, partage en lecture seule), Ardoise utilise
+`%APPDATA%\Ardoise\ardoise.toml`, en partant des réglages du fichier d'à côté s'il y en a un. Le chemin exact est
 rappelé en bas de **Réglages**. Le fichier est du texte simple, mais il n'est pas nécessaire de le modifier à la
 main.
 
@@ -2043,7 +2044,9 @@ PDF** (**Taille réelle de la page** ou **A4 (note ajustée et centrée)**), **I
 exporté). Ardoise vous demande ensuite le fichier à créer (ou le dossier, pour un export à un fichier par note : aucun
 fichier existant n'est alors écrasé). Les résolutions qui donneraient une image de plus de 16 384 pixels de côté ne
 sont pas proposées ; utilisez alors le PDF ou le SVG. Le SVG garde l'épaisseur du trait selon la pression. Tous les
-formats dessinent les traits exactement comme l'écran. Pour les calques de la note, voir juste en dessous.
+formats dessinent les traits exactement comme l'écran. Une encre claire écrite sur un papier sombre (la craie du tableau noir)
+ne se voit pas sans son papier : quand **Inclure le fond** est décoché, la fenêtre vous en avertit et dit combien de notes sont
+concernées. Pour les calques de la note, voir juste en dessous.
 
 ### Les calques à l'export
 
@@ -2104,7 +2107,8 @@ moins juste. *Relisez toujours le texte* : la reconnaissance peut se tromper.
   être déformée (deux notes en hauteur côte à côte sur une feuille en largeur, deux notes en largeur l'une sous l'autre ;
   quatre notes en deux fois deux) ; ce réglage est celui d'Ardoise, pas celui du pilote de l'imprimante (qui n'agirait que
   sur des feuilles déjà faites). Dans la fenêtre de Windows, les *pages* sont alors les feuilles : cinq notes à deux par feuille
-  font trois pages.
+  font trois pages. Comme à l'export, la fenêtre vous avertit quand **Imprimer le fond** est décoché et qu'une note au papier
+  sombre a une encre claire, qui ne se verrait pas sur la feuille blanche.
 
   ![La fenêtre Imprimer d'Ardoise : Imprimer le fond, Taille sur la feuille (Taille réelle ou Ajustée à la feuille) et Notes par feuille (1, 2 par feuille ou 4 par feuille)](images/fr/imprimer.webp)
 
@@ -2198,7 +2202,11 @@ notes trouvées. Le compte rendu, en français, se termine par « N/N notes impo
 - Inkspace ne garde pas la *pression* mais l'épaisseur du trait : Ardoise estime la pression à partir de l'épaisseur.
   L'aspect est très proche, mais pas identique.
 - Inkspace ne garde pas toujours le *minutage* de l'écriture : quand il manque, Ardoise l'invente (colonne
-  « synthétisé » du compte rendu de la ligne de commande), et la relecture de ces notes n'est qu'indicative.
+  « synthétisé » du compte rendu de la ligne de commande), et la relecture de ces notes n'est qu'indicative. Quand le
+  minutage est là, une interruption de plus d'une heure (une page reprise des mois plus tard) ne dure qu'une heure dans la
+  note importée.
+- Une note dont les données sont *abîmées* chez Inkspace n'est jamais importée à moitié : le compte rendu la signale, et un
+  nouvel import la prendra si vous lui donnez une copie saine du dossier.
 - Les notes importées sont écrites à l'*outil stylo à bille*, sur fond blanc, sans titre ni papier ; vous pouvez les
   retoucher comme les autres.
 - Le nuage de Wacom et la collaboration d'Inkspace n'existent pas dans Ardoise : seules les notes présentes sur le PC

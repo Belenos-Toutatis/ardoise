@@ -108,8 +108,9 @@ fn safe_id(id: &str) -> String {
 
 /// A transcription corrected by the assistant (`set_note_text`, MCP): the recogniser's text of a
 /// note is replaced by it in the search until the strokes change. It lives next to the entries,
-/// as `<note id>-<strokes hash>-fix.json`: the same pruning drops it with the older versions of
-/// the note, and a note edited since never finds it (its strokes hash is another).
+/// as `<note id>-<strokes hash>-fix.json`: a note edited since never finds it (its strokes hash
+/// is another), and finds it again when its ink is back (a hidden layer shown, an edit undone).
+/// It is the user's work, which nothing can make again: the pruning never removes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Correction {
     format: u32,
@@ -414,23 +415,12 @@ impl CacheDir {
     /// Removes the files of the entries made useless: for a note id in `in_use` (id → strokes
     /// hashes of the files that have it), the entries of other strokes (older versions of the
     /// note); for any other id, the entries older than [`MAX_AGE`] (notes deleted, or of
-    /// another library). A correction of other strokes than `in_use` gives is asked about
-    /// first, right before it would go: it stays when `is_current` says it is for the ink the
-    /// note has now (an edit made since `in_use` was known, corrected meanwhile).
-    pub fn prune(
-        &self,
-        in_use: &HashMap<String, HashSet<String>>,
-        is_current: &dyn Fn(&Correction) -> bool,
-    ) {
-        self.prune_at(in_use, is_current, SystemTime::now());
+    /// another library). The corrections all stay ([`Correction`]).
+    pub fn prune(&self, in_use: &HashMap<String, HashSet<String>>) {
+        self.prune_at(in_use, SystemTime::now());
     }
 
-    fn prune_at(
-        &self,
-        in_use: &HashMap<String, HashSet<String>>,
-        is_current: &dyn Fn(&Correction) -> bool,
-        now: SystemTime,
-    ) {
+    fn prune_at(&self, in_use: &HashMap<String, HashSet<String>>, now: SystemTime) {
         let Ok(listing) = fs::read_dir(&self.dir) else {
             return;
         };
@@ -447,7 +437,7 @@ impl CacheDir {
         for entry in listing.flatten() {
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            if name == FILES_JSON || !name.ends_with(".json") {
+            if name == FILES_JSON || !name.ends_with(".json") || name.ends_with(CORRECTION_SUFFIX) {
                 continue;
             }
             let Some(id_prefix) = entry_id_prefix(name) else {
@@ -457,11 +447,6 @@ impl CacheDir {
                 !keep_prefixes
                     .iter()
                     .any(|keep| name.starts_with(keep.as_str()))
-                    && !(name.ends_with(CORRECTION_SUFFIX)
-                        && fs::read(entry.path())
-                            .ok()
-                            .and_then(|bytes| serde_json::from_slice::<Correction>(&bytes).ok())
-                            .is_some_and(|correction| is_current(&correction)))
             } else {
                 entry
                     .metadata()
@@ -711,7 +696,7 @@ mod tests {
             "note-1".to_owned(),
             HashSet::from(["1111111111111111".to_owned(), "3333333333333333".to_owned()]),
         )]);
-        disk.prune(&in_use, &|_| false);
+        disk.prune(&in_use);
         let exists = |k: &EntryKey| dir.path().join(k.file_name()).exists();
         assert!(
             exists(&current_fr) && exists(&current_en),
@@ -723,11 +708,34 @@ mod tests {
         // Months later, entries of notes no longer seen go.
         disk.prune_at(
             &in_use,
-            &|_| false,
             SystemTime::now() + MAX_AGE + Duration::from_secs(60),
         );
         assert!(!exists(&other_library));
         assert!(exists(&current_fr));
+    }
+
+    /// A correction is the user's work, which nothing can make again: neither the note's other
+    /// ink nor the months take it away.
+    #[test]
+    fn corrections_are_never_pruned() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = CacheDir::new(dir.path());
+        let (used, old) = ("1111111111111111", "2222222222222222");
+        for (id, strokes) in [("note-1", old), ("note-9", used)] {
+            disk.write_correction(&Correction::new(id, strokes, Language::Fr, "relu"))
+                .unwrap();
+        }
+        let in_use = HashMap::from([("note-1".to_owned(), HashSet::from([used.to_owned()]))]);
+        let much_later = SystemTime::now() + 4 * MAX_AGE;
+        disk.prune_at(&in_use, much_later);
+        assert!(
+            disk.read_correction("note-1", old).is_some(),
+            "for other ink than the note has now"
+        );
+        assert!(
+            disk.read_correction("note-9", used).is_some(),
+            "of a note this pass did not read"
+        );
     }
 
     #[test]
@@ -765,29 +773,15 @@ mod tests {
         // Other ink, no correction.
         assert!(disk.correction_for(&edited).is_none());
 
-        // Pruned with the older versions of the note; kept while its ink is the one in use.
+        // Once the note has other ink, the entry of the old one goes; the correction waits for
+        // its ink to come back.
         let current = strokes_hash(&written.strokes);
-        let in_use =
-            |hash: &str| HashMap::from([(written.id.clone(), HashSet::from([hash.to_owned()]))]);
-        disk.prune(&in_use(&current), &|_| false);
-        assert!(disk.correction_for(&written).is_some());
-        // A correction of other strokes than those in use is for an edit made since they were
-        // known when the note, read again, has them: it stays (the entry of the old ink goes).
-        let asked = std::sync::Mutex::new(Vec::new());
-        disk.prune(&in_use(&strokes_hash(&edited.strokes)), &|correction| {
-            asked.lock().unwrap().push(correction.strokes.clone());
-            true
-        });
-        assert_eq!(*asked.lock().unwrap(), std::slice::from_ref(&current));
-        assert!(disk.correction_for(&written).is_some());
+        let edited_ink = HashSet::from([strokes_hash(&edited.strokes)]);
+        disk.prune(&HashMap::from([(written.id.clone(), edited_ink)]));
         assert!(!dir.path().join(entry.file_name()).exists());
-        // Otherwise it goes with the older versions.
-        disk.prune(&in_use(&strokes_hash(&edited.strokes)), &|_| false);
-        assert!(disk.correction_for(&written).is_none());
+        assert!(disk.correction_for(&written).is_some());
 
         // A damaged file is no correction, and an empty text removes one.
-        disk.set_correction_for(&written, Language::Fr, "x")
-            .unwrap();
         fs::write(
             dir.path()
                 .join(format!("{}-{current}-fix.json", written.id)),

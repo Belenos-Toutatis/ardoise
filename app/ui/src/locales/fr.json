@@ -1951,6 +1951,10 @@
       "svg": "Décoché : seul le tracé est exporté, sans papier.",
       "pdf": "Décoché : seul le tracé est exporté, sans papier."
     },
+    "lightInk": {
+      "one": "L'encre claire d'une note au papier sombre ne se verra pas sur un fond blanc. Cochez « Inclure le fond » pour la garder visible.",
+      "other": "L'encre claire de {count} notes au papier sombre ne se verra pas sur un fond blanc. Cochez « Inclure le fond » pour la garder visible."
+    },
     "layers": {
       "legend": "Calques",
       "separate": "Séparés",
@@ -1990,6 +1994,10 @@
     "options": "Réglages",
     "background": "Imprimer le fond (papier, lignes, texture, image de fond)",
     "backgroundHint": "Décoché : seule l'écriture est imprimée, sur papier blanc.",
+    "lightInk": {
+      "one": "L'encre claire d'une note au papier sombre ne se verra pas sur la feuille blanche. Cochez « Imprimer le fond » pour la garder visible.",
+      "other": "L'encre claire de {count} notes au papier sombre ne se verra pas sur la feuille blanche. Cochez « Imprimer le fond » pour la garder visible."
+    },
     "fit": "Taille sur la feuille",
     "fitActual": "Taille réelle (réduite seulement si la note dépasse la feuille)",
     "fitFit": "Ajustée à la feuille",

@@ -34,6 +34,13 @@ function pathOf(title: string): string {
   return path;
 }
 
+/** Turns the note `title` of the demo library into a page of the blackboard: slate paper, white chalk. */
+function chalk(title: string) {
+  const { note } = mockLibrary().notes.get(pathOf(title))!;
+  note.background = { ...note.background, paper: 'slate' };
+  for (const stroke of note.strokes) stroke.color = { r: 255, g: 255, b: 255, a: 255 };
+}
+
 async function settle() {
   for (let i = 0; i < 5; i++) {
     await Promise.resolve();
@@ -133,6 +140,40 @@ describe('print dialog', () => {
     // Nothing was printed: the button still says "Imprimer…" and the dialog can be closed.
     expect(ui.button('Imprimer…')).toBeTruthy();
     expect(ui.button('Annuler')).toBeTruthy();
+  });
+
+  it('warns that light ink on dark paper is lost without the paper, until the paper is printed', async () => {
+    chalk('Liste de courses');
+    chalk('Cours de physique');
+    const titles = ['Liste de courses', 'Réunion parents', 'Cours de physique'];
+    const warning = (ui: { target: HTMLElement }) => ui.target.querySelector('[data-slot="light-ink"]')?.textContent?.trim();
+    const ui = await render(titles.map((title) => ({ path: pathOf(title) })));
+    expect(warning(ui)).toBeUndefined();
+    ui.background().click();
+    await settle();
+    expect(warning(ui)).toBe(
+      "L'encre claire de 2 notes au papier sombre ne se verra pas sur la feuille blanche. Cochez «\u00a0Imprimer le fond\u00a0» pour la garder visible.",
+    );
+    ui.background().click();
+    await settle();
+    expect(warning(ui)).toBeUndefined();
+    ui.background().click();
+    await settle();
+    ui.button('Imprimer…').click();
+    await settle();
+    cleanup?.();
+
+    // The choice is remembered: the next print warns from the start, for the note of the editor as it is in memory too.
+    const path = pathOf('Liste de courses');
+    const note = structuredClone(mockLibrary().notes.get(path)!.note);
+    const again = await render([{ path, note }], 'en');
+    expect(warning(again)).toBe(
+      'The light ink of a note on dark paper will not be visible on the white sheet. Tick “Print the background” to keep it visible.',
+    );
+    cleanup?.();
+    const plain = await render([{ path: pathOf('Réunion parents') }]);
+    expect(plain.background().checked).toBe(false);
+    expect(warning(plain)).toBeUndefined();
   });
 
   it('explains a failure in the interface language', async () => {

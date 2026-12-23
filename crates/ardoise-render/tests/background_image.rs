@@ -10,9 +10,10 @@ use ardoise_core::note::{
 };
 use ardoise_ink::{Point, Rgba, Stroke, Tool};
 use ardoise_render::{
-    Backdrop, Image, NoteView, OutlineEntry, PageCanvas, PdfOptions, Picture, RenderOptions,
-    Summary, SvgOptions, drawing_order, encode_jpeg, encode_png, note_to_svg, notes_to_pdf,
-    notes_to_pdf_page_by_page, notes_to_pdf_with_summary, paper_color, render_note, scale_for_dpi,
+    Backdrop, Image, NoteView, OutlineEntry, PageCanvas, PdfOptions, Picture, RenderError,
+    RenderOptions, Summary, SvgOptions, drawing_order, encode_jpeg, encode_png, note_to_svg,
+    notes_to_pdf, notes_to_pdf_page_by_page, notes_to_pdf_with_summary, paper_color, render_note,
+    scale_for_dpi,
 };
 
 const PAGE: PageSize = PageSize {
@@ -560,6 +561,26 @@ fn the_pdf_embeds_the_image_with_its_transparency() {
     assert!(resources.get(b"XObject").is_err());
 }
 
+/// Asked to stop after two pages of four: the pixels of the other ones are never asked for.
+#[test]
+fn a_pdf_stops_before_the_next_page() {
+    let page = note(white(), None, vec![]);
+    let asked = std::cell::Cell::new(0);
+    let result = notes_to_pdf_page_by_page(
+        &[&page; 4],
+        |_| {
+            asked.set(asked.get() + 1);
+            None::<&Picture>
+        },
+        &PdfOptions::default(),
+        &[],
+        None,
+        &|| asked.get() == 2,
+    );
+    assert!(matches!(result, Err(RenderError::Stopped)));
+    assert_eq!(asked.get(), 2);
+}
+
 /// The PDF of notes whose pixels are decoded as each page is written: the same document as with every picture
 /// decoded beforehand, each page asking for its own once, in order, after the page before let go of its pixels
 /// (a PDF of many notes made from the pages of a PDF never holds more than one decoded image).
@@ -611,6 +632,7 @@ fn a_pdf_can_take_the_pixels_of_one_page_at_a_time() {
             &options,
             &outline,
             front,
+            &|| false,
         )
         .unwrap();
         assert_eq!(asked, [0, 1, 2]);

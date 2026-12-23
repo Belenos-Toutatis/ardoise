@@ -269,16 +269,15 @@ setting, each naming the tools to use:
 - **Corrected transcription** (`set_note_text`): kept in the per-PC handwriting cache
   (`%LOCALAPPDATA%\Ardoise\handwriting\`) as `<note id>-<strokes hash>-fix.json`
   (`{ format, id, strokes, language, text }`), next to the entries of M7 and keyed by the same hash of the
-  recognised strokes. Hence it is **dropped when the ink changes** (another hash is no longer found, and the cache's
-  pruning removes the file with the older versions of the note), nothing is written into the note file, and old
+  recognised strokes. Hence it **counts only for the ink it was written for**: another hash does not find it, and it
+  counts again when that ink is back (a hidden layer shown again, an edit undone). It is the user's work, so the cache's
+  pruning never removes it, whatever its age. Nothing is written into the note file, and old
   caches stay readable (entries are not touched). The search (`Indexer::search` / `search_in`, so the app's search
   as well as `search_notes`) reads the corrections folder at each search and, for a listed note that has one,
   searches the corrected text (read as lines of words without positions) *instead of* the recogniser's. After
   review: a correction counts for **any listed note** whose current strokes it fits, also one never recognised (no
   handwriting pack, or not read yet): the note is read once and its record kept; the background pass lists the
-  library even when recognition is unavailable, for the interface's search. The pruning at the end of a pass
-  re-reads a note before removing a correction of other strokes than the pass saw (it may be for an edit made
-  during the pass, by the other process): only a correction that no longer fits the note goes. Written with a plain file write
+  library even when recognition is unavailable, for the interface's search. Written with a plain file write
   (no engine woken); read by the other process at its next search. `get_note_text` returns the corrected text as
   `text`, `is_correction: true` and `recognised_text`; the lines and the structure stay the recogniser's (they carry
   the positions). An empty `text` removes the correction. Limit: 200 000 characters.

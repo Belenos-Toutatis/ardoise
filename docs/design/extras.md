@@ -259,7 +259,8 @@ and the `mock-*.ts` stand-ins, `locales/fr.json` and `locales/en.json` (each par
   `<file name> - page <n>` (without the page number for a one-page PDF), one millisecond apart so that the
   library sorts them in page order; an image gives one note as large as fits in an A4 sheet of its orientation,
   in its proportions, titled after the file. The image fills the page (`ImageFit::Contain` on a page of its
-  proportions). Stops at the first page that fails; the notes made before stay (each is complete). The command
+  proportions). All of them or none: when a page fails, or on a cancel, the notes made before are removed again (a
+  second try would double them). The command
   reports its progress through a channel (`{ done, total }`, before the first note and after each), shown by the
   dialog for more than one note. One note is opened in the editor right away; several are announced.
 - **Error codes** (`errorCodes.*`): `backgroundUnsupported`, `backgroundTooLarge` (an image of more than 50
@@ -433,12 +434,13 @@ notes go one after the other (a rule between two notes in Markdown, a new page i
   line), is a drawing (marks under 2 mm are dropped) or an underline (above). It is weaker: the recognizer reads drawings as stray words
   ("J", "o") that hide them, so a circle drawn among text is often missed. The dialog says so when a note's layout was
   guessed (`handwriting.export.guessed`).
-- **Drawings** are cropped from one rendering of the note that holds only the drawings' strokes (the text next to a
+- **Drawings** wholly off the page (dragged past its edge) are left out, as in the other exports. The others are
+  cropped from one rendering of the note that holds only the drawings' strokes (the text next to a
   drawing does not creep in): ink on white (the paper stays on a dark paper so that light ink remains visible), 200
   dpi, 2 mm of margin, PNG. Highlighter marks lying over a drawing belong to it. Markdown: see "Where the
   Markdown drawings go" below. Word: embedded, at their real size,
   reduced to the 17 cm text width (and 24 cm height).
-- **Files.** `ardoise_hwr::markdown` (escaped text, `-` lists, `![Dessin 1](…)`), `ardoise_hwr::docx` (minimal Office
+- **Files.** `ardoise_hwr::markdown` (escaped text, `$` included, `-` lists, `![Dessin 1](…)`), `ardoise_hwr::docx` (minimal Office
   Open XML written with the `zip` crate: content types, relationships, styles Title / Subtitle / ListParagraph, one
   bullet list definition, `docProps/core.xml`, A4 portrait, `pageBreakBefore` on each note after the first). The words
   in the files ("Créée le", "Étiquettes", "Dessin") are translated by the interface and sent with the request

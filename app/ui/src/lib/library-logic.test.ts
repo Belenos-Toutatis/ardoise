@@ -57,6 +57,11 @@ describe('search', () => {
     expect(matchesSearch(notes[2], 'reunion')).toBe(false);
   });
 
+  it('takes every apostrophe for the one of the keyboard', () => {
+    for (const text of ["l'Eau", 'l\u2019eau', 'l\u02bceau']) expect(normalize(text)).toBe("l'eau");
+    expect(matchesSearch(note({ path: 'e', title: 'Cycle de l\u2019eau' }), "l'eau")).toBe(true);
+  });
+
   it('needs every word, in any order, in the title, tags or binder', () => {
     expect(matchesSearch(notes[1], 'physique cours')).toBe(true);
     expect(matchesSearch(notes[1], 'physique 3e')).toBe(true);

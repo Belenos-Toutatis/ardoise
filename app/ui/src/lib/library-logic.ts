@@ -31,9 +31,12 @@ export function orderIn(order: SortOrder, view: LibraryView): SortOrder {
   return order === 'binder' && view.kind !== 'binder' ? 'date-desc' : order;
 }
 
-/** Lower case, without accents (`'Réunion'` → `'reunion'`), for case- and accent-blind matching. */
+/**
+ * Lower case, without accents (`'Réunion'` → `'reunion'`), for case- and accent-blind matching. The typographic
+ * apostrophe (U+2019, U+02BC) becomes the one of the keyboard. `fold` in `ardoise-hwr` does the same.
+ */
 export function normalize(text: string): string {
-  return text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
+  return text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[\u2019\u02bc]/g, "'");
 }
 
 /** The words of a search query: lower case, without accents, split at white space. */

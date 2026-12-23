@@ -2,7 +2,8 @@
 //!
 //! Its files are read through the [`TrackedReader`] into memory and opened with
 //! `rusty-leveldb` on its in-memory environment: recovery, compaction, the lock and the info
-//! log all happen in memory, so nothing is ever written next to Inkspace's data.
+//! log all happen in memory, so nothing is ever written next to Inkspace's data. What that
+//! library skips in silence, damaged files, is found by [`crate::integrity`].
 
 use std::collections::HashMap;
 use std::fmt;
@@ -15,6 +16,7 @@ use rusty_leveldb::env::Env;
 use rusty_leveldb::{DB, LdbIterator, MemEnv, Options};
 use uuid::Uuid;
 
+use crate::integrity::{self, Damage};
 use crate::protobuf::{self, Value};
 use crate::reader::TrackedReader;
 use crate::{DecodeError, ImportError};
@@ -154,16 +156,41 @@ pub(crate) fn parse_child_list(doc: &[u8]) -> Result<Vec<ChildEntry<'_>>, Decode
     Ok(children)
 }
 
-/// The `__doc__` values of the store, by node id.
+/// The `__doc__` values of the store, by node id, and what of the store cannot be trusted.
 #[derive(Debug, Default)]
 pub(crate) struct CloudDb {
     pub docs: HashMap<NodeId, Vec<u8>>,
+    pub damage: Damage,
 }
 
 impl CloudDb {
-    pub(crate) fn doc(&self, id: &NodeId) -> Option<&[u8]> {
-        self.docs.get(id).map(Vec::as_slice)
+    /// Nothing in it, and nothing lost.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.docs.is_empty() && self.damage.is_empty()
     }
+
+    /// The doc of `id`: an error when the store has none, or when a damaged file may hold a more
+    /// recent one.
+    pub(crate) fn doc(&self, id: &NodeId) -> Result<&[u8], DecodeError> {
+        if self.damage.covers(&doc_key(id)) {
+            return Err(DecodeError::DamagedNode(id.to_string()));
+        }
+        self.docs
+            .get(id)
+            .map(Vec::as_slice)
+            .ok_or_else(|| DecodeError::MissingNode(id.to_string()))
+    }
+}
+
+/// The key of the doc of `id` in the store (research §3): `__doc__`, then the NodeRef.
+fn doc_key(id: &NodeId) -> Vec<u8> {
+    let raw = match id {
+        NodeId::Uuid(uuid) => uuid.as_bytes().as_slice(),
+        NodeId::Name(name) => name.as_bytes(),
+    };
+    // A node id is 16 bytes or a short name: its length is one byte.
+    let head = [0x08, 0x01, 0x12, raw.len() as u8];
+    [DOC_PREFIX, &head, raw].concat()
 }
 
 /// Files LevelDB needs to open the database. `LOCK` (held by a running Inkspace) and the
@@ -207,12 +234,14 @@ pub(crate) fn load(reader: &TrackedReader, local_state: &Path) -> Result<CloudDb
             dir.display()
         )));
     }
+    let damage = integrity::check(&files).map_err(ImportError::Database)?;
     // rusty-leveldb may panic on some corrupt inputs: contain it and report an error.
-    catch_unwind(AssertUnwindSafe(|| open_in_memory(files)))
-        .unwrap_or_else(|_| Err(ImportError::Database("corrupt database".into())))
+    let docs = catch_unwind(AssertUnwindSafe(|| open_in_memory(files)))
+        .unwrap_or_else(|_| Err(ImportError::Database("corrupt database".into())))?;
+    Ok(CloudDb { docs, damage })
 }
 
-fn open_in_memory(files: Vec<(String, Vec<u8>)>) -> Result<CloudDb, ImportError> {
+fn open_in_memory(files: Vec<(String, Vec<u8>)>) -> Result<HashMap<NodeId, Vec<u8>>, ImportError> {
     let env = MemEnv::new();
     let base = Path::new(MEM_DB_NAME);
     for (name, bytes) in files {
@@ -244,7 +273,7 @@ fn open_in_memory(files: Vec<(String, Vec<u8>)>) -> Result<CloudDb, ImportError>
             Ok(NodeRef::Inline(_)) | Err(_) => {}
         }
     }
-    Ok(CloudDb { docs })
+    Ok(docs)
 }
 
 #[cfg(test)]
@@ -273,6 +302,11 @@ mod tests {
             parse_node_ref(&[0x08, 0x02, 0x12, 0x01, 0xaa]).unwrap(),
             NodeRef::Inline(&[0xaa])
         );
+        // The key of a node's doc is built back from its id.
+        let id = NodeId::Uuid(uuid);
+        assert_eq!(doc_key(&id), [DOC_PREFIX, &key].concat());
+        let id = NodeId::Name(NodeId::ROOT.into());
+        assert_eq!(doc_key(&id), [DOC_PREFIX, &root].concat());
         assert!(parse_node_ref(&[0x08, 0x07]).is_err());
         assert!(parse_node_ref(&[0x12, 0x00]).is_err());
         assert!(parse_node_ref(&[0x08, 0x01, 0x12, 0x01, 0xff]).is_err());

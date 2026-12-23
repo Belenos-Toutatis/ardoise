@@ -5,7 +5,8 @@
 //!   `transform` applied, page `boundingBox` origin removed, ×25 (page units → device units);
 //! - widths: stored diameter × 25 × [`width::width_factor`], stored as pressure through the
 //!   ballpoint's inverse response with a nominal width per stroke;
-//! - timing: `creationDate` + i·1000/`pointsPerSecond` when every stroke has both, otherwise
+//! - timing: `creationDate` + i·1000/`pointsPerSecond` when every stroke has both, the long idle
+//!   times shortened ([`recorded_starts`]), otherwise
 //!   synthesised for the whole note (200 Hz, fixed gap) and marked `Timing::Synthesized`.
 
 use ardoise_core::format::strokes::MAX_COORD;
@@ -28,6 +29,14 @@ pub const NOTE_ID_NAMESPACE: Uuid = Uuid::from_u128(0x6c1e_93a4_5b0d_4f7e_9a1c_2
 const SYNTH_INTERVAL_MS: u32 = 5;
 /// Pause inserted between strokes when synthesising times.
 const SYNTH_GAP_MS: u32 = 250;
+
+/// Longest idle time kept between two recorded strokes. `Point::t` holds 49.7 days from the
+/// note's creation, and a page can be taken up again months later: what matters is the rhythm of
+/// each stroke and their order, not how long the page stayed closed.
+const MAX_IDLE_MS: i64 = 60 * 60 * 1000;
+/// Latest start of an imported stroke, half of what `Point::t` holds: there is room left to
+/// write more. Idle times are shortened further when a note would go past it.
+const MAX_START_MS: i64 = (u32::MAX / 2) as i64;
 
 /// Largest page side accepted, in page units (2.5 m).
 const MAX_PAGE_SIDE: f64 = 10_000.0;
@@ -157,6 +166,43 @@ fn sample_range(stroke: &InkStroke) -> std::ops::Range<usize> {
     }
 }
 
+/// When each stroke of a recorded note starts, in ms after `created` (no stroke is before it), in
+/// the order given: the recorded dates, with the idle times longer than [`MAX_IDLE_MS`]
+/// shortened to that, or to less when the note was taken up again hundreds of times.
+fn recorded_starts(strokes: &[&InkStroke], created: i64) -> Vec<i64> {
+    let starts = starts_with_idle(strokes, created, MAX_IDLE_MS);
+    if starts.iter().all(|&start| start <= MAX_START_MS) {
+        return starts;
+    }
+    let count = i64::try_from(strokes.len()).unwrap_or(i64::MAX).max(1);
+    starts_with_idle(strokes, created, MAX_START_MS / count)
+}
+
+/// [`recorded_starts`] with no idle time, after `created` or between two strokes in the order
+/// they were written, longer than `longest`.
+fn starts_with_idle(strokes: &[&InkStroke], created: i64, longest: i64) -> Vec<i64> {
+    let mut starts: Vec<i64> = strokes
+        .iter()
+        .map(|stroke| {
+            let date = stroke.creation_date.unwrap_or(created);
+            date.saturating_sub(created).max(0)
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..strokes.len()).collect();
+    order.sort_by_key(|&i| starts[i]);
+    // The end of the ink so far, and the idle time taken off.
+    let (mut end, mut cut) = (0i64, 0i64);
+    for i in order {
+        let start = starts[i];
+        cut = cut.saturating_add((start.saturating_sub(end) - longest).max(0));
+        let samples = sample_range(strokes[i]).len().saturating_sub(1);
+        let pps = strokes[i].points_per_second.unwrap_or(200.0);
+        end = end.max(start.saturating_add((samples as f64 * 1000.0 / pps) as i64));
+        starts[i] = start.saturating_sub(cut);
+    }
+    starts
+}
+
 /// Clamps a millisecond offset into `Point::t`.
 fn clamp_t(ms: f64) -> u32 {
     if ms.is_nan() || ms <= 0.0 {
@@ -222,12 +268,18 @@ pub(crate) fn convert_page(
         },
     };
 
+    let mut starts = if recorded {
+        recorded_starts(&all_strokes().collect::<Vec<_>>(), created).into_iter()
+    } else {
+        Vec::new().into_iter()
+    };
     let mut strokes = Vec::new();
     let mut synth_t: u32 = 0;
     for (layer_index, layer) in page.layers.iter().enumerate() {
         for ink in &layer.strokes {
             stats.strokes += 1;
             stats.control_points += ink.points.len();
+            let start = starts.next().unwrap_or_default();
             let range = sample_range(ink);
             let factor = f64::from(width::width_factor(ink.points_per_second));
             let diameters: Vec<f32> = ink.widths[range.clone()]
@@ -240,7 +292,6 @@ pub(crate) fn convert_page(
             for (j, (control, &diameter)) in ink.points[range].iter().zip(&diameters).enumerate() {
                 let [px, py] = matrix.apply(*control);
                 let t = if recorded {
-                    let start = ink.creation_date.unwrap_or(created).saturating_sub(created);
                     let pps = ink.points_per_second.unwrap_or(200.0);
                     clamp_t(start as f64 + j as f64 * 1000.0 / pps)
                 } else {
@@ -442,6 +493,57 @@ mod tests {
         assert_eq!(note.layers.len(), 2);
         assert_eq!(note.layers[1].name, "Calque 2");
         assert!(note.layers.iter().all(|l| l.visible));
+    }
+
+    /// A page written, then taken up again months later, more than once.
+    #[test]
+    fn long_idle_times_are_shortened_so_that_the_note_can_go_on() {
+        const DAY: i64 = 24 * 60 * 60 * 1000;
+        const HOUR: u32 = 60 * 60 * 1000;
+        let created = 1_700_000_000_000;
+        let at = |date: i64| stroke(&[[0.0, 0.0]; 5], &[1.0; 5], Some(200.0), Some(date));
+        let first = [at(created + 1_000), at(created + 4_000)];
+        let later = [
+            at(created + 60 * DAY),
+            at(created + 60 * DAY + 3_000),
+            at(created + 200 * DAY),
+        ];
+        // The later strokes are on the first layer: the order written counts, not the order stored.
+        let (note, _) = convert(&doc(LANDSCAPE, vec![later.to_vec(), first.to_vec()]));
+        assert_eq!(note.timing, Timing::Recorded);
+        assert_eq!(note.created, created);
+        let times: Vec<Vec<u32>> = note
+            .strokes
+            .iter()
+            .map(|s| s.points.iter().map(|p| p.t).collect())
+            .collect();
+        // The first strokes at their own times; each long break lasts an hour after the end of
+        // the ink before it; every stroke keeps its rhythm, and the 3 s between the two.
+        let back = 4_010 + HOUR;
+        let again = back + 3_010 + HOUR;
+        assert_eq!(
+            times,
+            [
+                vec![back, back + 5, back + 10],
+                vec![back + 3_000, back + 3_005, back + 3_010],
+                vec![again, again + 5, again + 10],
+                vec![1_000, 1_005, 1_010],
+                vec![4_000, 4_005, 4_010],
+            ]
+        );
+
+        // A document made long before its first stroke, and a break of less than an hour.
+        let strokes = vec![at(created + 90 * DAY), at(created + 90 * DAY + 3_000_000)];
+        let (note, _) = convert(&doc(LANDSCAPE, vec![strokes]));
+        let starts: Vec<u32> = note.strokes.iter().map(|s| s.points[0].t).collect();
+        assert_eq!(starts, [3_600_000, 6_600_000]);
+
+        // Taken up again every day for years: half of the time a note can hold is left.
+        let strokes: Vec<_> = (0..3_000).map(|n| at(created + n * DAY)).collect();
+        let (note, _) = convert(&doc(LANDSCAPE, vec![strokes]));
+        let starts: Vec<u32> = note.strokes.iter().map(|s| s.points[0].t).collect();
+        assert!(starts.is_sorted());
+        assert!(starts[2_999] < u32::MAX / 2 + 100_000, "{}", starts[2_999]);
     }
 
     #[test]
