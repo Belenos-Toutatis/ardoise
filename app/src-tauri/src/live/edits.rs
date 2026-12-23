@@ -35,7 +35,8 @@ use std::mem::size_of;
 use std::sync::Arc;
 
 use ardoise_core::format::strokes::MAX_COORD;
-use ardoise_core::note::Layer;
+use ardoise_core::note::{Layer, PageSize};
+use ardoise_core::objects::Affine;
 use ardoise_device::pages::turn_point;
 use ardoise_ink::{Point, Rgba, Stroke};
 use serde::{Deserialize, Deserializer};
@@ -57,6 +58,8 @@ pub const MAX_TRANSFORM_SCALE: f64 = 20.0;
 /// corner of a large page needs far more than the page's size; whether the strokes stay within
 /// what a note holds is checked point by point under the lock ([`StrokeTransform::apply`]).
 pub const MAX_TRANSFORM_SHIFT: f64 = MAX_COORD as f64;
+/// Ink this close to the edge of a page is on it, in page units (10 µm): what rounding may add.
+pub const ON_PAGE: f64 = 1.0;
 /// Most steps a page keeps to undo; the oldest goes first.
 pub const MAX_UNDO_STEPS: usize = 100;
 /// Most memory the undo steps of a page may keep, in bytes; the oldest goes first, except the last
@@ -219,6 +222,86 @@ pub struct StrokeTransform {
 impl Eq for StrokeTransform {}
 
 impl StrokeTransform {
+    pub const IDENTITY: StrokeTransform = StrokeTransform {
+        scale: 1.0,
+        x: 0.0,
+        y: 0.0,
+    };
+
+    /// What it takes for ink in the box `[left, top, right, bottom]` to lie on a page of size
+    /// `page`, upright: nothing when it has room there; else it is reduced (never enlarged) if it is
+    /// wider or higher than the page, and comes back over the edges by the shortest way, `margin`
+    /// (half the width of the ink) inside the page.
+    pub fn onto(
+        [left, top, right, bottom]: [f64; 4],
+        margin: f64,
+        page: PageSize,
+    ) -> StrokeTransform {
+        let (width, height) = (f64::from(page.width), f64::from(page.height));
+        if left >= -ON_PAGE
+            && top >= -ON_PAGE
+            && right <= width + ON_PAGE
+            && bottom <= height + ON_PAGE
+        {
+            return StrokeTransform::IDENTITY;
+        }
+        // The margin itself never moves the ink away from an edge it stands within.
+        let (left, top) = (
+            (left - margin).max(left.min(0.0)),
+            (top - margin).max(top.min(0.0)),
+        );
+        let (right, bottom) = (right + margin, bottom + margin);
+        let scale = (width / (right - left))
+            .min(height / (bottom - top))
+            .min(1.0);
+        let shift = |from: f64, to: f64, room: f64| {
+            from.min(room - (to - from) * scale).max(0.0) - from * scale
+        };
+        StrokeTransform {
+            scale,
+            x: shift(left, right, width),
+            y: shift(top, bottom, height),
+        }
+    }
+
+    /// `self`, then `next`.
+    pub fn then(self, next: StrokeTransform) -> StrokeTransform {
+        let (x, y) = next.point(self.x, self.y);
+        StrokeTransform {
+            scale: self.scale * next.scale,
+            x,
+            y,
+        }
+    }
+
+    /// What takes back `self` (its scale is never 0).
+    pub fn inverse(self) -> StrokeTransform {
+        StrokeTransform {
+            scale: 1.0 / self.scale,
+            x: -self.x / self.scale,
+            y: -self.y / self.scale,
+        }
+    }
+
+    pub fn point(self, x: f64, y: f64) -> (f64, f64) {
+        (x * self.scale + self.x, y * self.scale + self.y)
+    }
+
+    pub fn scale(self) -> f64 {
+        self.scale
+    }
+
+    /// The same, for page objects.
+    pub fn affine(self) -> Affine {
+        Affine {
+            a: self.scale as f32,
+            d: self.scale as f32,
+            e: self.x as f32,
+            f: self.y as f32,
+            ..Affine::IDENTITY
+        }
+    }
+
     /// The transform the interface asked for, if it makes sense whatever the strokes.
     pub fn checked(scale: f64, x: f64, y: f64) -> Result<StrokeTransform, LiveEditError> {
         let shift = |value: f64| value.is_finite() && value.abs() <= MAX_TRANSFORM_SHIFT;
@@ -266,6 +349,14 @@ impl StrokeTransform {
             layer: stroke.layer,
             points,
         })
+    }
+
+    /// `stroke` moved and resized where it is; left as it is when a note could not hold it
+    /// ([`apply`](Self::apply)): it was already far off the page.
+    pub fn apply_to(self, stroke: &mut Stroke) {
+        if let Some(moved) = self.apply(stroke) {
+            *stroke = moved;
+        }
     }
 }
 
@@ -675,6 +766,21 @@ impl History {
         self.bytes = self.undo.iter().map(|entry| entry.step.bytes()).sum();
     }
 
+    /// Every stroke kept to come back (by an undo or a redo).
+    pub fn kept(&self) -> impl Iterator<Item = &Stroke> {
+        let undone = self.undo.iter().filter_map(|entry| match &entry.step {
+            UndoStep::Removed { strokes, .. } | UndoStep::Replaced { strokes, .. } => Some(strokes),
+            _ => None,
+        });
+        let redone = self.redo.iter().filter_map(|entry| match &entry.step {
+            RedoStep::Add { strokes } | RedoStep::Replace { strokes } => Some(strokes),
+            _ => None,
+        });
+        undone
+            .chain(redone)
+            .flat_map(|strokes| strokes.iter().map(|placed| &placed.stroke))
+    }
+
     /// Every stroke kept to come back (by an undo or a redo), for `change`.
     fn kept_strokes(&mut self, mut change: impl FnMut(&mut Stroke)) {
         let undone = self
@@ -708,6 +814,12 @@ impl History {
                 (point.x, point.y) = turn_point(point.x, point.y, width, height, turns);
             }
         });
+    }
+
+    /// The page's ink is moved to lie on another page: the strokes kept to come back go with it,
+    /// likewise.
+    pub fn transform(&mut self, change: StrokeTransform) {
+        self.kept_strokes(|stroke| change.apply_to(stroke));
     }
 
     /// The page's layers were reordered (M14, « monter », « descendre »): the strokes kept to come

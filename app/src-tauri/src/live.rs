@@ -133,14 +133,20 @@ fn log_narration_failure(error: &CommandError, backup: &Path) {
     log_backup(backup, &line);
 }
 
-/// The drawing area of the tablet, from what the service knows (last connection, then the
-/// registration).
-fn tablet_size(status: &TabletStatus) -> Option<PageSize> {
-    let (width, height) = match (&status.device, &status.registered) {
-        (Some(device), _) => (device.width, device.height),
-        (None, Some(registered)) => (registered.width, registered.height),
-        (None, None) => return None,
-    };
+/// The drawing area of the tablet of `kind`, from what the service knows (its last connection, then
+/// what the library keeps of it, which a Slate just registered is not among yet).
+fn tablet_size(status: &TabletStatus, kind: TabletKind) -> Option<PageSize> {
+    let last = status.device.iter().filter(|device| device.kind == kind);
+    let known = status.known.iter().filter(|tablet| tablet.kind == kind);
+    let slate = status
+        .registered
+        .iter()
+        .filter(|_| kind == TabletKind::Slate);
+    let (width, height) = last
+        .map(|device| (device.width, device.height))
+        .chain(known.map(|tablet| (tablet.width, tablet.height)))
+        .chain(slate.map(|slate| (slate.width, slate.height)))
+        .next()?;
     (width > 0 && height > 0).then_some(PageSize { width, height })
 }
 
@@ -346,18 +352,42 @@ pub async fn live_subscribe(
 
 /// What a new session needs, from what the app knows now.
 fn start_options(context: &AppContext, tablet: &TabletRuntime, library: Library) -> StartOptions {
-    let size = tablet
-        .with_service(|service| tablet_size(&service.status()))
-        .ok()
-        .flatten()
-        .unwrap_or(ardoise_core::note::A4_LANDSCAPE);
+    let slate = orientation_setting(context);
+    let (size, orientation) = tablet
+        .with_service(|service| first_page(&service.status(), slate))
+        .unwrap_or((ardoise_core::note::A4_LANDSCAPE, slate));
     StartOptions {
         library,
         french: report_language(context) == "fr",
         size,
-        orientation: orientation_setting(context),
+        orientation,
         button: button_setting(context),
     }
+}
+
+/// The page a new session starts with (the tablet's drawing area) and how it is held: those of the
+/// tablet it waits for, so that what is written on the computer meanwhile is on its page already.
+/// That is the tablet connected, else the blackboard when it is the only one known, else the Slate,
+/// held as `slate` says: the choice the live window shows (`onBoard` in `LiveView.svelte`). Another
+/// tablet may still come first: the page then takes its shape (`LiveSession::started`).
+fn first_page(status: &TabletStatus, slate: Orientation) -> (PageSize, Orientation) {
+    let knows = |kind| status.known.iter().any(|tablet| tablet.kind == kind);
+    let slate_known = status.registered.is_some() || knows(TabletKind::Slate);
+    let kind = status
+        .active
+        .unwrap_or(if knows(TabletKind::Blackboard) && !slate_known {
+            TabletKind::Blackboard
+        } else {
+            TabletKind::Slate
+        });
+    let orientation = match kind {
+        TabletKind::Slate => slate,
+        TabletKind::Blackboard => {
+            Orientation::from_quarter_turns(status.options.board_position.quarter_turns())
+        }
+    };
+    let size = tablet_size(status, kind).unwrap_or(ardoise_core::note::A4_LANDSCAPE);
+    (size, orientation)
 }
 
 /// Hands a new session to the tablet service (a session already running just gives its snapshot).
