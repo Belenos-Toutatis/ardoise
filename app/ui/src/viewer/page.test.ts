@@ -9,12 +9,21 @@ const html = readFileSync(resolve(process.cwd(), 'viewer.html'), 'utf8');
 
 describe('viewer.html', () => {
   it('holds a message in French and English for a browser that cannot run the viewer', () => {
-    expect(html).toMatch(/Ce navigateur est trop ancien/);
-    expect(html).toMatch(/This browser is too old/);
+    expect(html).toMatch(/ce navigateur est trop ancien/);
+    expect(html).toMatch(/this browser is too old/);
     // Inside the element the viewer mounts into: it replaces the message when it starts.
     expect(html).toMatch(/<div id="viewer">\s*<div class="too-old"/);
     // With scripts disabled the message shows at once.
     expect(html).toMatch(/<noscript>[\s\S]*too-old[\s\S]*<\/noscript>/);
+  });
+
+  it('says first that the network may be slow, and only after longer than a slow download takes', () => {
+    const message = (lang: string) => html.match(new RegExp(`<p lang="${lang}">([\\s\\S]*?)</p>`))![1].replace(/\s+/g, ' ');
+    expect(message('fr')).toMatch(/Si le réseau est lent, patientez .*rechargez la page.*trop ancien/);
+    expect(message('en')).toMatch(/If the network is slow, wait .*reload the page.*too old/);
+    // The scripts weigh about 400 KB: 13 s at 250 kbit/s.
+    const delay = Number(html.match(/animation: too-old-show 0s (\d+)s forwards/)![1]);
+    expect(delay).toBeGreaterThanOrEqual(15);
   });
 
   it('has no inline script, which the policy of the page would refuse', () => {

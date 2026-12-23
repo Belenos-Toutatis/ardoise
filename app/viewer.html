@@ -7,8 +7,9 @@
     <!-- The page's CSP forbids inline scripts, so the message for a browser that cannot run the
          viewer (no ES modules, ES2022, streaming fetch or WebAssembly: the script then never
          runs, or stops at once) is plain HTML. It is in the page and the viewer replaces it as it
-         starts; the stylesheet shows it only after a few seconds, so it does not flash by. With
-         scripts disabled it shows at once. -->
+         starts. The page cannot tell such a browser from scripts (some 400 KB) that are still on
+         their way, or that a busy network cut: the message says both, and the stylesheet shows it
+         only after 15 s. With scripts disabled it shows at once. -->
     <style>
       #viewer > .too-old {
         box-sizing: border-box;
@@ -19,7 +20,7 @@
         color: #222;
         background: #f4f4f2;
         opacity: 0;
-        animation: too-old-show 0s 6s forwards;
+        animation: too-old-show 0s 15s forwards;
       }
       #viewer > .too-old p {
         margin: 0 0 1rem;
@@ -43,12 +44,14 @@
     <div id="viewer">
       <div class="too-old" data-too-old>
         <p lang="fr">
-          Ce navigateur est trop ancien (ou JavaScript est désactivé) pour afficher l’écran partagé.
-          Utilisez une version récente de Edge, Chrome, Firefox ou Safari.
+          L’écran partagé ne s’affiche pas encore. Si le réseau est lent, patientez un peu, puis
+          rechargez la page. Si ce message revient, ce navigateur est trop ancien (ou JavaScript est
+          désactivé)&nbsp;: utilisez une version récente de Edge, Chrome, Firefox ou Safari.
         </p>
         <p lang="en">
-          This browser is too old (or JavaScript is turned off) to show the shared screen. Please use a
-          recent version of Edge, Chrome, Firefox or Safari.
+          The shared screen is not showing yet. If the network is slow, wait a little, then reload the
+          page. If this message comes back, this browser is too old (or JavaScript is turned off):
+          please use a recent version of Edge, Chrome, Firefox or Safari.
         </p>
       </div>
     </div>
