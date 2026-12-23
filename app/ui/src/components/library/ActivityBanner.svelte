@@ -12,6 +12,7 @@
   import { isTextField } from '../../lib/browser-guard';
   import { t } from '../../lib/i18n.svelte';
   import type { LibraryActivity } from '../../lib/library-activity.svelte';
+  import { isUndoKey } from '../../lib/library-keys';
   import { modalOpen } from '../Modal.svelte';
 
   /** `active` false: the library is mounted but something else (live mode) is in front of it, and owns Ctrl+Z. */
@@ -21,11 +22,10 @@
 
   onDestroy(() => activity.dismissOffer());
 
-  /** Ctrl+Z in the library (not in a text field, nor with an editor, live mode or a dialog in front: they have their own undo). */
+  /** Ctrl+Z in the library (`isUndoKey`), when there is something to undo. */
   function onkeydown(event: KeyboardEvent) {
-    if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
-    if (event.defaultPrevented || !active || !activity.canUndo || document.querySelector('.editor') || modalOpen()) return;
-    if (isTextField(event.target)) return;
+    const away = !active || document.querySelector('.editor') !== null;
+    if (!isUndoKey(event, { away, dialog: modalOpen(), textField: isTextField(event.target) }) || !activity.canUndo) return;
     event.preventDefault();
     void activity.undo();
   }

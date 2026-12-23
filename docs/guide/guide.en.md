@@ -2243,7 +2243,7 @@ possible to understand what happened.
 
 ## 17. Keyboard shortcuts
 
-`F1` opens this guide, anywhere in the main window. These shortcuts do nothing while you are typing in a text field, except `F1` and those of **Closing and quitting**. The editor and live mode also show their list in the **Help** tab of their side panel: it is the same list, which the application's tests compare with the keys the window really handles.
+`F1` opens this guide, anywhere in the main window. These shortcuts do nothing while you are typing in a text field, except `F1`, those of **Closing and quitting** and, in the library, `Ctrl + F`, `Ctrl + N` and `Ctrl + P`. Ardoise also shows its lists where they are used: the library in a small window (the **Shortcuts** button at the top, next to **Guide**, or the `?` key; `Esc` closes it), the editor and live mode in the **Help** tab of their side panel. The application's tests compare these lists with the keys each window really handles.
 
 ### Browser keys
 
@@ -2270,13 +2270,15 @@ keys stay as described in this chapter.
 | `Ctrl + N` | New note |
 | `Ctrl + P` (or `Ctrl + Shift + P`) | **Print…** the selected notes; with no selection, **Print the binder…** for the binder shown; otherwise a message tells you to select notes (Ardoise does not print a whole view on a guess). Nothing under a dialog |
 | Arrows, `Home`, `End` | Move from card to card (with `Shift`: extend the selection) |
-| `Enter` | Open the note |
+| `Enter` | Open the note (with `Shift`: select a range; with `Ctrl`: select the card) |
 | `Space` | Select the card (with `Shift`: a range) |
 | `Ctrl + click`, `Shift + click` | Add or remove a note, select a range |
 | `Ctrl + A` | Select all the notes |
 | `Esc` | Deselect |
 | `F2` | Rename the note |
 | `Delete` | Move the note (or the selection) to the trash |
+| `Menu` key, `Shift + F10` | Open the card's menu |
+| `?` | Show the list of these shortcuts (not from a text field, a menu or a dialog) |
 | `Ctrl + Z` | Undo the last action: move to trash, **Duplicate**, **Change the date…**, **Turn**, deleting a binder, arranging the cards of a binder (several arrangements, one by one), moving notes to another binder, dropping onto **Favourites** or a tag; a message says what was undone |
 | `Alt + ←`, `Alt + →`, `Alt + Home`, `Alt + End` | In a binder sorted by **Binder order**: move the card (or the selection) one place, or to the start, or to the end |
 

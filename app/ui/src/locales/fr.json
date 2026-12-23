@@ -30,6 +30,35 @@
     "emptyHint": "Les pages de votre tablette apparaîtront ici après la première synchronisation."
   },
   "library": {
+    "keys": {
+      "button": "Raccourcis",
+      "tooltip": "Raccourcis clavier de la bibliothèque (touche « ? »)",
+      "title": "Raccourcis de la bibliothèque",
+      "typing": "Dans un champ de texte, les touches écrivent ; agissent encore : Ctrl + F, Ctrl + N, Ctrl + P, F1, Ctrl + Q et les touches qui ferment le panneau (dans la recherche, Échap l'efface d'abord).",
+      "list": {
+        "find": "Aller dans le champ de recherche",
+        "clearSearch": "Dans le champ de recherche : l'effacer",
+        "newNote": "Nouvelle note",
+        "open": "Ouvrir la note de la carte",
+        "print": "Imprimer les notes sélectionnées ; sans sélection, le classeur affiché",
+        "navigate": "Passer d'une carte à l'autre",
+        "toggle": "Sélectionner ou désélectionner la carte",
+        "range": "Sélectionner une plage de notes, jusqu'à la carte",
+        "extend": "Étendre la sélection en changeant de carte",
+        "clicks": "Ajouter ou retirer une note ; sélectionner une plage",
+        "selectAll": "Sélectionner toutes les notes",
+        "deselect": "Tout désélectionner",
+        "rename": "Renommer la note (Entrée valide, Échap abandonne)",
+        "trash": "Mettre la note, ou la sélection, à la corbeille",
+        "move": "Classeur trié par « Ordre du classeur » : déplacer la carte, ou la sélection",
+        "undo": "Annuler la dernière action",
+        "cardMenu": "Ouvrir le menu de la carte",
+        "help": "Afficher cette liste",
+        "close": "Fermer la fenêtre ouverte, ou le panneau Réglages, Tablette ou Diagnostic (pas pendant un test de la tablette)",
+        "guide": "Ouvrir le guide d'utilisation",
+        "quit": "Quitter Ardoise"
+      }
+    },
     "quitBusy": {
       "title": "Une tâche est en cours",
       "message": "Si vous quittez Ardoise maintenant, elle s'arrête avant la fin.",
@@ -1675,6 +1704,10 @@
       "live": "Raccourcis du mode direct",
       "replay": "Pendant une relecture",
       "presentation": "Dans la fenêtre projetée",
+      "open": "Ouvrir et créer",
+      "select": "Sélectionner",
+      "organise": "Organiser",
+      "windows": "Fenêtres",
       "typingEditor": "Ils n'agissent pas pendant que vous tapez dans un champ de texte, sauf F1, Ctrl + S, Ctrl + W, Ctrl + F4 et Ctrl + Q.",
       "typingLive": "Ils n'agissent pas pendant que vous tapez dans un champ de texte, sauf F1, Ctrl + W, Ctrl + F4 et Ctrl + Q. Espace tourne la page même quand un bouton a le focus."
     }
@@ -1694,7 +1727,13 @@
       "ctrl": "Ctrl",
       "shift": "Maj",
       "alt": "Alt",
-      "shiftArrows": "Maj + flèches"
+      "shiftArrows": "Maj + flèches",
+      "enter": "Entrée",
+      "home": "Début",
+      "end": "Fin",
+      "shiftArrowsEnds": "Maj + flèches, Maj + Début ou Fin",
+      "clicks": "Ctrl + clic, Maj + clic",
+      "menuKey": "Touche Menu, Maj + F10"
     }
   },
   "layers": {

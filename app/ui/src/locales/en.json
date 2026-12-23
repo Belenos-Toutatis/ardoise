@@ -30,6 +30,35 @@
     "emptyHint": "Pages from your tablet will appear here after the first sync."
   },
   "library": {
+    "keys": {
+      "button": "Shortcuts",
+      "tooltip": "The library's keyboard shortcuts (“?” key)",
+      "title": "Library shortcuts",
+      "typing": "In a text field, keys type; these still act: Ctrl + F, Ctrl + N, Ctrl + P, F1, Ctrl + Q and the keys that close the panel (in the search field, Esc clears it first).",
+      "list": {
+        "find": "Go to the search field",
+        "clearSearch": "In the search field: clear it",
+        "newNote": "New note",
+        "open": "Open the card's note",
+        "print": "Print the selected notes; with no selection, the binder shown",
+        "navigate": "Move from card to card",
+        "toggle": "Select or deselect the card",
+        "range": "Select a range of notes, up to the card",
+        "extend": "Extend the selection while moving",
+        "clicks": "Add or remove a note; select a range",
+        "selectAll": "Select all the notes",
+        "deselect": "Deselect all",
+        "rename": "Rename the note (Enter keeps, Esc drops)",
+        "trash": "Move the note, or the selection, to the trash",
+        "move": "Binder sorted by “Binder order”: move the card, or the selection",
+        "undo": "Undo the last action",
+        "cardMenu": "Open the card's menu",
+        "help": "Show this list",
+        "close": "Close the open window, or the Settings, Tablet or Diagnostic panel (not during a tablet test)",
+        "guide": "Open the user guide",
+        "quit": "Quit Ardoise"
+      }
+    },
     "quitBusy": {
       "title": "A task is under way",
       "message": "If you quit Ardoise now, it stops before the end.",
@@ -1675,6 +1704,10 @@
       "live": "Live mode shortcuts",
       "replay": "During a replay",
       "presentation": "In the projected window",
+      "open": "Open and create",
+      "select": "Select",
+      "organise": "Organise",
+      "windows": "Windows",
       "typingEditor": "They do nothing while you type in a text field, except F1, Ctrl + S, Ctrl + W, Ctrl + F4 and Ctrl + Q.",
       "typingLive": "They do nothing while you type in a text field, except F1, Ctrl + W, Ctrl + F4 and Ctrl + Q. Space turns the page even when a button has the focus."
     }
@@ -1694,7 +1727,13 @@
       "ctrl": "Ctrl",
       "shift": "Shift",
       "alt": "Alt",
-      "shiftArrows": "Shift + arrows"
+      "shiftArrows": "Shift + arrows",
+      "enter": "Enter",
+      "home": "Home",
+      "end": "End",
+      "shiftArrowsEnds": "Shift + arrows, Shift + Home or End",
+      "clicks": "Ctrl + click, Shift + click",
+      "menuKey": "Menu key, Shift + F10"
     }
   },
   "layers": {
