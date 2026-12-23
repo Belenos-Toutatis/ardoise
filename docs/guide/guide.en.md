@@ -2074,7 +2074,8 @@ in French, ends with "N/N notes importées".
 - Inkspace does not always keep the *timing* of the writing: when it is missing, Ardoise makes it up (the "synthétisé"
   column of the command-line report), and the replay of those notes is only indicative. When the timing is there, a break
   of more than an hour (a page taken up again months later) only lasts an hour in the imported note.
-- A note whose data is *damaged* in Inkspace is never half imported: the report names it, and a new import will take it if
+- A note whose data is *damaged* in Inkspace is never half imported: the report names it (unless it is already in the
+  library), and a new import will take it if
   you give it a sound copy of the folder.
 - Imported notes use the *ballpoint pen*, on a white background, with no title or paper; you can edit them like any
   others.

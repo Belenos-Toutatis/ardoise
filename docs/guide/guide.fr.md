@@ -2214,7 +2214,8 @@ notes trouvées. Le compte rendu, en français, se termine par « N/N notes impo
   « synthétisé » du compte rendu de la ligne de commande), et la relecture de ces notes n'est qu'indicative. Quand le
   minutage est là, une interruption de plus d'une heure (une page reprise des mois plus tard) ne dure qu'une heure dans la
   note importée.
-- Une note dont les données sont *abîmées* chez Inkspace n'est jamais importée à moitié : le compte rendu la signale, et un
+- Une note dont les données sont *abîmées* chez Inkspace n'est jamais importée à moitié : le compte rendu la signale
+  (sauf si elle est déjà dans la bibliothèque), et un
   nouvel import la prendra si vous lui donnez une copie saine du dossier.
 - Les notes importées sont écrites à l'*outil stylo à bille*, sur fond blanc, sans titre ni papier ; vous pouvez les
   retoucher comme les autres.
