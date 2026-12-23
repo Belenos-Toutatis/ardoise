@@ -463,6 +463,19 @@ export function originalBinder(original: string): string {
   return normalized.split('/').slice(0, -1).join('/');
 }
 
+/**
+ * The title of a note in the trash. Without one, the day its file name starts with, and the number that tells apart the
+ * notes of the same day (`2026-11-12 (2).ardoise`); else the name of the file.
+ */
+export function trashedName(entry: { title: string | null; original: string }, locale: string): string {
+  const title = entry.title?.trim();
+  if (title) return title;
+  const name = (entry.original.split(/[\\/]/).pop() ?? '').replace(/\.ardoise$/i, '');
+  const [, day, rest] = /^(\d{4}-\d{2}-\d{2})(.*)$/.exec(name) ?? [];
+  const date = new Date(`${day}T00:00`).getTime();
+  return Number.isNaN(date) ? name : formatDate(date, locale, false) + rest;
+}
+
 export function formatDate(ms: number, locale: string, withTime = true): string {
   const options: Intl.DateTimeFormatOptions = withTime
     ? { dateStyle: 'medium', timeStyle: 'short' }

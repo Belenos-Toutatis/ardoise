@@ -94,10 +94,12 @@ The copies are not notes and never appear among the library's conflict cards (`L
   interface.
 - The watcher snapshots the order files next to the notes and reports `LibraryChange::OrderChanged { folder }` when one
   appears, changes or goes (an order brought by Nextcloud from another computer shows at once). The interface refreshes
-  its listing on any change, as it already does.
+  its listing on any change, as it already does. It reports the binders too (`LibraryChange::BinderChanged { folder }`: a
+  folder that appears, changes name or goes, even empty).
 - Deleting a binder trashes its notes, then removes the folders left empty. A folder that holds nothing but its order file
   (and copies of it) counts as empty: the order files go with it (`remove_if_only_order_files`). A folder with another file
-  keeps its order.
+  keeps its order. The undo of the deletion writes the orders again, read before it (`interface.md`, « Undoing in the
+  library »).
 
 ### On screen
 

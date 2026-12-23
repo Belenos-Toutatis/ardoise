@@ -121,7 +121,10 @@
     },
     "tagsDialog": {
       "title": "Étiquettes",
-      "ofNotes": "Étiquettes de ces notes"
+      "ofNotes": {
+        "one": "Étiquettes de cette note",
+        "other": "Étiquettes de ces notes"
+      }
     },
     "summary": {
       "button": "Sommaire",
@@ -160,7 +163,6 @@
       "from": "Emplacement d'origine",
       "deleted": "Supprimée le",
       "actions": "Actions",
-      "untitled": "(sans titre)",
       "restore": "Restaurer",
       "purge": "Supprimer définitivement",
       "confirmPurge": "Supprimer définitivement « {title} » ?",

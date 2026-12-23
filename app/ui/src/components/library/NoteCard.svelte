@@ -326,7 +326,7 @@
       ondragend={() => lib.endDrag()}
     >
       {@render thumb()}
-      <span class="card-title">{title}</span>
+      <span class="card-title" {title}>{title}</span>
       <span class="card-date">{formatDate(note.created, locale)}</span>
       <span
         class="card-binder"

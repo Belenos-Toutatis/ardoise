@@ -499,20 +499,24 @@
 
     <main class="content library-main">
       <div class="library-scroll">
-        {#if lib.error}
-          <div class="banner error inline-banner" role="alert">
-            <span>{genericError(lib.error)}</span>
-            <button type="button" class="button ghost" onclick={() => lib.dismissError()}>
-              {t('library.dismiss')}
-            </button>
-          </div>
-        {/if}
-        {#if lib.notice}
-          <div class="banner inline-banner notice" role="status">
-            <span>{lib.notice}</span>
-            <button type="button" class="button ghost" onclick={() => lib.dismissNotice()}>
-              {t('library.dismiss')}
-            </button>
+        {#if lib.error || lib.notice}
+          <div class="library-banners">
+            {#if lib.error}
+              <div class="banner error inline-banner" role="alert">
+                <span>{genericError(lib.error)}</span>
+                <button type="button" class="button ghost" onclick={() => lib.dismissError()}>
+                  {t('library.dismiss')}
+                </button>
+              </div>
+            {/if}
+            {#if lib.notice}
+              <div class="banner inline-banner notice" role="status">
+                <span>{lib.notice}</span>
+                <button type="button" class="button ghost" onclick={() => lib.dismissNotice()}>
+                  {t('library.dismiss')}
+                </button>
+              </div>
+            {/if}
           </div>
         {/if}
         <DraftsBanner {lib} onopen={openDraft} />

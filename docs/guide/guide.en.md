@@ -1109,7 +1109,7 @@ sidebar, or **right-click** its name:
   binder** sends its notes to the **Trash**, then removes the folder. Nothing is destroyed: each note restored from the
   trash goes back to its binder. A folder that still holds files that are not notes is kept, and the message says so.
   An **Undo** message stays on screen for a few seconds (see "The trash" below): it brings the binder back with its
-  notes.
+  notes, in the order you had given them.
 
 ### Arranging the notes of a binder in the order you want
 
@@ -1225,6 +1225,7 @@ the way they were (see "The trash").
 **Assemble** (at least two notes) creates a new note without changing the originals: **Overlay on one page** (all the
 notes on a single page, each on its own layers) or **Place end to end (long page)** (the notes one under the other).
 Give the **Title of the new note** and click **Assemble**. Only the first note's background image is kept.
+Narrations are not carried over: they stay in the original notes.
 
 ### Creating a note
 
@@ -1263,7 +1264,7 @@ mistakes on difficult handwriting.
 ### The trash
 
 **Move to trash** does not destroy anything straight away. In **Trash**, each note has a **Restore** button (it goes
-back where it was) or **Delete for good**. **Empty the trash** deletes everything, after confirmation. Notes in the
+back where it was) or **Delete for good**; an untitled note goes by its date there. **Empty the trash** deletes everything, after confirmation. Notes in the
 trash are deleted for good after 30 days.
 
 *Taking it back straight away.* After **Move to trash** (the menu entry or the `Delete` key), a message appears at the bottom
@@ -1271,7 +1272,9 @@ of the library ("3 notes moved to the trash.") with an **Undo** button that rest
 seconds (8), and as long as the mouse or the keyboard is on it. `Ctrl + Z` does the same from the library (outside a text
 field, and not in the editor, which has its own **Undo**). The **Undo** messages of **Turn**, **Duplicate**, **Change the date…**
 and deleting a binder work the same way, and `Ctrl + Z` undoes the most recent of these actions; arranging the cards of a binder
-and moving notes to another binder (or onto **Favourites** or a tag) can be undone too (see "Binder order" and "Binders"). **Every undo is followed by a message that says what was undone** ("Move to the trash
+and moving notes to another binder (or onto **Favourites** or a tag) can be undone too (see "Binder order" and "Binders"). Pressing `Ctrl + Z`
+several times steps back from one action to the one before, even when they touch the same note; a note changed meanwhile by
+another PC or another program is left as it is, and the message says so. **Every undo is followed by a message that says what was undone** ("Move to the trash
 undone: "Shopping list" is back in its binder.", "Copy undone: "Course (copy)" is in the trash.", "Date change undone: …"), read
 aloud by a screen reader and gone by itself after a few seconds. If a note cannot go to the trash (it was deleted
 meanwhile on another computer, for example), the others go anyway; that one is reported and stays selected.
@@ -1714,7 +1717,7 @@ write it.
 - **By zone**: draw on the page, like with the lasso, the zone to detach (suggested title: "… (excerpt)").
 
 Ardoise tells you how many strokes stay and how many go, and lets you change the **Title of the new note**. Each note
-must keep at least one stroke.
+must keep at least one stroke. If the note has a narration, it stays there in full: the new note has none.
 
 ### Back to the original
 
@@ -1884,7 +1887,7 @@ All formats draw the strokes exactly as the screen does. For the note's layers, 
 
 ### Layers in exports
 
-When a note has at least two shown layers that hold ink, the **Export** window shows, for the **SVG** and the **PDF**, the
+When a note has at least two shown layers that hold ink, typed text or an equation, the **Export** window shows, for the **SVG** and the **PDF**, the
 **Layers** choice:
 
 - **Separate**: one layer of the file per layer of the note. In an SVG they are Inkscape layers, to show or hide in
@@ -1899,7 +1902,7 @@ two formats.
 - **An image** (PNG, JPG, WebP) has no layers: they are always merged. The window says so when a note has several
   layers.
 - **A hidden layer is never exported**, even in **Separate**: it may hold the answers. The window reminds you when a
-  note has a hidden layer that holds ink.
+  note has a hidden layer that is not empty.
 - The automatic export for the phone, **Print…** and **Copy image** have no such choice: their layers are merged, as
   before.
 

@@ -819,6 +819,17 @@ select {
   margin: 0 0 1rem;
 }
 
+/* The library's error and notice stay in view at the top of the grid, wherever it is scrolled. */
+.library-banners {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
+.library-banners > .banner {
+  box-shadow: var(--shadow);
+}
+
 /* The tags the notes shown must all carry, next to the view's title; each leaves the filter by its cross. */
 .tag-filter {
   align-self: center;

@@ -121,7 +121,10 @@
     },
     "tagsDialog": {
       "title": "Tags",
-      "ofNotes": "Tags of these notes"
+      "ofNotes": {
+        "one": "Tags of this note",
+        "other": "Tags of these notes"
+      }
     },
     "summary": {
       "button": "Summary",
@@ -160,7 +163,6 @@
       "from": "Original location",
       "deleted": "Deleted on",
       "actions": "Actions",
-      "untitled": "(untitled)",
       "restore": "Restore",
       "purge": "Delete for good",
       "confirmPurge": "Delete “{title}” for good?",
