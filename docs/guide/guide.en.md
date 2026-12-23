@@ -1737,8 +1737,20 @@ write it.
 - **By zone**: draw on the page, like with the lasso, the zone to detach (suggested title: "… (excerpt)").
 
 Ardoise tells you how many items (strokes, texts, equations) stay and how many go, and lets you change the **Title of the
-new note**. Each note must keep at least one stroke, text or equation; a bookmark goes with its side but is not enough. If
-the note has a narration, it stays there in full: the new note has none.
+new note**. Each note must keep at least one stroke, text or equation; a bookmark goes with its side but is not enough.
+
+**If the note has a narration**, a split **At an instant** gives you the choice:
+
+- **Leave the sound whole here** (the default): the original note keeps all of the narration, the new note has none.
+- **Cut the sound too**: each note gets its part of the sound. The slider **Words kept on each side of the cut** (from 0
+  to 10 seconds, 2 at first) avoids cutting a sentence: the first sound ends later, the second starts earlier, and that
+  passage is in both notes. Example: you split at 6:00 with 2 seconds; the first sound goes up to 6:02, the second starts
+  at 5:58. Ardoise tells you how long both sounds are, or that one of the two notes will have none when the cut falls
+  before or after the sound.
+
+Once the sound is cut, Ardoise cannot glue it back: when in doubt, leave it whole. A sound waiting to be saved with the
+note cannot be cut: save first (`Ctrl + S`). With a split **By zone**, the narration always stays whole in the original
+note: what a zone holds may have been written at any time.
 
 ### Back to the original
 
@@ -1842,6 +1854,7 @@ hold** says which note it was made in and offers **Try again** or **Discard the 
 note *open at that moment*; if that note already has a narration, Ardoise first asks whether to replace it.
 
 In both modes, **Play with narration** replays stroke and sound together, and **Delete the narration** removes it.
+To share a long narration between two notes, see **Cut the sound too** in "Splitting a note" (chapter 8).
 
 If Windows blocks the microphone you get silence and Ardoise detects it: open *Settings > Privacy & security >
 Microphone* and turn on *Let desktop apps access your microphone* (a microphone mute switch, on some PCs, gives the

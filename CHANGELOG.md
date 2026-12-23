@@ -2,6 +2,10 @@
 
 ## Non publié
 
+### Choix de l'utilisateur après le second audit (Q29)
+
+- **« Découper » peut couper aussi le son.** Pour une note qui a une narration, découpée **À un instant**, le panneau propose deux choix : **Laisser le son entier ici** (au départ, comme avant) ou **Couper aussi le son**. Avec le second, le curseur **Paroles gardées de chaque côté de la coupure** (de 0 à 10 secondes, 2 au départ) fait finir le premier son plus tard et commencer le second plus tôt, pour ne perdre aucune parole : ce passage est dans les deux notes. Le panneau dit combien de son aura chaque note, et le dit aussi quand l'une n'en aura pas. Dans les deux notes, les traits restent en face des paroles, en relecture comme en vidéo. Le son n'est pas réencodé : il ne perd pas de qualité. Pour une découpe **Selon une zone**, la narration reste entière dans la note d'origine.
+
 ### Corrigé et modifié (second audit complet, 2026-12-23, demandé par l'utilisateur ; `docs/questions.md` Q29)
 
 Tout le code relu une seconde fois, l'affichage mesuré écran par écran, l'exe piloté au hasard et les bibliothèques Rust nourries de données au hasard : environ quatre-vingt-dix défauts relevés, corrigés avec un test quand ils se laissent tester, puis les corrections relues à leur tour. Les essais au hasard n'ont fait perdre aucune note. Rien n'a été essayé à la main, ni avec les vraies tablettes, ni avec un vrai micro.

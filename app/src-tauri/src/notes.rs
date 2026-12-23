@@ -159,13 +159,38 @@ pub fn save_in_with_account(
     save_file(library, path, note, stamp, extras)
 }
 
+/// [`save_in`] that also changes the note's narration, in the same write (a split that cuts it).
+pub(crate) fn save_in_with_audio(
+    library: &Library,
+    path: &Path,
+    note: Note,
+    stamp: &FileStamp,
+    audio: AudioChange,
+) -> Result<FileStamp, LibraryError> {
+    let extras = SaveExtras {
+        audio,
+        ..SaveExtras::default()
+    };
+    save_file(library, path, note, stamp, extras)
+}
+
+/// What a save does with the note's narration, its `audio.opus` member.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) enum AudioChange<'a> {
+    /// The file keeps the one it has, if any.
+    #[default]
+    Keep,
+    /// These bytes, replacing any.
+    Replace(&'a [u8]),
+    Remove,
+}
+
 /// What a save writes besides the note, in the same write.
 #[derive(Debug, Clone, Copy, Default)]
 struct SaveExtras<'a> {
     /// A line for the account of a revision ([`save_in_with_account`]).
     account: Option<&'a str>,
-    /// An `audio.opus` member: the note's narration, replacing any.
-    audio: Option<&'a [u8]>,
+    audio: AudioChange<'a>,
     /// Whether the note holds only part of its tablet page (`original::settle_partial_page`);
     /// `None`: as the file says.
     partial_page: Option<bool>,
@@ -194,8 +219,10 @@ fn save_file(
     if let Some(account) = extras.account {
         file.add_revision_entry(note.modified, account);
     }
-    if let Some(audio) = extras.audio {
-        file.audio = Some(audio.to_vec());
+    match extras.audio {
+        AudioChange::Keep => {}
+        AudioChange::Replace(audio) => file.audio = Some(audio.to_vec()),
+        AudioChange::Remove => file.audio = None,
     }
     if let Some(partial) = extras.partial_page {
         crate::original::settle_partial_page(&mut file, partial);
@@ -410,7 +437,9 @@ pub fn save_note_in(
         .transpose()?;
     let extras = SaveExtras {
         account: None,
-        audio: audio.as_deref(),
+        audio: audio
+            .as_deref()
+            .map_or(AudioChange::Keep, AudioChange::Replace),
         partial_page: with.partial_page,
     };
     let saved = save_with_keys(library, path, note, stamp, with.image_key, extras)?;

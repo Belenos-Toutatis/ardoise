@@ -179,6 +179,7 @@
     timeRange,
     type SplitMode,
   } from '../../lib/editor/split';
+  import { SOUND_OVERLAP, soundInstant, soundTimeline, splitSound } from '../../lib/editor/split-sound';
   import { defaultWindowClose, type WindowClose } from '../../lib/editor/window-close';
   import { EditorProjection } from '../../lib/editor/projection.svelte';
   import { STROKE_ROOM_MS, WritingClock, lastTimeWithRoom, nextStrokeBase, noteSoundEnd, writingOrigin } from '../../lib/editor/writing-clock';
@@ -318,6 +319,9 @@
     title: string;
     /** The user typed the title: it no longer follows the mode. */
     titleEdited: boolean;
+    /** At an instant, for a note with a narration: cut the sound too, `overlapMs` of it on each side being in both notes. */
+    cutSound: boolean;
+    overlapMs: number;
     busy: boolean;
     error: string | null;
   }
@@ -566,6 +570,16 @@
     return split.zone ? { kind: 'zone', polygon: split.zone.map(([x, y]): [number, number] => [x, y]) } : null;
   });
   const preview = $derived(doc && splitSpec ? previewSplit(doc.note, splitSpec) : EMPTY_PREVIEW);
+  /** « Couper aussi le son » (Q29): the stored narration is cut with the note. Not one still waiting to be saved with it. */
+  const cutsSound = $derived(split?.mode === 'time' && split.cutSound && narration !== null && stagedNarration === null);
+  /** The replay the narration was recorded in, for the instant of the cut in its sound (one for all of the slider's moves). */
+  const splitTimeline = $derived(cutsSound && doc && narration ? soundTimeline(doc.note, narration) : null);
+  /** How much of the sound each note will hold. */
+  const splitSounds = $derived(
+    cutsSound && split && narration
+      ? splitSound(narration, soundInstant(narration, split.at, splitTimeline), split.overlapMs)
+      : null,
+  );
   /** The page as drawn at the playhead: nothing selected, nothing to edit. */
   const replayDoc = $derived.by((): Doc | null => {
     const shown = player.shown;
@@ -2367,6 +2381,8 @@
       zone: null,
       title: defaultSplitTitle('time'),
       titleEdited: false,
+      cutSound: false,
+      overlapMs: SOUND_OVERLAP.initial,
       busy: false,
       error: null,
     };
@@ -2387,11 +2403,13 @@
   /**
    * Splits the note: the new note is created in the same binder and the kept part is saved over
    * this one (unsaved changes included). The editor then shows the kept part, saved, with a fresh
-   * undo history.
+   * undo history. « Couper aussi le son »: Rust gives each note its part of the narration, in the same writes.
    */
   function confirmSplit() {
     const state = split;
-    const spec = splitSpec;
+    const cuts = cutsSound;
+    const spec: SplitSpec | null =
+      splitSpec?.kind === 'time' && state && cuts ? { ...splitSpec, soundOverlapMs: state.overlapMs } : splitSpec;
     if (!state || !spec || state.busy || !canSplit(preview)) return;
     state.busy = true;
     state.error = null;
@@ -2437,6 +2455,8 @@
         showNotice(t('editor.split.done', { title: result.created.title }));
         notifySaved(target);
         void refreshOriginal();
+        // Its sound is shorter now, or gone.
+        if (cuts) void loadNarration();
       } catch (error) {
         if (gen === generation) state.error = errorMessage(error);
       } finally {
@@ -3307,11 +3327,21 @@
           bind:title={split.title}
           dirty={dirty}
           narrated={strokeNarration !== null}
+          soundWaits={stagedNarration !== null}
+          cutSound={split.cutSound}
+          overlapMs={split.overlapMs}
+          sounds={splitSounds}
           busy={split.busy}
           error={split.error}
           onmode={setSplitMode}
           onat={(value) => {
             if (split) split.at = value;
+          }}
+          oncutsound={(cut) => {
+            if (split) split.cutSound = cut;
+          }}
+          onoverlap={(ms) => {
+            if (split) split.overlapMs = ms;
           }}
           onedittitle={() => {
             if (split) split.titleEdited = true;

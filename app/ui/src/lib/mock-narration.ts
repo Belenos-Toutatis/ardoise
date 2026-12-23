@@ -12,8 +12,9 @@
  * called by `mock-notes.ts`) or `narration_drop_staged` lets it go; a newer one replaces it. Its narration is in note
  * time (`base: 'note'`, speed 1, no trimming), placed from `replayStartedAtMs`, the wall clock at note time 0.
  */
+import { soundInstant, soundTimeline, splitSound } from './editor/split-sound';
 import { UNHANDLED, freshStamp, mockLibrary, notifyLibraryChanged, sameStamp } from './mock-data';
-import type { FileStamp } from './note';
+import type { FileStamp, Note } from './note';
 import type { KeptRecording, Microphone, NarrationInfo, NarrationSaved, NarrationStatus, NarrationTarget } from './video';
 
 /**
@@ -116,6 +117,49 @@ export function setMockNarration(path: string, info: NarrationInfo | null): void
 /** The narration of the note at `path`, as the commands see it. */
 export function mockNarrationOf(path: string): NarrationInfo | null {
   return stored.get(noteOf(path).note.id)?.info ?? null;
+}
+
+/** A narration shared by a split (`splitMockNarration`): what each note will hold, null for none. */
+export interface MockSoundSplit {
+  kept: NarrationInfo | null;
+  moved: NarrationInfo | null;
+}
+
+/**
+ * `split_note` with `soundOverlapMs` (`mock-export.ts`): shares the narration of the note at `path` as
+ * `ardoise_media::split_narration` does (`noNarration` without one). `source` was cut at `at` ms, `extracted` is the new
+ * note, beginning `origin` ms into it. Nothing is stored: `giveMockNarration` does, once the notes are.
+ */
+export function splitMockNarration(
+  path: string,
+  source: Note,
+  extracted: Note,
+  at: number,
+  origin: number,
+  overlapMs: number,
+): MockSoundSplit {
+  const info = mockNarrationOf(path) ?? failure('noNarration', path);
+  const before = soundTimeline(source, info);
+  const after = soundTimeline(extracted, info);
+  const cut = soundInstant(info, at, before);
+  const sounds = splitSound(info, cut, overlapMs);
+  // How much earlier the new note's strokes are in its own time: that of the first one drawn.
+  const drawn = after?.drawingOrder.map((i) => extracted.strokes[i].points[0].t) ?? [];
+  const first = Math.min(...drawn);
+  const shift = !before || !after ? origin : drawn.length > 0 ? before.toReplay(first + origin) - after.toReplay(first) : cut;
+  return {
+    kept: sounds.kept > 0 ? { ...info, durationMs: Math.round(sounds.kept) } : null,
+    moved:
+      sounds.moved > 0
+        ? { ...info, durationMs: Math.round(sounds.moved), startMs: Math.round(Math.max(info.startMs, cut - overlapMs) - shift) }
+        : null,
+  };
+}
+
+/** Gives the note of this id a narration (null: none), its file written at the same time. */
+export function giveMockNarration(id: string, info: NarrationInfo | null): void {
+  if (info) stored.set(id, { info });
+  else stored.delete(id);
 }
 
 /** The key of the writing recording kept in memory, or null (tests). */

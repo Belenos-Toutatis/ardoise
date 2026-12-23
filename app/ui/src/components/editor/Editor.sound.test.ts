@@ -269,6 +269,91 @@ describe('splitting a note that has a narration', () => {
     await split(target);
     expect(said(target)).toBe("La narration reste ici en entier : la nouvelle note n'en aura pas.");
   });
+
+  const cutTheSound = async (target: Element, at: number, overlap?: number) => {
+    const set = async (selector: string, value: number) => {
+      const input = target.querySelector<HTMLInputElement>(selector)!;
+      input.value = String(value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+    };
+    await set('.split-panel input[type="range"]', at);
+    target.querySelector<HTMLInputElement>('.split-sound input[value="cut"]')!.click();
+    await tick();
+    if (overlap !== undefined) await set('[data-field="sound-overlap"]', overlap);
+  };
+  const confirm = (target: Element) => {
+    [...target.querySelectorAll<HTMLButtonElement>('.split-panel button')].find((b) => b.classList.contains('primary'))!.click();
+  };
+
+  it('leaves the sound whole unless asked: the call says nothing of it', async () => {
+    setMockNarration(demoPath(TITLE), { durationMs: 6000, base: 'note', speed: 1, maxPauseMs: null, startMs: 0 });
+    const splitNote = vi.spyOn(api, 'splitNote');
+    const { target, path, sound } = await render();
+    await split(target);
+    confirm(target);
+    await vi.waitFor(() => expect(target.querySelector('.split-panel')).toBeNull());
+    expect(splitNote.mock.calls[0][3]).toEqual({ kind: 'time', at: expect.any(Number) });
+    expect(mockNarrationOf(path)?.durationMs).toBe(6000);
+    const created = (await splitNote.mock.results[0].value).created.path;
+    expect(mockNarrationOf(created)).toBeNull();
+    expect(sound().querySelector('[data-slot="narration-stored"]')?.textContent).toContain('(0:06)');
+  });
+
+  it('cuts it too when asked: each note has its part, and the Son tab shows what is left', async () => {
+    // The strokes are at 0, 3 and 4.2 s; the sound runs from 0 to 6 s.
+    setMockNarration(demoPath(TITLE), { durationMs: 6000, base: 'note', speed: 1, maxPauseMs: null, startMs: 0 });
+    const splitNote = vi.spyOn(api, 'splitNote');
+    const { target, path, sound } = await render();
+    await split(target);
+    await cutTheSound(target, 2000, 500);
+    expect(said(target)?.replace(/\u00a0/g, ' ')).toBe(
+      'Cette note gardera 0:02 de son et la nouvelle en aura 0:04, dont 1 seconde en commun autour de la coupure.',
+    );
+    confirm(target);
+    await vi.waitFor(() => expect(target.querySelector('.split-panel')).toBeNull());
+    expect(splitNote.mock.calls[0][3]).toEqual({ kind: 'time', at: 2000, soundOverlapMs: 500 });
+    expect(mockNarrationOf(path)).toMatchObject({ startMs: 0, durationMs: 2500 });
+    // The new note begins with its first stroke, 3 s into the old one: its sound 1.5 s before.
+    const created = (await splitNote.mock.results[0].value).created.path;
+    expect(mockNarrationOf(created)).toMatchObject({ startMs: -1500, durationMs: 4500 });
+    await vi.waitFor(() => expect(sound().querySelector('[data-slot="narration-stored"]')?.textContent).toContain('(0:02)'));
+  });
+
+  it('forgets the narration of a note whose whole sound left', async () => {
+    setMockNarration(demoPath(TITLE), { durationMs: 1000, base: 'note', speed: 1, maxPauseMs: null, startMs: 5000 });
+    const { target, path, sound } = await render();
+    await split(target);
+    await cutTheSound(target, 2000);
+    expect(said(target)).toContain('il part en entier dans la nouvelle note');
+    confirm(target);
+    await vi.waitFor(() => expect(target.querySelector('.split-panel')).toBeNull());
+    expect(mockNarrationOf(path)).toBeNull();
+    await vi.waitFor(() => expect(sound().querySelector('[data-slot="narration-none"]')).not.toBeNull());
+  });
+
+  it('asks for nothing about the sound by zone, whatever was chosen in time', async () => {
+    setMockNarration(demoPath(TITLE), { durationMs: 6000, base: 'note', speed: 1, maxPauseMs: null, startMs: 0 });
+    const { target } = await render();
+    await split(target);
+    await cutTheSound(target, 2000);
+    target.querySelectorAll<HTMLInputElement>('.split-panel input[name="split-mode"]')[1].click();
+    await tick();
+    expect(target.querySelector('.split-sound')).toBeNull();
+    expect(said(target)).toBe("La narration reste ici en entier : la nouvelle note n'en aura pas.");
+  });
+
+  it('says why when the split fails, the note and its sound as they were', async () => {
+    setMockNarration(demoPath(TITLE), { durationMs: 6000, base: 'note', speed: 1, maxPauseMs: null, startMs: 0 });
+    const { target, path, strokes } = await render();
+    await split(target);
+    await cutTheSound(target, 2000);
+    vi.spyOn(api, 'splitNote').mockRejectedValue({ code: 'noteDamaged', message: 'audio' });
+    confirm(target);
+    await vi.waitFor(() => expect(target.querySelector('.split-panel [role="alert"]')).not.toBeNull());
+    expect(strokes()).toBe(3);
+    expect(mockNarrationOf(path)?.durationMs).toBe(6000);
+  });
 });
 
 describe('a recording while writing', () => {
@@ -702,6 +787,14 @@ describe('a sound whose save failed', () => {
     );
     expect(mockStagedNarration()).not.toBeNull();
     expect(mockNarrationOf(path)).toBeNull();
+  });
+
+  it('cannot be cut by a split before the note is saved', async () => {
+    const { target } = await failedSave();
+    [...target.querySelectorAll<HTMLButtonElement>('.toolbar button')].find((b) => b.textContent?.includes('Découper'))!.click();
+    await vi.waitFor(() => expect(target.querySelector('.split-panel')).not.toBeNull());
+    expect(target.querySelector<HTMLInputElement>('.split-sound input[value="cut"]')!.disabled).toBe(true);
+    expect(target.querySelector('[data-slot="split-sound-waits"]')?.textContent).toContain("Enregistrez d'abord la note");
   });
 
   it('goes into a copy with the strokes timed on it (« Enregistrer comme copie »)', async () => {

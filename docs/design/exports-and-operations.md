@@ -68,6 +68,7 @@ Pure functions on `Note` (no I/O); ids, titles and dates of new notes come from 
 - `split_at_time(note, at_ms) -> Split { kept, extracted }`: samples with `t < at` stay, samples with
   `t >= at` go to the new note; a stroke that spans the instant is cut into two strokes. The new note's
   `created` is `note.created + first extracted t`, and its times are shifted so that they start at 0.
+  `Split::origin_ms` is that first `t` (0 by zone): the time of the source at which the new note begins.
 - `split_by_zone(note, polygon) -> Split`: a stroke goes to the new note when at least half of its samples are
   inside the polygon (even-odd point-in-polygon), only strokes on visible layers — the rule of the editor's lasso
   (`selectInLasso` in `app/ui/src/lib/editor/hit.ts`, share 0.5), so what the user sees highlighted is what
@@ -113,7 +114,12 @@ Pure functions on `Note` (no I/O); ids, titles and dates of new notes come from 
   overwriting). A file destination is overwritten (the save dialog asked).
 - `split_note` first creates the new note in the same binder (title from the interface), then saves the kept
   part over `path` with the stamp check; if that save fails the new note is moved to the trash and the error is
-  returned (nothing is lost either way). `merge_notes` never changes its sources; the new note goes into the
+  returned (nothing is lost either way). `SplitSpec` is `{ kind: 'time', at, soundOverlapMs? }` or `{ kind: 'zone',
+  polygon }`. `soundOverlapMs` (Q29) cuts the narration of the file too (`docs/design/media.md`, "A narration shared by a
+  split"): computed before anything is written, it goes with the new note, and the save of the kept part, the same atomic
+  write, puts the shorter sound in place of the whole one or removes it. Without it, and by zone, the narration stays
+  whole over `path`. Asked to cut a narration that is not there, the command fails with `noNarration`; one that cannot be
+  read, with `noteDamaged`; nothing is written. The MCP tool `split_note` leaves the original as it is, its narration included. `merge_notes` never changes its sources; the new note goes into the
   binder of the first one.
 - Error codes (translated in `errorCodes.*`): `exportFailed`, `clipboardUnavailable`, `nothingToSplit`,
   `nothingToMerge`, `pageTooLarge`, `invalidFolder`, `imageTooLarge` (an image side above 16 384 px: lower the

@@ -1363,7 +1363,7 @@ pub(crate) mod tests {
                 &path,
                 changed,
                 &stamp,
-                &SplitSpec::Time { at: 120 },
+                &SplitSpec::at(120),
                 "Suite",
                 None,
             )
@@ -1401,7 +1401,7 @@ pub(crate) mod tests {
             &path,
             note,
             &stamp,
-            &SplitSpec::Time { at: 120 },
+            &SplitSpec::at(120),
             "Suite",
             None,
         )
@@ -1576,7 +1576,7 @@ pub(crate) mod tests {
             &saved.path,
             note,
             &opened.stamp,
-            &SplitSpec::Time { at: 120 },
+            &SplitSpec::at(120),
             "Suite",
             chosen,
         )
