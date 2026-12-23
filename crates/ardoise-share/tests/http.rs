@@ -353,7 +353,7 @@ fn connections_that_sent_their_request_never_make_room() {
     }
     h.share.show_note(ardoise_share::NoteUpdate {
         full: note("n", 1),
-        append: None,
+        change: None,
     });
     assert_eq!(a.expect(), json(&note("n", 1)));
     assert_eq!(b.expect(), json(&note("n", 1)));
@@ -475,7 +475,7 @@ fn a_few_pcs_cannot_keep_the_projector_out() {
     }
     h.share.show_note(ardoise_share::NoteUpdate {
         full: note("n", 2),
-        append: None,
+        change: None,
     });
     assert_eq!(stream.expect(), json(&note("n", 2)));
 

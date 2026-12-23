@@ -9,7 +9,7 @@ use std::net::{Ipv4Addr, TcpStream};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ardoise_share::{LivePaper, NoteUpdate, Shown, ViewerGone};
+use ardoise_share::{LivePaper, NoteChange, NoteUpdate, Shown, ViewerGone};
 use common::*;
 
 const QUIET: Duration = Duration::from_millis(150);
@@ -17,14 +17,14 @@ const QUIET: Duration = Duration::from_millis(150);
 fn full(id: &str, strokes: usize) -> NoteUpdate {
     NoteUpdate {
         full: note(id, strokes),
-        append: None,
+        change: None,
     }
 }
 
 fn grown(id: &str, from: usize, to: usize) -> NoteUpdate {
     NoteUpdate {
         full: note(id, to),
-        append: Some(note_strokes(from, to)),
+        change: Some(NoteChange::Strokes(note_strokes(from, to))),
     }
 }
 
@@ -40,16 +40,16 @@ fn waiting_on_connect() {
 }
 
 #[test]
-fn note_full_then_append_and_late_joiners() {
+fn note_full_then_changes_and_late_joiners() {
     let h = Harness::start();
     let mut a = h.viewer();
     assert_eq!(a.expect(), waiting());
 
-    // Switching from another content always sends the whole note, even with `append`.
+    // Switching from another content always sends the whole note, even with a change.
     h.share.show_note(grown("n1", 0, 1));
     assert_eq!(a.expect(), json(&note("n1", 1)));
 
-    // Strokes added: `append` only.
+    // Strokes added: they go alone.
     h.share.show_note(grown("n1", 1, 3));
     assert_eq!(a.expect(), json(&note_strokes(1, 3)));
 
@@ -531,23 +531,28 @@ fn the_paper_of_a_live_page_freezes_with_the_pause() {
 }
 
 #[test]
-fn the_paper_of_a_live_page_waits_out_other_contents() {
+fn the_paper_of_a_live_page_goes_with_live_mode() {
     let h = Harness::start();
     let mut a = h.viewer();
     assert_eq!(a.expect(), waiting());
 
-    // Recorded, not sent, while live mode is not shown.
+    // Given while live mode is not shown: not sent, neither then nor when live mode comes.
     h.share.show_live_paper(live_paper(1));
     a.expect_silence(QUIET);
     h.share.show_live();
     expect_reset(&mut a);
+    a.expect_silence(QUIET);
+    h.share.show_live_paper(live_paper(1));
     expect_paper(&mut a, 1);
 
-    // Back from the note: told again after the snapshot, and a paper changed meanwhile likewise.
+    // Back from the note or the waiting screen, maybe for another lesson: not before it is given
+    // again, and not one that was made late.
     h.share.show_note(full("n1", 1));
     assert_eq!(a.expect(), json(&note("n1", 1)));
     h.share.show_live();
     expect_reset(&mut a);
+    a.expect_silence(QUIET);
+    h.share.show_live_paper(live_paper(1));
     expect_paper(&mut a, 1);
     h.share.show_waiting();
     assert_eq!(a.expect(), waiting());
@@ -555,7 +560,7 @@ fn the_paper_of_a_live_page_waits_out_other_contents() {
     a.expect_silence(QUIET);
     h.share.show_live();
     expect_reset(&mut a);
-    expect_paper(&mut a, 2);
+    a.expect_silence(QUIET);
 
     // Stopped: ignored.
     h.share.stop();

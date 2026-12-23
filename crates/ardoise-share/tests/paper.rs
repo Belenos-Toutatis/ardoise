@@ -206,10 +206,12 @@ fn only_the_paper_of_what_is_shown_can_be_fetched() {
     let cookie = h.cookie();
     *h.feed.frozen.lock().unwrap() = Some(snapshot_batch(0));
 
-    // Recorded, not shown: the waiting screen.
+    // Given on the waiting screen: ignored, then and when live mode comes.
     h.share.show_live_paper(paper(KEY, &png));
     assert_eq!(fetch(&h, &cookie, KEY).status, 404);
     h.share.show_live();
+    assert_eq!(fetch(&h, &cookie, KEY).status, 404);
+    h.share.show_live_paper(paper(KEY, &png));
     assert_eq!(fetch(&h, &cookie, KEY).status, 200);
 
     // A pause freezes the paper; the one made meanwhile is not shown yet, whatever is asked.
@@ -224,10 +226,12 @@ fn only_the_paper_of_what_is_shown_can_be_fetched() {
     // The editor's note: nothing of the sheet.
     h.share.show_note(NoteUpdate {
         full: note("n1", 1),
-        append: None,
+        change: None,
     });
     assert_eq!(fetch(&h, &cookie, "fedcba9876543210").status, 404);
+    assert!(let_go(&later));
     h.share.show_live();
+    h.share.show_live_paper(paper("fedcba9876543210", &later));
     assert_eq!(fetch(&h, &cookie, "fedcba9876543210").status, 200);
 
     // A plain page: nothing.
