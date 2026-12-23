@@ -1710,11 +1710,11 @@ write it.
 **Split** detaches part of the note into a new note, either:
 
 - **At an instant**: drag the **Instant of the split** along the timeline; everything written from there on moves to the
-  new note (suggested title: "… (continued)"). The strokes concerned are coloured.
+  new note (suggested title: "… (continued)"). What leaves is coloured.
 - **By zone**: draw on the page, like with the lasso, the zone to detach (suggested title: "… (excerpt)").
 
-Ardoise tells you how many strokes stay and how many go, and lets you change the **Title of the new note**. Each note
-must keep at least one stroke.
+Ardoise tells you how many items (strokes, texts, equations) stay and how many go, and lets you change the **Title of the
+new note**. Each note must keep at least one stroke, text or equation; a bookmark goes with its side but is not enough.
 
 ### Back to the original
 

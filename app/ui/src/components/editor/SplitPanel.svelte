@@ -98,7 +98,9 @@
       {/if}
     {/if}
 
-    <p class="small split-counts" aria-live="polite">{t('editor.split.counts', { kept: preview.keptCount, moved: preview.movedCount })}</p>
+    {#if mode === 'time' || hasZone}
+      <p class="small split-counts" aria-live="polite">{t('editor.split.counts', { kept: preview.keptCount, moved: preview.movedCount })}</p>
+    {/if}
     {#if nothing}
       <p class="small error" role="status">{t('editor.split.nothing')}</p>
     {/if}

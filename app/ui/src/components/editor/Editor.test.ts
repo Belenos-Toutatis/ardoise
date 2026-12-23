@@ -1226,7 +1226,7 @@ describe('note editor: split, copy image and export', () => {
     expect(target.querySelector('.split-time')?.textContent).toContain('0:00.1');
     expect(moved(target)).toHaveLength(3);
     expect(kept(target)).toHaveLength(2);
-    expect(target.querySelector('.split-counts')?.textContent).toBe('Traits qui restent ici : 2 · traits qui partent : 3');
+    expect(target.querySelector('.split-counts')?.textContent).toBe('Éléments qui restent ici : 2 · éléments qui partent : 3');
     expect(titleField(target).value).toBe('Cours de physique (suite)');
 
     // Moving the slider moves the highlight: past the demo strokes only the drawn one leaves.

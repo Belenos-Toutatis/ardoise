@@ -1834,11 +1834,12 @@ ce que vous écrivez au stylet, à la souris ou au doigt apparaît pendant que v
 **Découper** détache une partie de la note dans une nouvelle note, au choix :
 
 - **À un instant** : faites glisser l'**Instant de la découpe** sur la ligne du temps ; tout ce qui a été écrit à partir
-  de là passe dans la nouvelle note (titre proposé : « … (suite) »). Les traits concernés sont en couleur.
+  de là passe dans la nouvelle note (titre proposé : « … (suite) »). Ce qui part est en couleur.
 - **Selon une zone** : tracez sur la page, comme avec le lasso, la zone à détacher (titre proposé : « … (extrait) »).
 
-Ardoise indique combien de traits restent et combien partent, et vous laisse changer le **Titre de la nouvelle note**.
-Chaque note doit garder au moins un trait.
+Ardoise indique combien d'éléments (traits, textes, équations) restent et combien partent, et vous laisse changer le
+**Titre de la nouvelle note**. Chaque note doit garder au moins un trait, un texte ou une équation ; un signet va avec son
+côté mais ne suffit pas.
 
 ### Revenir à l'original
 
