@@ -555,9 +555,11 @@ and the stroke in progress are lost.
   teacher looks, in time with its ink, and synced. If the library cannot be written, an `.opus` copy in `narration-backup`
   (`narration.rs`). Typed errors (`LiveError::NarrationKeptApart`, `NarrationLost`) and sentences saying where the sound is:
   `narrationTooLong`, `narrationUnreadable` (`message` = the path), `narrationNotKept`. They come back through `narration_stop`, which
-  `LiveView` shows, and `LiveStopped.narration` for a recording stopped by `live_stop`. Other pages of the recording still get
-  their pieces (`give_to_hub`), and pieces of one page too far apart for a track stay apart (`merge_by_page`). `live_start` and
-  `live_resume` have no way to say it (a recording still running there is a race): `live-backup.log` only.
+  `LiveView` shows, `LiveStopped.narration` for a recording stopped by `live_stop`, and `LiveStarted.previousNarration` for one
+  that a new session (`live_start`, `live_resume`) found still running or being encoded. Other pages of the recording still get
+  their pieces (`give_to_hub`), and pieces of one page too far apart for a track stay apart (`merge_by_page`). A sound that no
+  note could take stays in the file of the recording, announced in the library (`media.md`, "A recording is on the disk while it
+  runs").
 - **Layers.** New ink goes on the last visible layer. Every layer hidden: the page gets a new visible layer (named like any
   new one) when it is seeded, which is no change until something is written on it; none is shown (one may hold the answers).
 - **Blackboard.** Each page keeps the paper to give back (`paper_before_board`). A slate sheet has slate as its own paper: turning
@@ -587,13 +589,16 @@ window calls `exit(0)` on `WM_ENDSESSION`, so the unattached narration and up to
   `SESSION_END_BUDGET` (4 s; Windows allows about 5, assumed, not measured). Tao's window is subclassed too, by class name
   (`Tao Thread Event Target`, tao 0.37.2): nothing says the main window hears first, and the subclass runs before tao's procedure.
 - **Order** (`close_at_session_end`), what loses least if the process ends halfway: the pages (stroke in progress included, a backup
-  copy for what the library refuses), then a WAV copy of the recording under way (a plain write, 345 MB per hour: encoding hours of
-  sound takes far longer than the budget), then its pages as usual, written again, and the copy removed. Last the tablet.
+  copy for what the library refuses), then the file of the recording under way completed (it is written as the recording goes, so
+  only its last seconds are missing: `media.md`, "A recording is on the disk while it runs"; encoding hours of sound takes far longer
+  than the budget), then its pages as usual, written again, and the file removed. Last the tablet. The main window closing takes the
+  same order (`main_window_closed`), with 10 s. A recording of the editor has its file completed, and blocks the shutdown like
+  live mode does.
 - **Tested** without a shutdown: the order, the copy, the budget (`run_within`), and the window procedure on real hidden windows with
   messages sent as Windows sends them (answers, critical, the end called off, once for two windows). **Not tested**: a real shutdown,
   how long Windows really waits, in which order it tells the windows, and that the class name still matches after an upgrade of tao
-  (the main window's route remains, should tao's window be told second). A WAV copy left by an end that came too soon is named in
-  `live-backup.log`; nothing offers it at the next start.
+  (the main window's route remains, should tao's window be told second). The sound left in its file by an end that came too soon is
+  announced in the library at the next start.
 
 **Paper, as built.** Ordinary pages are plain paper and pay nothing: the same `render_background` as before, no key, no
 message, no thread.

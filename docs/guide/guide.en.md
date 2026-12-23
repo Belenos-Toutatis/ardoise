@@ -233,8 +233,8 @@ with two `ardoise.toml` files) can, on the other hand, run side by side. The com
 These folders belong to each computer and are never in your library or in Nextcloud, under `%LOCALAPPDATA%\Ardoise`:
 WebView2's folder (`webview`), the thumbnails (`thumbnails`), the recognised text used by search (`handwriting`), the
 OpenH264 encoder if you downloaded it (`codecs`), and three folders of *backup copies* (`drafts` for the changes of a
-note not saved yet, see chapter 8, `live-backup` for live pages that could not be written, `narration-backup` for a
-narration that could not be added to its note). WebView2's folder, the thumbnails and the recognised text rebuild
+note not saved yet, see chapter 8, `live-backup` for live pages that could not be written, `narration-backup` for
+the sound of a recording under way, or that could not be added to its note, see chapter 9). WebView2's folder, the thumbnails and the recognised text rebuild
 themselves; delete the backup copies only after making sure you no longer need them.
 
 ## 3. First start
@@ -654,7 +654,9 @@ mode**, below).
 - **Latency**: the time between the computer receiving a point and drawing it, measured and shown (target: under
   30 ms).
 - **Record the narration** (**Sound** tab): talk during the session; the sound is cut page by page and saved with each note, and the
-  note's replay plays it (chapter 9).
+  note's replay plays it (chapter 9). After a long lesson, the sound takes a minute or two to reach its notes: **Finish** and
+  the window's X wait for it, and Ardoise says so. If you are in a hurry, **Close now** closes Ardoise at once: the sound
+  stays in its file (chapter 9). If the microphone no longer gives any sound, a notice says so, whatever tab is open.
 
 The *tablet's button* does, during live mode, what the **Tablet button in live mode** option says (new page or new
 layer). A new layer is created on top and receives the tablet's writing at once; the computer stays on its own layer.
@@ -1820,6 +1822,14 @@ same result).
 
 In live mode, **Record the narration** records the sound during the session, cut page by page.
 
+*If the recording is interrupted* (Ardoise closed too early, a flat battery, Windows shutting down), the sound is not
+lost. During any recording, Ardoise writes a copy of it every few seconds, on this computer, in the folder
+`%LOCALAPPDATA%\Ardoise\narration-backup` (never in your library or in Nextcloud). It takes about 350 MB an hour and goes
+away by itself as soon as the sound is in its note, or when you cancel the recording. If it is left behind, the library
+says so: "Microphone recordings that did not reach their note: N", with the date, the length and the file, a sound in
+WAV or Opus format. For each one: **Show in File Explorer**, **Stop mentioning it** (the file stays where it is) or
+**Delete** (Ardoise asks first). When the disk is full, the recording goes on, but without this copy.
+
 A recording lasts 4 hours at most (a recording left running at the end of a lesson, for instance): it then stops by
 itself and is saved as with **Stop and save**, and Ardoise says so ("The recording stopped by itself: it reached its
 longest length (4 hours).").
@@ -2181,7 +2191,8 @@ of every component used, with its licence.
 | Live pages could not be saved | They stay in memory. Check the library folder (space, permissions, sync); a backup copy is written to `%LOCALAPPDATA%\Ardoise\live-backup`. |
 | "Ardoise closed without saving some changes" (library banner), or a "Recovered changes" window | Ardoise stopped before you saved. Open the note again and recover the changes (chapter 8). |
 | "Unreadable files: N" | Ardoise cannot read these files and has not changed them; the reason is written next to each one (chapters 2 and 7). |
-| Windows says "Ardoise is preventing shutdown" | Live mode is running: what was written is saved, and you can shut down; or a note has unsaved changes: go back to Ardoise and save, or shut down anyway (the backup copy is already written, chapter 8). |
+| The library mentions "Microphone recordings that did not reach their note" | Ardoise was interrupted during a recording, or no note could take the sound: it is in the file shown, see chapter 9 (Narration). |
+| Windows says "Ardoise is preventing shutdown" | Live mode is running: what was written is saved, and you can shut down; or a sound is being recorded: stop it in Ardoise, or shut down anyway (the sound stays in a file, chapter 9); or a note has unsaved changes: go back to Ardoise and save, or shut down anyway (the backup copy is already written, chapter 8). |
 | "Ardoise did not find Wacom Inkspace on this computer" | Click **Choose a folder…** and give Inkspace's `LocalState` folder or a copy (chapter 11). If Ardoise says to close Inkspace, close it and try again. |
 | The other computer cannot connect to the share | Same network? Address typed with `http://` and the port? Windows firewall allowed for this network (**Private networks**, or the network set to **Private**)? See "Showing the sheet on another computer of the network", chapter 6. |
 | "This site can't provide a secure connection" on the other computer or the phone | The browser opened the address with `https://`, often by completing it on its own. Ardoise's share uses `http://` (it stays on the local network, protected by the code): change the address to `http://…`. |
