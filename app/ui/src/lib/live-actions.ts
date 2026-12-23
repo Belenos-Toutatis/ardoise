@@ -21,18 +21,20 @@ export interface LiveActions {
   onerror: (error: unknown) => void;
   /** Clears the marks written over the presentation (only that window has any). */
   clearMarks?: () => void;
-  /** « Clear the page » went through and there was ink on it: the window offers to undo it. */
+  /** « Clear the page » went through and took strokes that can come back: the window offers to undo it. */
   onCleared?: () => void;
 }
 
 export function sendCommand(actions: LiveActions, kind: LiveCommandKind): void {
   if (kind === 'clearPage') {
     const { live } = actions;
-    const hadInk = live.strokeCount > 0 || live.current !== null;
+    // What the clearing takes and can give back: the finished strokes of the visible layers. The ink of a hidden
+    // layer stays, and a stroke in progress goes for good.
+    const takes = live.strokes.some((stroke) => live.layers[stroke.layer]?.visible !== false);
     actions.commands
       .liveCommand({ kind })
       .then(() => {
-        if (hadInk) actions.onCleared?.();
+        if (takes) actions.onCleared?.();
       })
       .catch(actions.onerror);
     return;
