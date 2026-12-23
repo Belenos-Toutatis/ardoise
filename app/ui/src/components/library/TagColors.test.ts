@@ -33,6 +33,31 @@ async function pick(within: Element, colorName: string) {
 }
 
 describe('tag colours', () => {
+  it('keeps the whole palette inside the tags dialog, wherever the tag is', async () => {
+    ui = await renderHome();
+    await ui.choose('Cours de physique', 'Étiquettes…');
+    const dialog = document.querySelector<HTMLElement>('.modal')!;
+    dialog.style.setProperty('overflow-x', 'auto');
+    const box = (left: number, width: number) => ({ left, right: left + width, width, top: 0, bottom: 100, height: 100, x: left, y: 0, toJSON: () => ({}) });
+    let palette = { left: 0, width: 190 };
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === dialog) return box(330, 540);
+      return this.classList.contains('tag-color-palette') ? box(palette.left, palette.width) : box(0, 0);
+    });
+    const entry = dialog.querySelector('.tag-entry')!;
+    const shiftFor = async (left: number) => {
+      palette = { left, width: 190 };
+      await ui!.click(entry.querySelector('.tag-color-trigger'));
+      const shift = entry.querySelector<HTMLElement>('.tag-color-palette')!.style.getPropertyValue('--shift');
+      await ui!.click(entry.querySelector('.tag-color-trigger'));
+      return shift;
+    };
+    // A short tag at the start of a row: its palette would start left of the dialog.
+    expect(await shiftFor(238)).toBe('100px');
+    expect(await shiftFor(500)).toBe('0px');
+    expect(await shiftFor(700)).toBe('-28px');
+  });
+
   it('are chosen in the sidebar and shown on the cards, the sidebar and the tags panel', async () => {
     ui = await renderHome();
     const row = sidebarTag('physique').closest('.nav-row')!;
