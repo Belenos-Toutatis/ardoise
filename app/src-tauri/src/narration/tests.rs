@@ -1621,7 +1621,7 @@ fn a_killed_process_leaves_its_recording_and_the_next_one_announces_it() {
     let file = left[0].file.clone();
     settle_kept_in(&next, &file, KeptAction::Keep).unwrap();
     assert_eq!(kept_recordings_in(&next), []);
-    assert_eq!(names(backup.path()), [file.clone()]);
+    assert_eq!(names(backup.path()), std::slice::from_ref(&file));
     settle_kept_in(&next, &file, KeptAction::Delete).unwrap();
     assert_eq!(names(backup.path()), [file], "no longer ours to remove");
     let action: KeptAction = serde_json::from_value(json!("delete")).unwrap();
@@ -1689,7 +1689,7 @@ fn only_a_sound_nobody_has_in_hand_is_announced() {
     let stale = StopRequest {
         stamp: Some(FileStamp {
             len: 1,
-            ..saved.stamp.clone()
+            ..saved.stamp
         }),
         ..keep()
     };

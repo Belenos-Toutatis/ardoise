@@ -122,6 +122,13 @@ impl KeptSound {
         &self.sound
     }
 
+    /// Writes `label` if it could not be before (the disk was full).
+    fn label_again(&mut self, label: &Label) {
+        if self.label.is_none() {
+            self.label = write_label(&label_path(&self.sound), label).ok();
+        }
+    }
+
     /// Removes the file: its sound is safe elsewhere, or not wanted.
     pub fn remove(self) {
         // Under the label's lock, for nobody to announce it meanwhile.
@@ -249,6 +256,7 @@ impl Recording {
         let Some(growing) = &mut self.growing else {
             return Ok(());
         };
+        growing.kept.label_again(&self.label);
         let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
         let start = WAV_HEADER_LEN + self.written * 2;
         let end = self.written + samples.len();

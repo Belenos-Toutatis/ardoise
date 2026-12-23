@@ -24,8 +24,10 @@ fn wav_samples(path: &Path) -> Vec<i16> {
     let counted = u32::from_le_bytes(bytes[40..44].try_into().unwrap());
     assert_eq!(bytes[..44], wav_header(1, counted));
     bytes[44..44 + counted as usize]
-        .chunks_exact(2)
-        .map(|b| i16::from_le_bytes([b[0], b[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| i16::from_le_bytes(*b))
         .collect()
 }
 
@@ -354,4 +356,27 @@ fn the_keeper_writes_as_the_sound_comes_and_lets_the_recorder_go() {
     let recording = keeper.finish();
     assert!(begun.elapsed() < Duration::from_secs(20));
     assert!(recording.growing.is_none());
+}
+
+#[test]
+fn a_label_that_could_not_be_written_is_written_with_the_next_samples() {
+    let dir = tempfile::tempdir().unwrap();
+    let label = Label::now(Origin::Live, None);
+    let mut first = Recording::new(dir.path().to_owned(), label.clone());
+    first.append(&ramp(0, 100)).unwrap();
+    let path = first.growing.as_ref().unwrap().kept.path().to_owned();
+    first.discard();
+
+    // A folder in the way of the label: the sound is written all the same.
+    fs::create_dir(label_path(&path)).unwrap();
+    let mut recording = Recording::new(dir.path().to_owned(), label);
+    recording.append(&ramp(0, 100)).unwrap();
+    assert_eq!(wav_samples(&path), ramp(0, 100));
+    fs::remove_dir(label_path(&path)).unwrap();
+    recording.append(&ramp(100, 100)).unwrap();
+    assert_eq!(left_behind(dir.path()), [], "still in hand");
+    drop(recording);
+    let left = left_behind(dir.path());
+    assert_eq!(left.len(), 1);
+    assert_eq!(Path::new(&left[0].path), path);
 }
