@@ -278,6 +278,7 @@
         class="nav-item"
         class:drop={dropTarget === placeKey(binderPlace(node.path))}
         data-binder={node.path}
+        title={node.name}
         aria-current={current(view)}
         onclick={() => lib.setView(view)}
         ondragover={(event) => {

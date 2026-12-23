@@ -163,6 +163,8 @@ describe('the menu of a binder', () => {
   it('opens at the pointer on a right click, under its button for the Menu key', async () => {
     const view = await ready();
     const row = view.q('[data-binder="Perso"]')!;
+    // A name too long for the sidebar is still read whole in its tooltip.
+    expect(row.title).toBe('Perso');
     const event = rightClick(row, 80, 400);
     await view.settle();
     expect(event.defaultPrevented).toBe(true);

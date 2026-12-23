@@ -480,6 +480,21 @@
     font-size: 0.85rem;
   }
 
+  /* The narrow side panel (SidePanel.svelte): the chosen layer's arrows go to a second line, or its name has no room. */
+  @media (max-width: 900px) {
+    .layer.layer-chosen {
+      flex-wrap: wrap;
+    }
+
+    .layer-chosen .layer-name {
+      min-width: 6rem;
+    }
+
+    .order {
+      margin-left: auto;
+    }
+  }
+
   .add {
     align-self: flex-start;
     padding: 0.25rem 0.6rem;
