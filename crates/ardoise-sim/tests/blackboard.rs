@@ -1867,6 +1867,54 @@ fn both_known(library: &Path) -> (SimTablet, SimBoard) {
     (tablet, board)
 }
 
+/// Both tablets known, the blackboard connected last and off again: a live run that waits takes the
+/// Slate's new orientation with the Slate's own drawing area, not with the blackboard's, which the
+/// status still shows.
+#[test]
+fn the_slates_orientation_set_while_live_mode_waits_comes_with_the_slates_size() {
+    let _report = common::report("two tablets: the Slate turned while live mode waits for it");
+    let library = new_library();
+    let (tablet, board) = both_known(library.path());
+    board.power_on();
+    let mut run = Running::start(
+        vec![
+            SimDevice::Slate(tablet.clone()),
+            SimDevice::Board(board.clone()),
+        ],
+        library.path(),
+        TabletOptions::default(),
+        Arc::new(ardoise_sim::SimHooks::for_board(board.clone())),
+        store_with(|_| Ok(())),
+    );
+    run.wait(|s| s.connection == Connection::Connected && s.active == Some(TabletKind::Blackboard));
+    board.power_off();
+    let status = run.wait(|s| s.connection == Connection::Searching);
+    let last = status.device.as_ref().unwrap();
+    assert_eq!(last.kind, TabletKind::Blackboard, "still the last one seen");
+
+    let (sender, inputs) = mpsc::channel();
+    run.service.start_live(Box::new(ChannelSink(sender)));
+    records_until(&inputs, |i| *i == LiveInput::State(LiveState::Waiting));
+    let config = tablet.config();
+    for orientation in [Orientation::LandscapeFlipped, Orientation::PortraitLeft] {
+        run.service.set_options(TabletOptions {
+            orientation,
+            ..TabletOptions::default()
+        });
+        let (told, _) = records_until(&inputs, |i| matches!(i, LiveInput::Reoriented { .. }));
+        assert_eq!(
+            told,
+            LiveInput::Reoriented {
+                width: config.width,
+                height: config.height,
+                orientation,
+            }
+        );
+    }
+    run.service.stop_live();
+    run.service.shutdown();
+}
+
 #[test]
 fn while_a_live_run_waits_for_its_tablet_no_other_tablet_is_registered_or_added() {
     let _report = common::report("live mode keeps its tablet: registering and adding wait");

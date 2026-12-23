@@ -14,7 +14,10 @@ use ardoise_core::format::NoteFile;
 use ardoise_core::library::Library;
 use ardoise_core::note::{A4_LANDSCAPE, Note, PageSize};
 use ardoise_core::settings::{BoardPosition, LiveButton, Orientation, SettingsStore};
-use ardoise_device::identity::{self, BLACKBOARD_FORMAT, BLACKBOARD_PROTOCOL, BlackboardRecord};
+use ardoise_device::identity::{
+    self, BLACKBOARD_FORMAT, BLACKBOARD_PROTOCOL, BlackboardRecord, DEVICE_FORMAT, DeviceRecord,
+    HostId,
+};
 use ardoise_device::pages::{BLACKBOARD_PAGE, board_page, orient_board};
 use ardoise_device::service::{
     Connection, ServiceConfig, ServiceHooks, TabletOptions, TabletService,
@@ -32,6 +35,7 @@ use crate::library::blank_note;
 use crate::library::tests::library;
 use crate::tablet::{
     TabletRuntime, board_position_allowed, tablet_set_board_position_in, tablet_set_options_in,
+    tablet_set_orientation_in,
 };
 
 use BoardPosition::{ButtonsBottom, ButtonsLeft, ButtonsRight, ButtonsTop};
@@ -140,6 +144,16 @@ impl Stack {
     /// The blackboard known, set to `set`, a hand on it writing `script` whenever live mode
     /// starts; `real_time`: the blackboard follows the computer's clock (else its own virtual one).
     fn new(set: BoardPosition, script: PenScript, real_time: bool) -> Stack {
+        Stack::beside(None, set, script, real_time)
+    }
+
+    /// The same, `slate` known too, and never switched on.
+    fn beside(
+        slate: Option<&DeviceRecord>,
+        set: BoardPosition,
+        script: PenScript,
+        real_time: bool,
+    ) -> Stack {
         let settings = tempfile::tempdir().unwrap();
         let context = AppContext {
             store: Ok(SettingsStore::locate(
@@ -176,6 +190,9 @@ impl Stack {
             },
         )
         .unwrap();
+        if let Some(slate) = slate {
+            identity::save(library.root(), slate).unwrap();
+        }
         let service = TabletService::start(
             ServiceConfig {
                 library: Some(library.root().to_owned()),
@@ -385,12 +402,45 @@ fn the_switch_turns_the_page_and_its_ink_and_what_follows_comes_upright() {
     }
 }
 
+/// The computer's pen writes a "Γ" as large as the Slate's page on the first page: up on the left,
+/// then right along the top.
+fn gamma_on_the_computer(hub: &LiveHub) {
+    let gamma: [[(f64, f64); 2]; 2] = [
+        [(500.0, 21_000.0), (500.0, 600.0)],
+        [(500.0, 600.0), (29_000.0, 600.0)],
+    ];
+    for (stroke, ends) in (1..).zip(gamma) {
+        let samples = ends
+            .iter()
+            .map(|&(x, y)| ComputerSample {
+                x,
+                y,
+                p: 0.5,
+                ms: 0.0,
+            })
+            .collect();
+        let begin = ComputerPenInput::Begin {
+            stroke,
+            page_index: 0,
+            style: LiveStyle::default(),
+            samples,
+            now: 0.0,
+        };
+        assert!(hub.computer_pen(begin).unwrap());
+        let end = ComputerPenInput::End {
+            stroke,
+            samples: Vec::new(),
+            now: 0.0,
+        };
+        assert!(hub.computer_pen(end).unwrap());
+    }
+}
+
 /// The teacher writes with the computer's pen on the page of a session made for the Slate (A4) before
 /// the blackboard streams: the page takes the blackboard's shape, that ink stays upright on it, what
 /// the hand then writes on the blackboard is beside it, upright too, and so is the note.
 #[test]
 fn ink_from_before_the_blackboard_streams_stays_upright_on_its_page() {
-    let style = LiveStyle::default();
     for held in [ButtonsBottom, ButtonsLeft, ButtonsTop, ButtonsRight] {
         let stack = Stack::new(held, gamma(held), false);
         let options = StartOptions {
@@ -400,36 +450,7 @@ fn ink_from_before_the_blackboard_streams_stays_upright_on_its_page() {
         let Start::New { sink, .. } = stack.hub.start(options).unwrap() else {
             panic!("a session is already running");
         };
-        // A "Γ" as large as the page: up on the left, then right along the top.
-        let gamma: [[(f64, f64); 2]; 2] = [
-            [(500.0, 21_000.0), (500.0, 600.0)],
-            [(500.0, 600.0), (29_000.0, 600.0)],
-        ];
-        for (stroke, ends) in (1..).zip(gamma) {
-            let samples = ends
-                .iter()
-                .map(|&(x, y)| ComputerSample {
-                    x,
-                    y,
-                    p: 0.5,
-                    ms: 0.0,
-                })
-                .collect();
-            let begin = ComputerPenInput::Begin {
-                stroke,
-                page_index: 0,
-                style,
-                samples,
-                now: 0.0,
-            };
-            assert!(stack.hub.computer_pen(begin).unwrap());
-            let end = ComputerPenInput::End {
-                stroke,
-                samples: Vec::new(),
-                now: 0.0,
-            };
-            assert!(stack.hub.computer_pen(end).unwrap());
-        }
+        gamma_on_the_computer(&stack.hub);
         stack
             .runtime
             .with_service(move |service| service.start_live(Box::new(sink)))
@@ -446,6 +467,68 @@ fn ink_from_before_the_blackboard_streams_stays_upright_on_its_page() {
         assert_eq!(notes[0].strokes.len(), 4, "{case}");
         upright(&notes[0], &format!("{case}: the note"));
     }
+}
+
+/// Both tablets known, the blackboard connected last and now off, live mode waiting for the Slate:
+/// the Slate's position buttons turn its own page. The page never takes the blackboard's size, and
+/// what the computer's pen wrote on it is neither moved nor reduced.
+#[test]
+fn the_slate_turned_while_live_mode_waits_for_it_keeps_its_own_page() {
+    let slate = DeviceRecord {
+        format: DEVICE_FORMAT,
+        uuid: HostId([0x89, 0xea, 0x78, 0x88, 0xff, 0xcb]),
+        address: "E2:43:03:67:0E:01".into(),
+        name: "Bamboo Slate".into(),
+        protocol: "slate".into(),
+        width: 29_700,
+        height: 21_600,
+        registered: "2026-10-24T14:03:12+02:00".into(),
+        extra: Default::default(),
+    };
+    let page = PageSize {
+        width: slate.width,
+        height: slate.height,
+    };
+    let stack = Stack::beside(Some(&slate), ButtonsBottom, gamma(ButtonsBottom), false);
+    stack.board.power_off();
+    stack.wait_for_service("the blackboard gone", |_, connection| {
+        connection == Connection::Searching
+    });
+    let options = StartOptions {
+        size: page,
+        ..stack.start_options()
+    };
+    let Start::New { sink, .. } = stack.hub.start(options).unwrap() else {
+        panic!("a session is already running");
+    };
+    stack
+        .runtime
+        .with_service(move |service| service.start_live(Box::new(sink)))
+        .unwrap();
+    gamma_on_the_computer(&stack.hub);
+    let written = stack.strokes(2);
+
+    let hold = |orientation: Orientation| {
+        tablet_set_orientation_in(&stack.runtime, &stack.context, orientation).unwrap();
+        stack.wait_for_service("the Slate turned", |options, _| {
+            options.orientation == orientation
+        });
+        stack.hub.snapshot().page
+    };
+    let flipped = hold(Orientation::LandscapeFlipped);
+    assert_eq!(flipped.page, page);
+    assert_eq!(points(&flipped.strokes), points(&written));
+    let upright_page = hold(Orientation::PortraitLeft);
+    assert_eq!(
+        (upright_page.page.width, upright_page.page.height),
+        (page.height, page.width)
+    );
+    let back = hold(Orientation::Landscape);
+    assert_eq!(back.page, page);
+    assert_eq!(points(&back.strokes), points(&written));
+    let notes = stack.stop();
+    assert_eq!(notes[0].page, page);
+    assert_eq!(points(&notes[0].strokes), points(&written));
 }
 
 /// The library folder is renamed during a lesson, then a problem of the tablet has its log written:
