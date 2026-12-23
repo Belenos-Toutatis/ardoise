@@ -1650,6 +1650,7 @@
     "dot": {
       "warn": "a layer in use is hidden",
       "rec": "recording",
+      "fault": "recording, but no sound comes from the microphone",
       "live": "projecting or sharing"
     },
     "help": {
@@ -1772,6 +1773,8 @@
     },
     "pending": {
       "title": "Recording on hold",
+      "from": "It was made in the note “{name}”.",
+      "replaceQuestion": "This note already has a narration ({duration}). Replace it with the recording on hold?",
       "message": "The narration could not be added to the note, but it is kept. Fix the problem (for example by reopening the note or saving a copy), then try again.",
       "messageElsewhere": "A recording could not be added to its note, but it is kept. Open a note in the editor to try again (Replay, then Record a narration), or discard it.",
       "retry": "Try again",

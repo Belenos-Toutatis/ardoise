@@ -402,7 +402,7 @@
 
   // Replay mode.
   const player = new ReplayPlayer();
-  const recorder = new NarrationRecorder();
+  const recorder = new NarrationRecorder(api, ({ key, params }) => showNotice(t(key, params), true));
   let replaying = $state(false);
   /** The narration stored in the note (told when it opens, read again after a recording or a deletion). */
   let narration = $state.raw<NarrationInfo | null>(null);
@@ -526,7 +526,7 @@
   const paperDark = $derived(doc ? isDarkPaper(doc.note.background.paper) : false);
   /** The split panel is open or a replay runs: the tabs that edit the note are disabled. */
   const locked = $derived(split !== null || replaying);
-  /** The rail's badges (docs/design/side-panel.md, §4): layers, a layer in use hidden, recording, a share running. */
+  /** The rail's badges (docs/design/side-panel.md, §4): layers, a layer in use hidden, recording (or its microphone giving no sound), a share running. */
   const badges = $derived.by((): SideBadges => {
     const layers = doc?.note.layers ?? [];
     return {
@@ -534,7 +534,7 @@
         count: doc ? layers.length : undefined,
         dot: doc && layerWarnings(layers, doc.activeLayer).length > 0 ? 'warn' : undefined,
       },
-      sound: { dot: recorder.phase === 'recording' ? 'rec' : undefined },
+      sound: { dot: recorder.trouble ? 'fault' : recorder.phase === 'recording' ? 'rec' : undefined },
       projection: { dot: share.status.active || pageProjection.presentation ? 'live' : undefined },
     };
   });
@@ -1033,6 +1033,8 @@
   /** The sound kept in memory went into the note with it: it is the note's narration now. */
   function soundSaved(staged: { key: string }) {
     if (stagedNarration?.key === staged.key) stagedNarration = null;
+    // The replay may be playing the one it replaced.
+    dropNarrationSound();
     void loadNarration();
   }
 
@@ -2663,6 +2665,9 @@
     }, null);
     if (!saved) return;
     recordOpen = false;
+    // As at the stop of a recording: a sound kept for the next save would overwrite this one.
+    await dropStaged();
+    dropNarrationSound();
     showNotice(t('narration.record.saved', { duration: clock(saved.durationMs) }));
     await loadNarration();
   }

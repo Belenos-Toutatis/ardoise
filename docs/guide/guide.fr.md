@@ -1914,10 +1914,11 @@ que la note contient déjà.
    remplacer par ce nouvel enregistrement ? » avec **Remplacer** ou **Garder l'ancienne** (rien n'est alors enregistré).
    La même question est posée dans le mode **Pendant une relecture** (qui remplaçait jusqu'ici en le disant seulement).
 3. Parlez et écrivez : « Écrivez : vos traits suivent le son. » Un point rouge marque l'onglet **Son**.
+   Il devient *orange* quand aucun son ne vient du micro (débranché, bloqué par Windows), et un message dit pourquoi.
 4. **Arrêter et enregistrer** : la note est *enregistrée aussitôt*, avec le son et ce que vous avez écrit (« Son enregistré
    (…) avec vos traits. »). **Annuler** jette le son et *garde les traits*. Si l'enregistrement de la note échoue (elle a
-   changé sur un autre PC), le son reste en mémoire (« Le son est gardé en mémoire… »), le bandeau habituel propose de
-   recharger ou d'**Enregistrer comme copie**, et la copie reçoit le son aussi. Recharger la note, ou choisir de ne pas
+   changé sur un autre PC), le son reste en mémoire (« Le son est gardé en mémoire… »), le bandeau habituel propose
+   d'**Enregistrer comme copie**, et la copie reçoit le son aussi. Recharger la note, ou choisir de ne pas
    l'enregistrer, abandonne ce son.
 
 Ce qui se passe pendant l'enregistrement :
@@ -1941,6 +1942,11 @@ relecture et dans la vidéo. Sans la narration, la relecture est inchangée.
 vous laisse raconter pendant que le tracé défile. La narration suit la vitesse et les temps morts de la relecture au moment
 où vous la démarrez. **Lancer la relecture** (dans l'onglet **Son**, hors relecture) la démarre. *Enregistrez la note
 (`Ctrl + S`) avant* : le son est ajouté à la note telle qu'elle est sur le disque.
+
+Si ce son ne peut pas être ajouté à la note (elle a changé sur un autre PC, par exemple), il n'est pas perdu :
+**Enregistrement en attente** dit dans quelle note il a été fait et propose **Réessayer** ou **Abandonner
+l'enregistrement**. **Réessayer** l'ajoute à la note *ouverte à ce moment-là* ; si elle a déjà une narration, Ardoise
+demande d'abord s'il faut la remplacer.
 
 Dans les deux modes, **Lire avec la narration** rejoue tracé et son ensemble, et **Supprimer la narration** l'enlève.
 

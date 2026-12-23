@@ -1784,11 +1784,12 @@ holds.
 2. **Start**. If the note already has a narration, Ardoise first asks: "This note already has a narration (…). Replace it
    with this new recording?" with **Replace** or **Keep the old one** (nothing is then recorded). The same question is
    asked in the **During a replay** mode (which used to replace by merely saying so).
-3. Talk and write: "Write: your strokes follow the sound." A red dot marks the **Sound** tab.
+3. Talk and write: "Write: your strokes follow the sound." A red dot marks the **Sound** tab. It
+   turns *orange* when no sound comes from the microphone (unplugged, blocked by Windows), and a message says why.
 4. **Stop and save**: the note is *saved at once*, with the sound and what you wrote ("Sound saved (…) with your
    strokes."). **Cancel** throws the sound away and *keeps the strokes*. If saving the note fails (it changed on another
-   PC), the sound stays in memory ("The sound is kept in memory…"), the usual banner offers to reload or to **Save as a
-   copy**, and the copy gets the sound too. Reloading the note, or choosing not to save it, drops that sound.
+   PC), the sound stays in memory ("The sound is kept in memory…"), the usual banner offers to **Save as a copy**,
+   and the copy gets the sound too. Reloading the note, or choosing not to save it, drops that sound.
 
 What happens during the recording:
 
@@ -1811,6 +1812,10 @@ Without the narration, the replay is unchanged.
 while the stroke is drawn. The narration follows the replay's speed and dead-time setting at the moment you start it.
 **Start the replay** (in the **Sound** tab, outside a replay) starts it. *Save the note (`Ctrl + S`) first*: the sound is
 added to the note as it is on disk.
+
+If this sound cannot be added to the note (it changed on another PC, for instance), it is not lost: **Recording on
+hold** says which note it was made in and offers **Try again** or **Discard the recording**. **Try again** adds it to the
+note *open at that moment*; if that note already has a narration, Ardoise first asks whether to replace it.
 
 In both modes, **Play with narration** replays stroke and sound together, and **Delete the narration** removes it.
 

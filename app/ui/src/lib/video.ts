@@ -124,6 +124,8 @@ export interface NarrationStatus {
    * into a note, or discard it.
    */
   pending: boolean;
+  /** The name (file name without its extension) of the note the pending recording was made for; absent without one. */
+  pendingFrom?: string;
 }
 
 export interface NarrationSaved {

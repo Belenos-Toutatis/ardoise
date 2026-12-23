@@ -99,7 +99,7 @@ export type SideWhere = 'editor' | 'live';
 export type SideTabId = 'layers' | 'page' | 'background' | 'sound' | 'projection' | 'characters' | 'help';
 /** Every tab, in the rail's order; a window shows those it gives content for (`characters`: the editor's, §14). */
 export const SIDE_TABS: readonly SideTabId[] = ['layers', 'page', 'background', 'sound', 'projection', 'characters', 'help'];
-export type SideDot = 'warn' | 'rec' | 'live';
+export type SideDot = 'warn' | 'rec' | 'fault' | 'live';
 export interface SideBadge { count?: number; dot?: SideDot }
 export type SideBadges = Partial<Record<SideTabId, SideBadge>>;
 export interface SideView { tab: SideTabId; collapsed: boolean }
@@ -173,7 +173,7 @@ let { where, panel, badges = {}, above, layers, page, background, sound, project
             aria-selected="{id === shown}" aria-expanded="{id === shown && !collapsed}"
             aria-controls="side-tabpanel-{where}-{id}" tabindex="{id === shown ? 0 : -1}"
             title="{id === shown && !collapsed ? side.openTitle : side.tabs.<id>}"
-            data-count="{n}" data-dot="warn|rec|live">      <!-- data-count, data-dot only when there is one -->
+            data-count="{n}" data-dot="warn|rec|fault|live">      <!-- data-count, data-dot only when there is one -->
       <SideIcon name="{id}" />
       <span class="visually-hidden">{side.tabs.<id>}{, side.badge.<id>}{, side.dot.<dot>}</span>
       <span class="side-tab-count" aria-hidden="true">{n}</span>              <!-- with a count -->
@@ -319,6 +319,7 @@ The `badges` prop, derived by each window:
 | Calques | count | `doc.note.layers.length` | `live.layers.length` |
 | Calques | orange dot | `layerWarnings(doc.note.layers, doc.activeLayer).length > 0` (the chosen layer is hidden) | `layerWarnings(live.layers, live.computerLayer, live.layer).length > 0` (the tablet's or the chosen layer is hidden) |
 | Son | red dot | `recorder.phase === 'recording'` (`Editor.svelte:271`) | `recorder.phase === 'recording'` (`LiveView.svelte:135`) |
+| Son | orange dot (instead of the red one) | `recorder.trouble` (the microphone failed, sends nothing or only silence during the recording; a notice says it too, once per fault) | |
 | Projection | blue dot | `share.status.active` (M17: `\|\| projecting`) | `live.presentation !== null \|\| share.status.active` |
 | Page, Fond, Aide | none | | |
 
@@ -710,6 +711,7 @@ New:
 | `side.badge.layers` | one: {count} calque · other: {count} calques | one: {count} layer · other: {count} layers |
 | `side.dot.warn` | un calque utilisé est masqué | a layer in use is hidden |
 | `side.dot.rec` | enregistrement en cours | recording |
+| `side.dot.fault` | enregistrement en cours, mais aucun son ne vient du micro | recording, but no sound comes from the microphone |
 | `side.dot.live` | projection ou partage en cours | projecting or sharing |
 | `side.help.editor` | Raccourcis de l'éditeur | Editor shortcuts |
 | `side.help.live` | Raccourcis du mode direct | Live mode shortcuts |

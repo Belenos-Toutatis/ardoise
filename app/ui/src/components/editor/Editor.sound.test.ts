@@ -518,6 +518,145 @@ describe('the replace question', () => {
   });
 });
 
+describe('a recording that waited to be saved', () => {
+  /** A replay recording of the note `title` that could not be saved: Rust keeps it. */
+  async function keptFrom(title: string) {
+    const path = demoPath(title);
+    mockNarration.saveConflict = true;
+    await api.narrationStart(null, { kind: 'replay', path, speed: 1, maxPauseMs: null, startMs: 0 });
+    await expect(api.narrationStop(true, null, path, null)).rejects.toMatchObject({ code: 'noteConflict' });
+    mockNarration.saveConflict = false;
+  }
+
+  /** The browser's sound, which jsdom has not. */
+  function fakeSound() {
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:narration'), revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockReturnValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockReturnValue(undefined);
+  }
+
+  it('names the note it was made for, and asks before it replaces the narration of the open one', async () => {
+    await keptFrom('Cours de physique');
+    setMockNarration(demoPath(TITLE), { durationMs: 2000, base: 'note', speed: 1, maxPauseMs: null, startMs: 5800 });
+    const retry = vi.spyOn(api, 'narrationRetry');
+    const { target, sound, action, path } = await render();
+    await openSideTab(target, 'sound');
+    await vi.waitFor(() => expect(sound().querySelector('[data-slot="pending-from"]')?.textContent).toContain('Cours de physique'));
+    action('narration-retry')!.click();
+    await tick();
+    expect(retry).not.toHaveBeenCalled();
+    expect(sound().querySelector('[data-slot="replace-question"]')?.textContent).toContain('Cette note a déjà une narration (0:02).');
+    action('narration-replace-no')!.click();
+    await tick();
+    expect(mockNarrationOf(path)).toMatchObject({ durationMs: 2000 });
+    action('narration-retry')!.click();
+    await tick();
+    action('narration-replace-yes')!.click();
+    await vi.waitFor(() => expect(mockNarrationOf(path)).toMatchObject({ base: 'replay' }));
+    await vi.waitFor(() => expect(sound().querySelector('[data-slot="narration-pending"]')).toBeNull());
+  });
+
+  it('lets go of the sound kept for the next save, which would replace it', async () => {
+    const saveNote = vi.spyOn(api, 'saveNote');
+    const { sound, action, key, status, path, startWriting, draw, phase } = await render();
+    await startWriting();
+    await vi.advanceTimersByTimeAsync(1500);
+    saveNote.mockRejectedValueOnce({ code: 'libraryAccess', message: 'disk' });
+    action('narration-stop')!.click();
+    await vi.waitFor(() => expect(sound().querySelector('[data-slot="narration-staged"]')).toBeTruthy());
+    // A narration of the replay takes its place, but cannot be saved at once either.
+    await key('r');
+    action('narration-open')!.click();
+    await vi.waitFor(() => expect(action('narration-start')).toBeTruthy());
+    action('narration-start')!.click();
+    await tick();
+    action('narration-replace-yes')!.click();
+    await vi.waitFor(() => expect(phase()).toBe('recording'));
+    await vi.advanceTimersByTimeAsync(1500);
+    mockNarration.saveConflict = true;
+    action('narration-stop')!.click();
+    await vi.waitFor(() => expect(action('narration-retry')).toBeTruthy());
+    expect(mockStagedNarration()).not.toBeNull();
+    mockNarration.saveConflict = false;
+    action('narration-retry')!.click();
+    await tick();
+    action('narration-replace-yes')!.click();
+    await vi.waitFor(() => expect(mockNarrationOf(path)).toMatchObject({ base: 'replay' }));
+    await vi.waitFor(() => expect(mockStagedNarration()).toBeNull());
+    expect(sound().querySelector('[data-slot="narration-staged"]')).toBeNull();
+    expect(status()).toBe('Enregistrée');
+    await key('r');
+    await draw(15_000);
+    await key('s', { ctrlKey: true });
+    await vi.waitFor(() => expect(status()).toBe('Enregistrée'));
+    expect(saveNote.mock.calls.at(-1)![4]).toBeUndefined();
+    expect(mockNarrationOf(path)).toMatchObject({ base: 'replay' });
+  });
+
+  it('stops the sound it replaces, playing along with the replay; so does a save with the sound kept in memory', async () => {
+    fakeSound();
+    await keptFrom(TITLE);
+    setMockNarration(demoPath(TITLE), { durationMs: 2000, base: 'note', speed: 1, maxPauseMs: null, startMs: 5800 });
+    const { target, sound, action, key, q } = await render();
+    const playAlong = async () => {
+      await vi.waitFor(() => expect(action('replay-narration')).toBeTruthy());
+      action('replay-narration')!.click();
+      await vi.waitFor(() => expect(q('audio')).toBeTruthy());
+    };
+    await key('r');
+    await playAlong();
+    await openSideTab(target, 'sound');
+    await vi.waitFor(() => expect(action('narration-retry')).toBeTruthy());
+    action('narration-retry')!.click();
+    await tick();
+    action('narration-replace-yes')!.click();
+    await vi.waitFor(() => expect(sound().querySelector('[data-slot="narration-pending"]')).toBeNull());
+    await vi.waitFor(() => expect(q('audio')).toBeNull());
+    await key('r');
+
+    vi.spyOn(api, 'saveNote').mockRejectedValueOnce({ code: 'libraryAccess', message: 'disk' });
+    action('narration-open')!.click();
+    await vi.waitFor(() => expect(action('narration-start')).toBeTruthy());
+    action('narration-start')!.click();
+    await tick();
+    action('narration-replace-yes')!.click();
+    await vi.advanceTimersByTimeAsync(1500);
+    action('narration-stop')!.click();
+    await vi.waitFor(() => expect(sound().querySelector('[data-slot="narration-staged"]')).toBeTruthy());
+    await key('r');
+    await playAlong();
+    await key('s', { ctrlKey: true });
+    await vi.waitFor(() => expect(sound().querySelector('[data-slot="narration-staged"]')).toBeNull());
+    await vi.waitFor(() => expect(q('audio')).toBeNull());
+  });
+});
+
+describe('a microphone that gives no sound during a recording', () => {
+  it('says so once, on the page and on the Son tab, whatever tab is open', async () => {
+    const { target, startWriting, notice, action } = await render();
+    const tab = () => target.querySelector('[role="tab"][data-tab="sound"]')!;
+    await startWriting();
+    await openSideTab(target, 'layers');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(tab().getAttribute('data-dot')).toBe('rec');
+    mockNarration.failure = 'unplugged';
+    await vi.advanceTimersByTimeAsync(300);
+    expect(tab().getAttribute('data-dot')).toBe('fault');
+    expect(tab().textContent).toContain('enregistrement en cours, mais aucun son ne vient du micro');
+    expect(notice()?.textContent).toBe('Le micro a échoué : unplugged');
+    expect(notice()?.getAttribute('role')).toBe('alert');
+    // Said once: the notice goes and does not come back.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(notice()).toBeNull();
+    mockNarration.failure = null;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(tab().getAttribute('data-dot')).toBe('rec');
+    action('narration-cancel')!.click();
+    await vi.waitFor(() => expect(tab().hasAttribute('data-dot')).toBe(false));
+  });
+});
+
 describe('a sound whose save failed', () => {
   /** Records 2 s while writing one stroke, after the note changed on disk: the save at the stop fails. */
   async function failedSave() {

@@ -1650,6 +1650,7 @@
     "dot": {
       "warn": "un calque utilisé est masqué",
       "rec": "enregistrement en cours",
+      "fault": "enregistrement en cours, mais aucun son ne vient du micro",
       "live": "projection ou partage en cours"
     },
     "help": {
@@ -1772,6 +1773,8 @@
     },
     "pending": {
       "title": "Enregistrement en attente",
+      "from": "Il a été fait dans la note « {name} ».",
+      "replaceQuestion": "Cette note a déjà une narration ({duration}). La remplacer par l'enregistrement en attente ?",
       "message": "La narration n'a pas pu être ajoutée à la note, mais elle est conservée. Réglez le problème (par exemple en rouvrant la note ou en enregistrant une copie), puis réessayez.",
       "messageElsewhere": "Un enregistrement n'a pas pu être ajouté à sa note, mais il est conservé. Ouvrez une note dans l'éditeur pour le réessayer (Relecture, puis Enregistrer une narration), ou abandonnez-le.",
       "retry": "Réessayer",

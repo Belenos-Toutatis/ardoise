@@ -165,6 +165,9 @@ pub struct NarrationStatus {
     pub failure: Option<String>,
     /// A replay narration that could not be saved waits for `narration_retry`.
     pub pending: bool,
+    /// The name (file stem) of the note that narration was made for; absent without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_from: Option<String>,
 }
 
 impl NarrationStatus {
@@ -178,6 +181,7 @@ impl NarrationStatus {
             device: None,
             failure: None,
             pending: false,
+            pending_from: None,
         }
     }
 }
@@ -707,6 +711,8 @@ impl Capture {
 /// A replay recording that could not be saved: kept until `narration_retry` saves it,
 /// `narration_discard` drops it, or a newer one replaces it.
 struct Pending {
+    /// The name (file stem) of the note it was made for.
+    note: String,
     /// Its `audio.opus` (also what the backup copy holds).
     audio: Vec<u8>,
     duration_ms: u64,
@@ -888,6 +894,7 @@ impl NarrationRuntime {
     }
 
     /// Whether a replay narration waits to be saved again.
+    #[cfg(test)]
     pub fn has_pending(&self) -> bool {
         self.lock_pending().is_some()
     }
@@ -906,6 +913,10 @@ impl NarrationRuntime {
             }
         };
         *self.lock_pending() = Some(Pending {
+            note: note
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default(),
             audio,
             duration_ms,
             backup,
@@ -927,11 +938,13 @@ impl NarrationRuntime {
 
     /// What the capture under way is doing.
     pub fn status(&self) -> NarrationStatus {
-        let pending = self.has_pending();
+        let pending_from = self.lock_pending().as_ref().map(|p| p.note.clone());
+        let pending = pending_from.is_some();
         let slot = self.lock();
         let Some(capture) = slot.as_ref() else {
             return NarrationStatus {
                 pending,
+                pending_from,
                 ..NarrationStatus::idle()
             };
         };
@@ -949,6 +962,7 @@ impl NarrationRuntime {
             device: Some(recorder.device_name().to_owned()),
             failure,
             pending,
+            pending_from,
         }
     }
 }
