@@ -907,7 +907,7 @@ pub(super) fn break_folder(hub: &LiveHub, root: &Path, broken: bool) {
     }
 }
 
-fn save_failures(window: &Window) -> Vec<usize> {
+pub(super) fn save_failures(window: &Window) -> Vec<usize> {
     window
         .events()
         .iter()

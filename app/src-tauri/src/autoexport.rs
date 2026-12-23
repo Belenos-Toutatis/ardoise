@@ -13,7 +13,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use ardoise_core::fsutil;
-use ardoise_core::library::{Library, SavedNote};
+use ardoise_core::library::{Library, SavedNote, make_dir_in};
 use ardoise_core::note::Note;
 use ardoise_core::settings::{AutoExport, AutoExportFormat};
 use ardoise_render::{
@@ -170,7 +170,7 @@ pub fn auto_export(
         source,
     };
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(write_error)?;
+        make_dir_in(library.root(), dir).map_err(write_error)?;
     }
     fsutil::write_atomic(&path, &bytes).map_err(write_error)?;
     Ok(Some(AutoExported { path, dpi }))
@@ -482,6 +482,20 @@ mod tests {
     /// The proof of the ROADMAP item "Export automatique PDF/PNG après synchro": a simulated
     /// Slate with three drawn pages is registered and synced through `LibrarySink`; every page
     /// becomes a note of the library and, with the export on, a PDF or PNG next to it.
+    /// Its folder renamed or unplugged right after the note was saved: the export fails like any
+    /// other, and does not make an empty folder under the library's name.
+    #[test]
+    fn a_library_that_is_gone_is_not_made_again_by_an_export() {
+        let (dir, library) = library();
+        let saved = write_sample(&library, "Classe", "Essai");
+        let note = library.read(&saved.path).unwrap().file.note;
+        fs::remove_dir_all(dir.path()).unwrap();
+        let png = settings(AutoExportFormat::Png, "Exports");
+        let error = auto_export(&png, &library, &saved, &note).unwrap_err();
+        assert!(matches!(error, AutoExportError::Write { .. }), "{error}");
+        assert!(!dir.path().exists());
+    }
+
     #[test]
     fn synced_pages_are_exported_automatically() {
         for format in [

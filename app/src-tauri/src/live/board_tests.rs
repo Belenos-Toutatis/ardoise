@@ -26,7 +26,7 @@ use ardoise_sim::{PenScript, SimBoard, SimBoardConfig, SimDevice, SimFactory};
 use super::hub::{LiveHub, Start, StartOptions};
 use super::model::{LiveCommandKind, LiveEvent, LiveSessionState, LiveStyle};
 use super::pen::{ComputerPenInput, ComputerSample};
-use super::tests::{Window, config, fixed, wait_until};
+use super::tests::{Window, config, fixed, save_failures, wait_until};
 use crate::AppContext;
 use crate::library::blank_note;
 use crate::library::tests::library;
@@ -446,6 +446,56 @@ fn ink_from_before_the_blackboard_streams_stays_upright_on_its_page() {
         assert_eq!(notes[0].strokes.len(), 4, "{case}");
         upright(&notes[0], &format!("{case}: the note"));
     }
+}
+
+/// The library folder is renamed during a lesson, then a problem of the tablet has its log written:
+/// the folder does not come back with `_ardoise` alone in it, which would pass for a library and
+/// take the page's next save as a new note. The page goes on in its own note once the folder is back.
+#[test]
+fn a_tablet_problem_does_not_bring_back_a_library_folder_that_went_away() {
+    let stack = Stack::new(ButtonsBottom, gamma(ButtonsBottom), false);
+    let root = stack.library.root().to_owned();
+    let away = root.with_extension("away");
+    let rename = |from: &Path, to: &Path| {
+        let _held = stack.hub.hold_saves();
+        // Windows does not rename a folder in which a file is open.
+        wait_until("the folder renamed", || std::fs::rename(from, to).is_ok());
+    };
+    let saved = |strokes: usize| {
+        let notes = stack.library.list().notes;
+        notes.len() == 1
+            && stack
+                .library
+                .read(&notes[0].path)
+                .is_ok_and(|note| note.file.note.strokes.len() == strokes)
+    };
+    stack.start_live();
+    stack.strokes(2);
+    wait_until("the note", || saved(2));
+
+    rename(&root, &away);
+    // Not whole records: a problem, whose log is written when live mode ends.
+    stack.board.send_stream(&[0xa1, 1, 2]);
+    stack.board.draw_live(gamma_at(ButtonsBottom, (10, 10)));
+    stack.strokes(4);
+    stack
+        .runtime
+        .with_service(TabletService::stop_live)
+        .unwrap();
+    stack.wait_for_service("live mode left", |_, connection| {
+        connection != Connection::Live
+    });
+    wait_until("the failure", || !save_failures(&stack.window).is_empty());
+    std::thread::sleep(config().save_interval * 4);
+    assert!(!root.exists(), "no folder in its place");
+
+    rename(&away, &root);
+    wait_until("the page in its own note", || saved(4));
+    stack.stop();
+    assert!(
+        root.join("_ardoise").join("diagnostics").is_dir(),
+        "the log of the problem, once the folder is back"
+    );
 }
 
 /// Switched, then back: the page and its ink are as they were, exactly, and so is the note.

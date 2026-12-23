@@ -398,7 +398,7 @@ impl Library {
             })
             .map_err(|e| io_error(&path)(io::Error::other(e)))?;
             bytes.push(b'\n');
-            fs::create_dir_all(&dir).map_err(io_error(&dir))?;
+            self.make_dir(&dir)?;
             let written = write_atomic_checked(&path, &bytes, || {
                 before_check();
                 main_is_unchanged(&path, expected.as_ref())

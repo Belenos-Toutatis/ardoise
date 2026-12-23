@@ -82,7 +82,33 @@ pub fn init(folder: &Path) -> io::Result<()> {
         ));
     }
     migrate_legacy_meta_dir(folder)?;
-    fs::create_dir_all(folder.join(META_DIR))
+    make_dir_in(folder, &folder.join(META_DIR))
+}
+
+/// Creates `dir`, a folder of the library at `library`, and its parents, if needed; never the
+/// library folder itself: when that one is gone under its name (renamed, moved, its drive
+/// unplugged), this fails with [`io::ErrorKind::NotFound`]. Made again with its `_ardoise/`, it
+/// would pass for a library without a note, and hide that the real one is elsewhere. Everything
+/// Ardoise writes below a library makes its folder with this.
+pub fn make_dir_in(library: &Path, dir: &Path) -> io::Result<()> {
+    let below = dir.strip_prefix(library).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not in {}", dir.display(), library.display()),
+        )
+    })?;
+    fs::metadata(library)?;
+    // One level at a time, from the library down: it is not made even if it goes away now.
+    let mut level = library.to_path_buf();
+    for part in below.components() {
+        level.push(part);
+        match fs::create_dir(&level) {
+            Ok(()) => {}
+            Err(_) if level.is_dir() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// Moves the content of an old `.ardoise/` folder into `_ardoise/`: a plain rename when
@@ -637,12 +663,10 @@ impl Library {
         Ok(dir)
     }
 
-    /// Creates `dir`, the folder of a binder, and its parents, if needed; never the library folder
-    /// itself. When that one is gone under its name (renamed, moved, its drive unplugged), an empty
-    /// folder in its place would not be a library, and would hide where the notes are.
+    /// Creates `dir`, a folder of this library, and its parents, if needed; never the library folder
+    /// itself ([`make_dir_in`]).
     fn make_dir(&self, dir: &Path) -> Result<(), LibraryError> {
-        fs::metadata(&self.root).map_err(io_error(&self.root))?;
-        fs::create_dir_all(dir).map_err(io_error(dir))
+        make_dir_in(&self.root, dir).map_err(io_error(dir))
     }
 
     /// Every tag of every note, with counts.

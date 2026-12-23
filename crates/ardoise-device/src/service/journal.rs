@@ -8,12 +8,11 @@
 //! own ([`Journal::roll`]), so that live mode is never held up by the disk.
 
 use std::collections::HashSet;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ardoise_core::fsutil::write_atomic;
-use ardoise_core::library::META_DIR;
+use ardoise_core::library::{META_DIR, make_dir_in};
 
 use crate::log::{DIAGNOSTICS_DIR, DiagnosticLog, SharedLog, lock};
 use crate::transport::Clock;
@@ -155,10 +154,11 @@ impl Journal {
         }
     }
 
-    /// A free `YYYY-MM-DD_HHMMSS.jsonl` (local time) in the diagnostics folder.
+    /// A free `YYYY-MM-DD_HHMMSS.jsonl` (local time) in the diagnostics folder of the library at
+    /// `root`; `None` when that library is gone.
     fn new_path(&self, root: &Path) -> Option<PathBuf> {
         let dir = root.join(META_DIR).join(DIAGNOSTICS_DIR);
-        fs::create_dir_all(&dir).ok()?;
+        make_dir_in(root, &dir).ok()?;
         let local = chrono::DateTime::<chrono::Local>::from(self.clock.now());
         let stem = local.format("%Y-%m-%d_%H%M%S").to_string();
         let mut path = dir.join(format!("{stem}.jsonl"));
@@ -193,6 +193,7 @@ mod tests {
     use super::*;
     use crate::log::read_log;
     use crate::testutil::TestClock;
+    use std::fs;
     use std::sync::atomic::AtomicU64;
     use std::time::{Duration, Instant};
 
@@ -229,6 +230,24 @@ mod tests {
         assert_ne!(first, second);
         // Without a folder nothing is written.
         assert_eq!(journal.write(None), None);
+    }
+
+    #[test]
+    fn a_library_that_is_gone_is_not_made_again_for_a_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Notes");
+        let mut journal = journal();
+        journal.keep("tabletRefused");
+        assert_eq!(journal.write(Some(&root)), None);
+        assert!(!root.exists());
+        // Not counted as written: the log goes there once the library is back.
+        fs::create_dir(&root).unwrap();
+        let path = journal.write(Some(&root)).unwrap();
+        // Gone again after a first write: nothing either.
+        fs::remove_dir_all(&root).unwrap();
+        journal.note("more");
+        assert_eq!(journal.write(Some(&root)), None);
+        assert!(!root.exists() && !path.exists());
     }
 
     #[test]

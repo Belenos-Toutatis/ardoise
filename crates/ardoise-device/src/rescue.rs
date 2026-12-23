@@ -8,8 +8,9 @@
 //! - `<library>/_ardoise/rescued-pages/page-<time>.bin`: the raw bytes as the tablet sent them
 //!   (the files `--import-blackboard-pages` reads), with `page-<time>.json` beside them when the
 //!   page replaces an earlier store of its screen (`{"previous": <time>}`). When that folder
-//!   cannot be written, the same under the fallback folder (the app's local data,
-//!   `%LOCALAPPDATA%\Ardoise\blackboard-rescue`), in a subfolder of the library
+//!   cannot be written, or the library itself is gone under its name, the same under the
+//!   fallback folder (the app's local data, `%LOCALAPPDATA%\Ardoise\blackboard-rescue`), in a
+//!   subfolder of the library
 //!   (`library-<hash>`, a hash of its root: never the path in clear), so that a copy is only ever
 //!   imported into the library it was taken for.
 //! - *Clean* copies are imported at the next sync. *Doubtful* copies (a transfer that did not end
@@ -20,6 +21,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ardoise_core::fsutil::{remove_file_with_retry, write_atomic};
+use ardoise_core::library::{META_DIR, make_dir_in};
 
 use crate::session::DownloadedPage;
 use crate::transport::TabletKind;
@@ -60,6 +62,8 @@ pub struct RescuedFile {
 /// The rescue folders of one library: its own `_ardoise/rescued-pages`, then the fallback.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RescueStore {
+    /// The library folder, never made again when it is gone (the fallback takes the copy).
+    library: Option<PathBuf>,
     folders: Vec<PathBuf>,
 }
 
@@ -68,11 +72,7 @@ impl RescueStore {
     pub fn new(library: Option<&Path>, fallback: Option<&Path>) -> Self {
         let mut folders = Vec::new();
         if let Some(library) = library {
-            folders.push(
-                library
-                    .join(ardoise_core::library::META_DIR)
-                    .join(RESCUE_DIR),
-            );
+            folders.push(library.join(META_DIR).join(RESCUE_DIR));
         }
         if let Some(fallback) = fallback {
             folders.push(match library {
@@ -80,7 +80,10 @@ impl RescueStore {
                 None => fallback.to_path_buf(),
             });
         }
-        Self { folders }
+        Self {
+            library: library.map(Path::to_path_buf),
+            folders,
+        }
     }
 
     fn folder(base: &Path, kind: RescueKind) -> PathBuf {
@@ -104,7 +107,10 @@ impl RescueStore {
         let mut failures = Vec::new();
         for base in &self.folders {
             let dir = Self::folder(base, kind);
-            match write_copy(&dir, time, page) {
+            match self
+                .make_dir(&dir)
+                .and_then(|()| write_copy(&dir, time, page))
+            {
                 Ok(path) => return Ok(path),
                 Err(error) => failures.push(format!("{}: {error}", dir.display())),
             }
@@ -113,6 +119,14 @@ impl RescueStore {
             failures.push("no rescue folder (no library)".into());
         }
         Err(failures.join("; "))
+    }
+
+    /// Makes `dir`, one of the rescue folders, if needed.
+    fn make_dir(&self, dir: &Path) -> std::io::Result<()> {
+        match &self.library {
+            Some(library) if dir.starts_with(library) => make_dir_in(library, dir),
+            _ => fs::create_dir_all(dir),
+        }
     }
 
     /// Every copy of `kind`, oldest page first (a page found in two folders is listed twice).
@@ -204,9 +218,8 @@ fn page_time(page: &DownloadedPage) -> u32 {
 }
 
 /// `page-<time>.bin`, and its `.json` when the page has a `previous` (written first: a `.bin`
-/// never goes without it).
+/// never goes without it), in `dir`, which exists.
 fn write_copy(dir: &Path, time: u32, page: &DownloadedPage) -> std::io::Result<PathBuf> {
-    fs::create_dir_all(dir)?;
     let side = dir.join(format!("page-{time}.json"));
     match page.previous {
         Some(previous) => {
@@ -400,6 +413,39 @@ mod tests {
                 .save(&page(1, &[0xa1; 7], None), RescueKind::Clean)
                 .is_err()
         );
+    }
+
+    /// The library's folder renamed, or on a drive that went away: the copy is as safe in the
+    /// fallback folder, and no empty library appears under its name.
+    #[test]
+    fn a_library_that_is_gone_is_not_made_again_for_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().join("Notes");
+        let local = dir.path().join("local");
+        let store = RescueStore::new(Some(&library), Some(&local));
+        for (time, kind) in [
+            (1_800_000_005, RescueKind::Clean),
+            (1_800_000_006, RescueKind::Doubtful),
+        ] {
+            let path = store.save(&page(time, &[0xa1; 7], None), kind).unwrap();
+            assert!(path.starts_with(&local), "{}", path.display());
+            assert!(!library.exists());
+        }
+        let alone = RescueStore::new(Some(&library), None);
+        assert!(
+            alone
+                .save(&page(1_800_000_007, &[0xa1; 7], None), RescueKind::Clean)
+                .is_err()
+        );
+        assert!(!library.exists());
+        // Back under its name: the copies taken meanwhile are found, the next ones go there.
+        std::fs::create_dir(&library).unwrap();
+        assert_eq!(store.pages(RescueKind::Clean).len(), 1);
+        let path = store
+            .save(&page(1_800_000_008, &[0xa1; 7], None), RescueKind::Clean)
+            .unwrap();
+        assert!(path.starts_with(&library), "{}", path.display());
+        assert_eq!(store.pages(RescueKind::Clean).len(), 2);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ardoise_core::fsutil::write_atomic;
-use ardoise_core::library::Library;
+use ardoise_core::library::{Library, make_dir_in};
 use ardoise_core::note::PageSize;
 use ardoise_proto::live::{LivePacket, LiveRecord};
 use ardoise_proto::stroke::Point;
@@ -477,7 +477,8 @@ impl Run<'_> {
             let Some(dir) = &dir else {
                 return Err("@noPagesFolder".into());
             };
-            save_verified(&dir.join(format!("page-{index}.bin")), &page.bytes)?;
+            let bin = dir.join(format!("page-{index}.bin"));
+            save_verified(&config.library, &bin, &page.bytes)?;
             match ardoise_proto::stroke::decode(&page.bytes) {
                 Ok(file) => {
                     strokes += file.strokes.len();
@@ -664,8 +665,6 @@ fn advertisement_details(found: &Advertisement) -> Vec<Detail> {
     details
 }
 
-/// Writes a page atomically and reads it back: the tablet copy is only deleted once the
-/// file on disk is known to be intact.
 /// A synced page as a plain note (no thumbnail, no automatic export), when the caller gave no
 /// import of its own.
 fn plain_note(
@@ -685,9 +684,11 @@ fn plain_note(
     sink.store(page).map(|saved| saved.path)
 }
 
-fn save_verified(path: &Path, bytes: &[u8]) -> Result<(), String> {
+/// Writes a page atomically at `path`, in the library at `library`, and reads it back: the tablet
+/// copy is only deleted once the file on disk is known to be intact.
+fn save_verified(library: &Path, path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        make_dir_in(library, dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     write_atomic(path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     let written = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -798,4 +799,27 @@ impl LiveStats {
 
 fn widen(range: Option<(u16, u16)>, value: u16) -> (u16, u16) {
     range.map_or((value, value), |(lo, hi)| (lo.min(value), hi.max(value)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The library goes away between the start of the guided test and a page: the page is not
+    /// kept, so it stays on the tablet, and no library appears under the old name.
+    #[test]
+    fn a_page_is_not_kept_in_a_library_that_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().join("Notes");
+        let page = library
+            .join("_ardoise")
+            .join("diagnostics")
+            .join("2026-12-23_101500")
+            .join("page-1.bin");
+        assert!(save_verified(&library, &page, b"page").is_err());
+        assert!(!library.exists());
+        fs::create_dir(&library).unwrap();
+        save_verified(&library, &page, b"page").unwrap();
+        assert_eq!(fs::read(&page).unwrap(), b"page");
+    }
 }

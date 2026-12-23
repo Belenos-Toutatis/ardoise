@@ -633,7 +633,8 @@ The host cannot rely on a page staying on the tablet when it was described in th
 
 - **Where.** `<library>/_ardoise/rescued-pages/page-<time>.bin` (the raw bytes as the tablet sent them, the files
   `--import-blackboard-pages` reads), with `page-<time>.json` beside it when the page had a `previous`
-  (`{"previous": T}`). When that folder cannot be written: `%LOCALAPPDATA%\Ardoise\blackboard-rescue\library-<hash>\`
+  (`{"previous": T}`). When that folder cannot be written, or the library folder is gone under its name (it is never
+  made again): `%LOCALAPPDATA%\Ardoise\blackboard-rescue\library-<hash>\`
   (`ServiceConfig::rescue_fallback`), a subfolder per library (a 64-bit FNV-1a hash of its root, lower case, `/`
   separators: never its path in clear), so that a copy is only ever imported into the library it was taken for. Every
   write is atomic. Doubtful copies go to a `doubtful\` subfolder of either.
