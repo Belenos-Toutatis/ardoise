@@ -24,6 +24,7 @@ use ardoise_hwr::Recognizer;
 use ardoise_hwr::document::{Block, Document, Drawing, Labels};
 use ardoise_hwr::docx::to_docx;
 use ardoise_hwr::markdown::to_markdown;
+use ardoise_hwr::model::Bounds;
 use ardoise_hwr::structure::{DrawingArea, Item, Structure, structure_of};
 use ardoise_hwr::typed::{document_blocks, typed_blocks};
 use ardoise_render::{
@@ -303,18 +304,28 @@ fn handwriting_structure(
     structure
 }
 
+/// Whether some of `bounds` is on a page of size `page` (a drawing can be dragged off it).
+fn on_page(bounds: &Bounds, page: PageSize) -> bool {
+    bounds.right() >= 0.0
+        && bounds.bottom() >= 0.0
+        && bounds.x <= page.width as f32
+        && bounds.y <= page.height as f32
+}
+
 /// The document of one note: its title (or file name), date and tags, then `structure`, without
-/// its drawings unless `drawings`.
+/// its drawings unless `drawings`. A drawing that is wholly off the page is left out, as in the
+/// other exports.
 pub fn document_of(
     source: &LoadedSource,
     structure: &Structure,
     drawings: bool,
 ) -> CommandResult<Document> {
+    let shown = |area: &DrawingArea| drawings && on_page(&area.bounds, source.note.page);
     let areas: Vec<&DrawingArea> = structure
         .items
         .iter()
         .filter_map(|item| match item {
-            Item::Drawing(area) if drawings => Some(area),
+            Item::Drawing(area) if shown(area) => Some(area),
             _ => None,
         })
         .collect();
@@ -325,7 +336,9 @@ pub fn document_of(
         .flat_map(|item| match item {
             Item::Paragraph(text) => vec![Block::Paragraph(text.clone())],
             Item::ListItem(text) => vec![Block::ListItem(text.clone())],
-            Item::Drawing(_) if drawings => images.next().map(Block::Drawing).into_iter().collect(),
+            Item::Drawing(area) if shown(area) => {
+                images.next().map(Block::Drawing).into_iter().collect()
+            }
             Item::Drawing(_) => Vec::new(),
             Item::Typed(block) => document_blocks(block),
         })
@@ -672,7 +685,7 @@ mod tests {
 
     use ardoise_core::settings::HandwritingLanguage;
     use ardoise_hwr::document::{Mark, Text};
-    use ardoise_hwr::model::{Bounds, Line, Word};
+    use ardoise_hwr::model::{Line, Word};
     use ardoise_hwr::structure::{Region, RegionKind};
     use ardoise_hwr::{HwrError, Language, Recognition, RecognizerInfo};
     use ardoise_ink::{Point, Rgba, Stroke, Tool};
@@ -1538,6 +1551,49 @@ lu
                 width: 1,
                 height: u32::MAX
             }),
+            1
+        );
+    }
+
+    /// A drawing dragged off the page is on no page: it is left out, and the others keep their
+    /// own pictures.
+    #[test]
+    fn a_drawing_off_the_page_is_left_out() {
+        let source = source();
+        let page = source.note.page;
+        let (width, height) = (page.width as f32, page.height as f32);
+        let drawing = |x: f32, y: f32| {
+            Item::Drawing(DrawingArea {
+                bounds: Bounds {
+                    x,
+                    y,
+                    width: 1000.0,
+                    height: 1000.0,
+                },
+                strokes: vec![2],
+            })
+        };
+        let document = |items: Vec<Item>| {
+            let structure = Structure {
+                bounds: vec![Bounds::default(); items.len()],
+                items,
+                analyzed: true,
+            };
+            document_of(&source, &structure, true).unwrap()
+        };
+        let on_page = document(vec![drawing(6000.0, 4000.0)]);
+        assert_eq!(on_page.drawings().count(), 1);
+        let mixed = document(vec![
+            drawing(-1500.0, 4000.0),
+            drawing(6000.0, -1500.0),
+            drawing(6000.0, 4000.0),
+            drawing(width + 500.0, 4000.0),
+            drawing(6000.0, height + 500.0),
+        ]);
+        assert_eq!(mixed.blocks, on_page.blocks);
+        // Half on the page: its part on the page.
+        assert_eq!(
+            document(vec![drawing(-500.0, 4000.0)]).drawings().count(),
             1
         );
     }

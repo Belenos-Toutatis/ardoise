@@ -429,12 +429,13 @@ notes go one after the other (a rule between two notes in Markdown, a new page i
   line), is a drawing (marks under 2 mm are dropped) or an underline (above). It is weaker: the recognizer reads drawings as stray words
   ("J", "o") that hide them, so a circle drawn among text is often missed. The dialog says so when a note's layout was
   guessed (`handwriting.export.guessed`).
-- **Drawings** are cropped from one rendering of the note that holds only the drawings' strokes (the text next to a
+- **Drawings** wholly off the page (dragged past its edge) are left out, as in the other exports. The others are
+  cropped from one rendering of the note that holds only the drawings' strokes (the text next to a
   drawing does not creep in): ink on white (the paper stays on a dark paper so that light ink remains visible), 200
   dpi, 2 mm of margin, PNG. Highlighter marks lying over a drawing belong to it. Markdown: see "Where the
   Markdown drawings go" below. Word: embedded, at their real size,
   reduced to the 17 cm text width (and 24 cm height).
-- **Files.** `ardoise_hwr::markdown` (escaped text, `-` lists, `![Dessin 1](…)`), `ardoise_hwr::docx` (minimal Office
+- **Files.** `ardoise_hwr::markdown` (escaped text, `$` included, `-` lists, `![Dessin 1](…)`), `ardoise_hwr::docx` (minimal Office
   Open XML written with the `zip` crate: content types, relationships, styles Title / Subtitle / ListParagraph, one
   bullet list definition, `docProps/core.xml`, A4 portrait, `pageBreakBefore` on each note after the first). The words
   in the files ("Créée le", "Étiquettes", "Dessin") are translated by the interface and sent with the request
