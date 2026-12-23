@@ -18,7 +18,7 @@ use ardoise_ink::Stroke;
 use tiny_skia::{Color, Path, Pixmap, Rect};
 
 use crate::ink::{InkPainter, Prepared, fill_solid};
-use crate::look::Blend;
+use crate::look::{Blend, Ground};
 use crate::picture::{self, NoteView};
 use crate::{DrawItem, Image, MAX_SIDE, RenderError, background, image_from, text};
 
@@ -178,21 +178,21 @@ impl PageCanvas {
             return Err(size_error);
         }
         let mut pixmap = Pixmap::new(width, height).ok_or(size_error)?;
-        let dark = match backdrop {
+        let ground = match backdrop {
             Backdrop::Paper => {
                 background::paint(&mut pixmap, &note.background, note.page, scale);
                 if let Some(placed) = view.placed() {
                     picture::paint(&mut pixmap, &placed, scale);
                 }
-                background::is_dark(note.background.paper)
+                view.ground()
             }
             Backdrop::White => {
                 pixmap.fill(Color::WHITE);
-                false
+                Ground::without_paper(note.background.paper)
             }
-            Backdrop::Transparent => false,
+            Backdrop::Transparent => Ground::without_paper(note.background.paper),
         };
-        let painter = InkPainter::new(&pixmap, scale, dark);
+        let painter = InkPainter::new(&pixmap, scale, ground);
         Ok(Self {
             pixmap,
             painter,
@@ -258,6 +258,7 @@ impl PageCanvas {
     pub fn prepare_object(&self, object: &PageObject) -> PreparedObject {
         let fill = text::page_outline(object).and_then(|(glyphs, color)| {
             let path = self.painter.glyph_path(&glyphs)?;
+            let color = self.painter.look().ground().ink(None, color);
             Some((
                 path,
                 [color.r, color.g, color.b],
@@ -314,7 +315,8 @@ impl PageCanvas {
         (!rect.is_empty()).then_some(rect)
     }
 
-    /// True if `other` has the same size, scale and backdrop.
+    /// True if `other` has the same size, scale and backdrop, and what is under its ink is as
+    /// light.
     fn same_kind(&self, other: &PageCanvas) -> bool {
         self.pixmap.width() == other.pixmap.width()
             && self.pixmap.height() == other.pixmap.height()

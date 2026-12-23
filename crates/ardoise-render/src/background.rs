@@ -15,7 +15,7 @@ use ardoise_core::note::{Background, PageSize, Paper, Template};
 use ardoise_ink::Rgba;
 use tiny_skia::{Color, Paint, PathBuilder, Pixmap, Rect, Transform};
 
-use crate::look::UNITS_PER_INCH;
+use crate::look::{Ground, UNITS_PER_INCH};
 use crate::noise::value_noise;
 use crate::{Image, MAX_SIDE, image_from};
 
@@ -48,11 +48,10 @@ pub fn paper_color(paper: Paper) -> Rgba {
     }
 }
 
-/// True for papers on which light ink shows best (slate, dark custom colours).
+/// True for papers on which light ink shows best (slate, dark custom colours). Of the paper
+/// alone: what the ink of a page lies on, its image included, is [`Ground`].
 pub fn is_dark(paper: Paper) -> bool {
-    let c = paper_color(paper);
-    let luminance = 0.2126 * f32::from(c.r) + 0.7152 * f32::from(c.g) + 0.0722 * f32::from(c.b);
-    luminance < 110.0
+    Ground::paper(paper).is_dark()
 }
 
 /// One family of printed lines: colour, opacity and thickness in millimetres.
@@ -579,8 +578,6 @@ pub(crate) struct Mark {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct VectorBackground {
     pub paper: Rgba,
-    /// Light ink shows best on it (the highlighter screens instead of multiplying).
-    pub dark: bool,
     /// The template, in drawing order.
     pub marks: Vec<Mark>,
     /// The paper with its texture (no template), to stretch over the whole page; `None` when
@@ -654,7 +651,6 @@ impl TemplateCanvas for Collector {
 /// The background of a `page` for the vector formats: paper colour, the template as exact
 /// shapes (same geometry as the raster template) and, when on, the paper texture as an image.
 pub(crate) fn vector_background(background: &Background, page: PageSize) -> VectorBackground {
-    let dark = is_dark(background.paper);
     let mut collector = Collector {
         width_mm: page.width as f32 / UNITS_PER_MM,
         height_mm: page.height as f32 / UNITS_PER_MM,
@@ -663,7 +659,7 @@ pub(crate) fn vector_background(background: &Background, page: PageSize) -> Vect
     draw_template(
         &mut collector,
         background.template,
-        &Palette::for_paper(dark),
+        &Palette::for_paper(is_dark(background.paper)),
     );
     let texture = if background.texture {
         texture_image(background.paper, page)
@@ -672,7 +668,6 @@ pub(crate) fn vector_background(background: &Background, page: PageSize) -> Vect
     };
     VectorBackground {
         paper: paper_color(background.paper),
-        dark,
         marks: collector.marks,
         texture,
     }

@@ -3,7 +3,7 @@
 //! strokes' fills and text frames, grouped by layer ([`crate::draw_items`]).
 
 use crate::background::{VectorBackground, vector_background};
-use crate::look::{Fill, Look};
+use crate::look::{Fill, Ground, Look};
 use crate::picture::{NoteView, PlacedPicture};
 use crate::text::TextFill;
 use crate::{DrawItem, draw_items};
@@ -47,7 +47,12 @@ impl<'a> Scene<'a> {
         let note = view.note;
         let picture = if background { view.placed() } else { None };
         let background = background.then(|| vector_background(&note.background, note.page));
-        let look = Look::vector(background.as_ref().is_some_and(|b| b.dark));
+        let ground = if background.is_some() {
+            view.ground()
+        } else {
+            Ground::without_paper(note.background.paper)
+        };
+        let look = Look::vector(ground);
         let mut layers: Vec<LayerFills> = Vec::new();
         // Sorted by layer, strokes before objects within one: each layer's items follow each
         // other.
@@ -68,7 +73,7 @@ impl<'a> Scene<'a> {
                     let Some(object) = note.objects.get(i) else {
                         continue;
                     };
-                    (object.layer, Vec::new(), TextFill::of(object))
+                    (object.layer, Vec::new(), TextFill::of(object, ground))
                 }
             };
             if layers.last().is_none_or(|layer| layer.index != index) {
