@@ -31,6 +31,9 @@
   } = $props();
 
   let box = $state<HTMLElement>();
+  let panel = $state<HTMLElement>();
+  /** The room kept between the panel and the window's edges. */
+  const MARGIN = 8;
   const panelId = 'computer-style-panel';
 
   const mm = (units: number) => (units / 100).toFixed(units < 100 ? 2 : 1);
@@ -48,6 +51,22 @@
     };
     window.addEventListener('pointerdown', outside, true);
     return () => window.removeEventListener('pointerdown', outside, true);
+  });
+
+  // Under its button, moved left where it would cross the window's right edge (the button's place changes with the
+  // toolbar's wrapping).
+  $effect(() => {
+    const el = panel;
+    if (!el) return;
+    const fit = () => {
+      if (!box) return;
+      const { left } = box.getBoundingClientRect();
+      const over = left + el.getBoundingClientRect().width - (window.innerWidth - MARGIN);
+      el.style.left = `${Math.round(Math.min(0, Math.max(-over, MARGIN - left)))}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
   });
 
   function onkeydown(e: KeyboardEvent) {
@@ -78,7 +97,7 @@
     <span class="tool-name">{t(`editor.ink.tools.${style.tool}`)}</span>
   </button>
   {#if open}
-    <div class="style-panel" id={panelId} role="dialog" aria-label={t('live.pen.style')} data-slot="computer-style">
+    <div bind:this={panel} class="style-panel" id={panelId} role="dialog" aria-label={t('live.pen.style')} data-slot="computer-style">
       <strong class="title">{t('live.pen.style')}</strong>
       <label class="field">
         <span class="label">{t('live.tool')}</span>
