@@ -163,7 +163,8 @@ Taken while building:
    and again. At most 1 000 pages per sync (`MAX_SYNC_PAGES`, in the shared step). A page of 0 bytes is kept as an
    empty note and deleted, as before (to look at in H8: whether the tablet ever announces one).
 6. **Who may delete the blackboard's pages** (a sync must, to reach the next page, SPEC §4.1). Each sync carries a
-   permission: "delete after import" on (checked again whenever the sync starts or resumes), or a request confirmed
+   permission: "delete after import" on (checked again whenever the sync starts or resumes; turned off while the sync
+   runs, it ends it between two pages, the Slate's sync too), or a request confirmed
    while the blackboard was the connected tablet (`tablet_sync({ confirmBlackboardDelete: true })` with
    `active === 'blackboard'`). Without one, a sync does nothing for the blackboard, without an error: a request made
    while nothing or the Slate is connected, a sync queued behind live mode or the Slate's automatic sync never deletes
@@ -195,7 +196,7 @@ Taken while building:
     - the Slate's registration is refused (`tabletBusy`) while live mode runs (as before) or waits for the
       blackboard it was written with; the search for a blackboard to add is refused while any live run exists. A run
       waiting for a Slate, or for any tablet, lets the wizard run, as before the blackboard existed;
-    - a run whose tablet is no longer known (its file gone or unreadable: forgotten from another computer through the
+    - a run whose tablet is no longer known (its file gone: forgotten from another computer through the
       shared library) ends as soon as the other tablet is known, before the other one is searched for: the sink is told
       live mode stopped, nothing shown, as `forget` does here. With no tablet known at all it waits, as before;
     - last guard, not expected to be reached: when the other tablet holds the link, the run ends before anything is
@@ -251,10 +252,11 @@ Taken while building:
     A sync waiting for the Slate alone (§2.6, Q28) is the Slate's: forgetting the blackboard leaves it.
     Forgotten from another computer (its file gone from the shared library): a live run waiting for it ends once the
     other tablet is known (§2.10).
-18. **`blackboard.json` unreadable**: no blackboard known (a Slate goes on working), one line in the diagnostic log
+18. **`blackboard.json` unreadable**: the blackboard known so far stays, none when it was never read (a Slate goes on working), one line in the diagnostic log
     (written once), no error shown, the file left as it is until a blackboard is added (which replaces it).
 19. **A page dated before 2020-01-01 UTC** (a clock never set) gives a note dated by the import; its id still comes from
-    its time and bytes, so it is recognised all the same (`EARLIEST_BOARD_PAGE`).
+    its time and bytes, so it is recognised all the same (`EARLIEST_BOARD_PAGE`; the Slate's
+    pages likewise before 2016-01-01, `EARLIEST_SLATE_PAGE`).
 20. **Resuming a sheet in live mode** (M12) **with the other tablet.** What the hub did before: it fits the tablet's
     whole area in the sheet at one uniform scale, turned to how the sheet is held ([`hold_for`]). A Slate sheet in
     landscape with the blackboard: shrunk to about 79 % (21 600 / 27 200) in a central band, 67 mm of margin on each
@@ -475,7 +477,8 @@ the last connected tablet said (check `device.kind`); `lastSync` is the last syn
 - `sheetBoardPosition` (H8, « Positions, the Rust side »): `live_resume` refused at once, or the `refused` live event, for a page of the
   blackboard held the other way round than the blackboard's position (a landscape page, the blackboard set upright, or
   the reverse); nothing written on the note.
-- Already translated, also used: `tabletTimeout`, `tabletNotConnected`, `tabletBusy`, `tabletNotRegistered` (no tablet
+- Already translated, also used: `tabletTimeout`, `tabletNotConnected` (the interface has a sentence of its own for
+  each when the blackboard is known, `…Board` or `…Both`: no button wakes it, `tabletErrorMessage`), `tabletBusy`, `tabletNotRegistered` (no tablet
   known at all), `noLibrary`, `libraryAccess`, `bluetoothOff`, `bluetoothMissing`, `tablet` (an unexpected failure;
   the internal "dirty stream" state never reaches it), `simulationOnly`.
 

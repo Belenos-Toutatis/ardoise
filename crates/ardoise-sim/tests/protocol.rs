@@ -460,6 +460,38 @@ fn a_corrupted_transfer_fails_its_crc_once() {
     assert_eq!(tablet.stored_page_count(), 1, "nothing deleted");
 }
 
+/// The mode a host leaves live mode for does not record: a page finished there is lost (assumption,
+/// protocol.md §7.1), until paper mode or the end of the link.
+#[test]
+fn a_page_is_stored_in_paper_mode_or_without_a_host_only() {
+    let _report = common::report("a_page_is_stored_in_paper_mode_or_without_a_host_only");
+    let page = drawings::pressure_lines(29_700, 21_600);
+    let tablet = registered_tablet();
+    say!("no host: stored");
+    tablet.draw_page(&page);
+    assert_eq!(tablet.stored_page_count(), 1);
+    let mut link = Link::authenticated(&tablet);
+    say!("live mode, then idle mode: nothing is stored");
+    for mode in ["b1 01 00", "b1 01 02"] {
+        link.ask(mode, "b3 01 00");
+        tablet.draw_page(&page);
+        assert_eq!(tablet.stored_page_count(), 1, "{mode}");
+    }
+    tablet.draw(&page);
+    say!("paper mode: what is drawn from there on is stored, not what was drawn before");
+    link.ask("b1 01 01", "b3 01 00");
+    tablet.press_button();
+    link.ask("c1 01 00", "c2 02 01 00");
+    tablet.draw(&page);
+    tablet.press_button();
+    link.ask("c1 01 00", "c2 02 02 00");
+    say!("the link closed: stored again");
+    link.ask("b1 01 02", "b3 01 00");
+    link.transport.disconnect().unwrap();
+    tablet.draw_page(&page);
+    assert_eq!(tablet.stored_page_count(), 3);
+}
+
 #[test]
 fn page_commands_are_refused_in_live_mode() {
     let _report = common::report("page_commands_are_refused_in_live_mode");

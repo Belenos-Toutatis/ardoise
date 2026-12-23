@@ -668,7 +668,8 @@
       "progressLabel": "Sync progress",
       "last": "Last sync: {date}",
       "failed": "The last sync ({date}) failed: {reason}",
-      "failedKept": "The pages not received stay on the tablet; Ardoise will try again at the next connection (press the tablet's button briefly).",
+      "failedKept": "The pages not received stay on the tablet; Ardoise will try again at the next connection.",
+      "failedKeptAsk": "The pages not received stay on the tablet: to receive them, click \"Sync\" again.",
       "savedNone": "No new pages.",
       "savedOne": "1 note saved.",
       "savedMany": "{count} notes saved.",
@@ -803,7 +804,8 @@
       },
       "added": {
         "title": "Xiaomi tablet added",
-        "text": "Ardoise connects to the tablet as soon as it is switched on and nothing else is using it. Its pages become notes; each one is deleted from the tablet once its note is written."
+        "text": "Ardoise connects to the tablet as soon as it is switched on and nothing else is using it. Its pages become notes; each one is deleted from the tablet once its note is written.",
+        "textOnRequest": "Ardoise connects to the tablet as soon as it is switched on and nothing else is using it. Its pages are imported only on request, with \"Sync\"; each one is deleted from the tablet once its note is written."
       },
       "error": {
         "title": "The Xiaomi tablet was not added"
@@ -956,11 +958,15 @@
     "imageTooLarge": "the image would be larger than 16,384 pixels on a side; choose a lower resolution, or export as PDF or SVG",
     "cancelled": "the export was cancelled",
     "tabletNotConnected": "The tablet is not connected: press its button briefly to connect it.",
+    "tabletNotConnectedBoard": "The Xiaomi tablet is not connected: switch it on, keep it close to the computer and close Mi Home (or turn off the phone's Bluetooth).",
+    "tabletNotConnectedBoth": "The tablet is not connected: switch on the Xiaomi tablet (with Mi Home closed), or press the Bamboo Slate's button briefly.",
     "tabletBusy": "The tablet is busy (sync or live mode under way). Try again when it is finished.",
     "tabletNotRegistered": "No tablet is registered: start the registration wizard.",
     "bluetoothOff": "Bluetooth is switched off: switch it on in Windows settings.",
     "bluetoothMissing": "No Bluetooth adapter found: plug in the Bluetooth dongle, then try again.",
     "tabletTimeout": "The tablet does not answer: bring it closer to the computer and press its button briefly.",
+    "tabletTimeoutBoard": "The Xiaomi tablet does not answer: switch it on, bring it closer to the computer and close Mi Home (or turn off the phone's Bluetooth).",
+    "tabletTimeoutBoth": "The tablet does not answer: bring it closer to the computer, then switch on the Xiaomi tablet (with Mi Home closed) or press the Bamboo Slate's button briefly.",
     "tabletRefused": "The tablet refused the command ({detail}). If the phone app or Inkspace registered it, register it again in Ardoise.",
     "syncRefused": "the tablet refused the sync ({detail}); if it keeps happening, run \"Test the tablet\"",
     "liveNotRunning": "Live mode is not running.",

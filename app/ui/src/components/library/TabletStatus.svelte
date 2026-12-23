@@ -17,15 +17,13 @@
   const status = $derived(tablet.status);
   const connection = $derived(status?.connection ?? 'unavailable');
   const known = $derived(tablet.known);
-  const name = $derived.by(() => {
-    if (known.length === 0) return null;
-    const linked = known.find((entry) => entry.kind === status?.active);
-    return linked ? tabletName(linked) : known.map(tabletName).join(' · ');
-  });
+  /** The one tablet the block is about: the connected one, else the only one known (null when either may connect). */
+  const shown = $derived(known.find((entry) => entry.kind === status?.active) ?? (known.length === 1 ? known[0] : null));
+  const name = $derived(shown ? tabletName(shown) : known.map(tabletName).join(' · ') || null);
   const sync = $derived(status?.sync ?? null);
   const device = $derived(status?.device ?? null);
-  /** The battery is known only while the tablet has been read, and a forgotten tablet has none. */
-  const showBattery = $derived(device !== null && known.some((entry) => entry.kind === device.kind));
+  /** The battery of that tablet, once it has been read: what was read last may be the other one's, or a forgotten one's. */
+  const showBattery = $derived(device !== null && device.kind === shown?.kind);
   const stateText = $derived(
     status === null && !tablet.unavailable ? t('common.loading') : t(`tablet.state.${connection}`),
   );

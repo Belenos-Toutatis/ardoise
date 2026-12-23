@@ -508,7 +508,7 @@ impl Worker {
 
     fn board_count_pages(&mut self) {
         self.counted_at = self.session_time();
-        self.count_now = false;
+        let recounted = std::mem::take(&mut self.count_now);
         let stored = std::mem::take(&mut self.stored_event);
         let counted = match self.board.as_mut() {
             Some(board) => board.page_count(),
@@ -533,6 +533,9 @@ impl Worker {
         if options.auto_sync && options.delete_after_import && new_page {
             self.want_sync = true;
             self.board_permission = self.board_permission.max(Some(BoardPermission::Option));
+        } else if recounted {
+            // No sync follows the last one at once: what it said stays shown.
+            self.exports_untold.clear();
         }
         let pending = self.pending();
         self.publisher.update(|status| {
@@ -650,7 +653,7 @@ impl Worker {
             board: BoardSync::default(),
             deferred: None,
             partial: Vec::new(),
-            export_failures: Vec::new(),
+            export_failures: std::mem::take(&mut self.exports_untold),
         };
         let mut run = run;
         // Rescued pages first (docs/design/blackboard.md §9.2): one that cannot be imported

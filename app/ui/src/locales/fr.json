@@ -668,7 +668,8 @@
       "progressLabel": "Progression de la synchronisation",
       "last": "Dernière synchronisation : {date}",
       "failed": "La dernière synchronisation ({date}) a échoué : {reason}",
-      "failedKept": "Les pages non reçues restent sur la tablette ; Ardoise réessaiera à la prochaine connexion (appui bref sur le bouton de la tablette).",
+      "failedKept": "Les pages non reçues restent sur la tablette ; Ardoise réessaiera à la prochaine connexion.",
+      "failedKeptAsk": "Les pages non reçues restent sur la tablette : pour les recevoir, cliquez de nouveau sur « Synchroniser ».",
       "savedNone": "Aucune nouvelle page.",
       "savedOne": "1 note enregistrée.",
       "savedMany": "{count} notes enregistrées.",
@@ -803,7 +804,8 @@
       },
       "added": {
         "title": "Tablette Xiaomi ajoutée",
-        "text": "Ardoise se connecte à la tablette dès qu'elle est allumée et que rien d'autre ne l'occupe. Ses pages deviennent des notes ; chacune est effacée de la tablette une fois sa note écrite."
+        "text": "Ardoise se connecte à la tablette dès qu'elle est allumée et que rien d'autre ne l'occupe. Ses pages deviennent des notes ; chacune est effacée de la tablette une fois sa note écrite.",
+        "textOnRequest": "Ardoise se connecte à la tablette dès qu'elle est allumée et que rien d'autre ne l'occupe. Ses pages ne sont importées qu'à votre demande, avec « Synchroniser » ; chacune est effacée de la tablette une fois sa note écrite."
       },
       "error": {
         "title": "La tablette Xiaomi n'a pas été ajoutée"
@@ -956,11 +958,15 @@
     "imageTooLarge": "l'image dépasserait 16 384 pixels de côté ; choisissez une résolution plus basse, ou exportez en PDF ou en SVG",
     "cancelled": "l'export a été annulé",
     "tabletNotConnected": "La tablette n'est pas connectée : appuyez brièvement sur son bouton pour la connecter.",
+    "tabletNotConnectedBoard": "La tablette Xiaomi n'est pas connectée : allumez-la, gardez-la près de l'ordinateur et fermez Mi Home (ou coupez le Bluetooth du téléphone).",
+    "tabletNotConnectedBoth": "La tablette n'est pas connectée : allumez la tablette Xiaomi (Mi Home fermé), ou appuyez brièvement sur le bouton de la Bamboo Slate.",
     "tabletBusy": "La tablette est occupée (synchronisation ou mode direct en cours). Réessayez quand c'est terminé.",
     "tabletNotRegistered": "Aucune tablette n'est enregistrée : lancez l'assistant d'enregistrement.",
     "bluetoothOff": "Le Bluetooth est désactivé : activez-le dans les paramètres de Windows.",
     "bluetoothMissing": "Aucun adaptateur Bluetooth trouvé : branchez le dongle Bluetooth, puis réessayez.",
     "tabletTimeout": "La tablette ne répond pas : rapprochez-la de l'ordinateur et appuyez brièvement sur son bouton.",
+    "tabletTimeoutBoard": "La tablette Xiaomi ne répond pas : allumez-la, rapprochez-la de l'ordinateur et fermez Mi Home (ou coupez le Bluetooth du téléphone).",
+    "tabletTimeoutBoth": "La tablette ne répond pas : rapprochez-la de l'ordinateur, puis allumez la tablette Xiaomi (Mi Home fermé) ou appuyez brièvement sur le bouton de la Bamboo Slate.",
     "tabletRefused": "La tablette refuse la commande ({detail}). Si l'appli du téléphone ou Inkspace l'a enregistrée, enregistrez-la de nouveau dans Ardoise.",
     "syncRefused": "la tablette a refusé la synchronisation ({detail}) ; si cela se répète, lancez « Tester la tablette »",
     "liveNotRunning": "Le mode direct n'est pas lancé.",

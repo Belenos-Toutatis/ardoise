@@ -195,7 +195,8 @@ pub struct LastSync {
     /// part only, `pageRescued`...); `None` when it read every page it meant to. Unlike
     /// [`TabletStatus::error`], it stays until the next sync, even across reconnections.
     pub error: Option<StatusError>,
-    /// The automatic export (PDF or PNG) of notes of this sync that could not be written
+    /// The automatic export (PDF or PNG) of notes of this sync, and of the one it resumes or
+    /// follows at once (whose own notice it replaces), that could not be written
     /// (`docs/questions.md` Q28): the notes are in the library and the sync did not fail for it,
     /// so it is never `error`, and is said after it. `None` when every export was written, or
     /// none was asked.

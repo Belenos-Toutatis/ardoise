@@ -95,9 +95,9 @@ Behaviour:
 | `device` | last information read: `name, firmware, batteryPercent, charging, width, height, storedPages, model, readAt` (unix ms) or null |
 | `registerStep` | `holdButton`, `searching`, `connecting`, `pressButton`, `done`, or null |
 | `sync` | `{ current, total, saved }` while syncing, else null |
-| `lastSync` | `{ at, saved: string[], deleted, error, exportFailed }` (paths of the notes written; `error`: `{ code, message }` when the sync failed, else null; `exportFailed`: `{ notes, path, reason }` when automatic exports could not be written, else null, Q28) or null |
+| `lastSync` | `{ at, saved: string[], deleted, error, exportFailed }` (paths of the notes written; `error`: `{ code, message }` when the sync failed, else null; `exportFailed`: `{ notes, path, reason }` when automatic exports could not be written, those of a sync this one resumes or follows at once included, else null, Q28) or null |
 | `pending` | `sync`, `slateSync` (a sync waiting for the Bamboo Slate alone, both tablets known: docs/design/blackboard.md §2.6), `live` or null: what waits for the tablet to connect |
-| `error` | `{ code, message }` of the last failure (translated by `errorCodes.*`), cleared by the next success |
+| `error` | `{ code, message }` of the last failure (translated by `errorCodes.*`), cleared by the next success; `device.json` that cannot be read keeps the tablet known and is said until it is read |
 | `simulated` | started with `--simulated-tablet` |
 | `options` | the `TabletOptions` in use (`autoSync`, `deleteAfterImport`, `hand`, `button`) |
 
@@ -376,7 +376,8 @@ Review fixes (after the independent review of M4):
 - After `live_stop`, `clearPage`, `newLayer` (also through the button) and the blackboard are refused
   (`liveNotRunning`): they would rewrite notes already saved. Paging, view and style stay allowed.
 - While the tablet stays connected and idle, its page count is read again every 30 s (status up to date, automatic
-  sync when it grew; assumed harmless for the tablet, to check at H2).
+  sync when it grew; assumed harmless for the tablet, to check at H2), and at once when live mode stops: the count puts
+  the Slate back in paper mode, the only one supposed to store pages while it is connected (device-stack.md, H1).
 - `TabletRuntime` keeps the service in an `Arc` and never holds its lock while a request waits; tablet subscribers are
   keyed by window label; the interrupt flag stays up while an interrupting request waits (`Interrupts` counter);
   a long live log is written by a detached thread.

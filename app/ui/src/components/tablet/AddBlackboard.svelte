@@ -45,6 +45,8 @@
 
   const status = $derived(tablet.status);
   const found = $derived(status?.boardSearch?.found ?? []);
+  /** Its pages are imported by themselves: only when a sync may start alone and delete them. */
+  const automatic = $derived(status?.options.autoSync === true && status.options.deleteAfterImport);
   const step = $derived(phase === 'running' ? (found.length > 0 ? 'found' : 'searching') : phase);
 
   function sameError(a: TabletStatus['error'], b: TabletStatus['error']): boolean {
@@ -189,7 +191,7 @@
       <div class="stage" data-step="added">
         <div aria-live="polite">
           <h3>{t('tablet.board.added.title')}</h3>
-          <p>{t('tablet.board.added.text')}</p>
+          <p>{t(automatic ? 'tablet.board.added.text' : 'tablet.board.added.textOnRequest')}</p>
         </div>
       </div>
       <div class="actions">

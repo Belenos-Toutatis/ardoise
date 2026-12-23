@@ -658,6 +658,9 @@ Our captures (Slate A4, 2026-11-02) partly answer: in one session the count read
 (no file appeared at once). About 30 s after the 4 pages had been downloaded and deleted, the count read 1: a page was finished meanwhile, but whether
 it held the live strokes (stored when the button was pressed?) is not known. To check at H2: draw in live mode, leave live mode, press the button, count.
 
+Whether **idle** mode (where live mode is left) stores pages is not known either. From its description in 7.1, Ardoise and the simulator suppose
+that it does not: Ardoise sends paper mode as soon as live mode stops. To check: docs/hardware-tests.md, H2 D8.
+
 ---
 
 ## 8. Known quirks, timeouts, retries, firmware differences, workarounds

@@ -112,6 +112,31 @@ describe('adding the Xiaomi tablet', () => {
     expect(onclose).toHaveBeenCalledOnce();
   });
 
+  it('says that the pages are imported on request when an option turned the automatic import off', async () => {
+    for (const [locale, autoSync, deleteAfterImport, onRequest] of [
+      ['fr', true, true, false],
+      ['fr', true, false, true],
+      ['fr', false, true, true],
+      ['en', true, false, true],
+    ] as const) {
+      const { target, step, click } = await render(locale);
+      await api.tabletSetOptions({ ...tablet.status!.options, autoSync, deleteAfterImport });
+      await click('[data-action="search"]');
+      await beat(1);
+      await click('[data-action="add-blackboard"]');
+      expect(step()).toBe('added');
+      const text = target.textContent!.replaceAll('\u00a0', ' ');
+      const asked = locale === 'fr' ? "qu'à votre demande, avec « Synchroniser »" : 'only on request, with "Sync"';
+      expect(text.includes(asked), `${locale} ${autoSync} ${deleteAfterImport}`).toBe(onRequest);
+      // Deleted in every case: it is the only way to the next page.
+      expect(text).toContain(locale === 'fr' ? 'est effacée de la tablette une fois sa note écrite' : 'is deleted from the tablet once its note is written');
+      dispose();
+      resetMockTablet();
+      tablet.reset();
+      mockTablet.inRange = false;
+    }
+  });
+
   it('shows the signal and asks to choose when several are heard', async () => {
     mockTablet.boardsHeard = 2;
     const { target, q, step, click } = await render();

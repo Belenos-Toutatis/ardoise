@@ -242,6 +242,27 @@ describe('tablet panel: sync', () => {
     expect(q('[data-slot="last-sync"]')!.textContent).toContain('2 notes enregistrées.');
   });
 
+  it('promises another try only when one comes by itself: the automatic sync, or a sync that still waits', async () => {
+    const { q } = await render();
+    const kept = () => q('[data-slot="last-sync"]')!.textContent!.replaceAll('\u00a0', ' ');
+    const options = { ...tablet.status!.options };
+    const failed = (code: string) => ({ at: Date.now(), saved: [], deleted: 0, error: { code, message: 'disk full' } });
+    // The automatic sync is off, the link is up: nothing asks for the pages again.
+    mockTabletPatch({ options: { ...options, autoSync: false }, pending: null, lastSync: failed('libraryAccess') });
+    await settle();
+    expect(kept()).toContain('Les pages non reçues restent sur la tablette');
+    expect(kept()).toContain('cliquez de nouveau sur « Synchroniser »');
+    expect(kept()).not.toContain('réessaiera');
+    // A lost link leaves the sync waiting for the tablet.
+    mockTabletPatch({ connection: 'searching', pending: 'sync', lastSync: failed('tabletNotConnected') });
+    await settle();
+    expect(kept()).toContain('Ardoise réessaiera à la prochaine connexion');
+    expect(kept()).not.toContain('cliquez de nouveau');
+    mockTabletPatch({ options: { ...options, autoSync: true }, pending: null, lastSync: failed('libraryAccess') });
+    await settle();
+    expect(kept()).toContain('Ardoise réessaiera à la prochaine connexion');
+  });
+
   it('says that a page could only be read in part, as what happened to a sync that did not fail', async () => {
     const { q } = await render();
     const partial = { code: 'pagePartial', message: '2026-11-24, 2026-11-24 (2)' };
@@ -390,6 +411,27 @@ describe('tablet panel: sync', () => {
     mockTabletPatch({ device: { ...tablet.status!.device!, storedPages: 2 } });
     await settle();
     expect(q('[data-slot="pages-waiting"]')!.textContent).toContain('2 pages attendent');
+  });
+
+  it('says the date, the notes and the pages deleted of the last sync apart', async () => {
+    const { q } = await render();
+    mockTabletPatch({ lastSync: { at: Date.now(), saved: ['a', 'b', 'c'], deleted: 3, error: null } });
+    await settle();
+    // Each part is a line, as in a sync that failed.
+    const parts = [...q('[data-slot="last-sync"]')!.children].map((el) => el.textContent);
+    expect(parts).toEqual([expect.stringContaining('Dernière synchronisation'), '3 notes enregistrées.', '3 pages effacées de la tablette.']);
+  });
+
+  it('says why pages are left after a sync that the option, turned off meanwhile, ended', async () => {
+    const { q } = await render();
+    await api.tabletSetOptions({ autoSync: false, deleteAfterImport: false, orientation: 'landscape', boardPosition: 'buttonsBottom', button: 'newPage' });
+    mockTabletPatch({
+      lastSync: { at: Date.now(), saved: ['a'], deleted: 1, error: null },
+      device: { ...tablet.status!.device!, storedPages: 2 },
+    });
+    await settle();
+    expect(q('[data-slot="last-sync"]')!.textContent).toContain('1 page effacée de la tablette.');
+    expect(q('[data-slot="pages-waiting"]')!.textContent).toContain('2 pages attendent sur la tablette');
   });
 
   it('says it in English too', async () => {
