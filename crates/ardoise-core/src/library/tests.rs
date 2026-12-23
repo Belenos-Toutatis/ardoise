@@ -175,6 +175,37 @@ fn create_refuses_invalid_notes_and_binders() {
     assert_eq!(names_in(dir.path()), ["_ardoise"]);
 }
 
+/// The folder renamed, moved, or on a drive that went away: a note or a binder created then would
+/// make an empty folder under its name, not a library, and the notes would seem lost.
+#[test]
+fn nothing_is_created_in_a_library_whose_folder_went_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Notes");
+    fs::create_dir(&root).unwrap();
+    init(&root).unwrap();
+    let library = Library::open(&root).unwrap();
+    library
+        .create(Path::new("Classe"), &note_file("a", "Un"))
+        .unwrap();
+    let away = dir.path().join("Notes 2026");
+    fs::rename(&root, &away).unwrap();
+    for binder in ["", "Classe", "Nouveau"] {
+        let error = library
+            .create(Path::new(binder), &note_file("b", "Deux"))
+            .unwrap_err();
+        assert_eq!(error.code(), "libraryAccess", "{binder}: {error}");
+        let error = library.create_binder(Path::new(binder)).unwrap_err();
+        assert_eq!(error.code(), "libraryAccess", "{binder}: {error}");
+        assert!(!root.exists(), "{binder}");
+    }
+    // Back under its name, it takes notes again.
+    fs::rename(&away, &root).unwrap();
+    library
+        .create(Path::new("Classe"), &note_file("b", "Deux"))
+        .unwrap();
+    assert_eq!(library.list().notes.len(), 2);
+}
+
 #[test]
 fn list_reads_metadata_and_reports_problems() {
     let (dir, library) = new_library();

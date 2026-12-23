@@ -633,8 +633,16 @@ impl Library {
     /// Creates a binder (and its parents) if needed, and returns its folder.
     pub fn create_binder(&self, binder: &Path) -> Result<PathBuf, LibraryError> {
         let dir = self.binder_dir(binder)?;
-        fs::create_dir_all(&dir).map_err(io_error(&dir))?;
+        self.make_dir(&dir)?;
         Ok(dir)
+    }
+
+    /// Creates `dir`, the folder of a binder, and its parents, if needed; never the library folder
+    /// itself. When that one is gone under its name (renamed, moved, its drive unplugged), an empty
+    /// folder in its place would not be a library, and would hide where the notes are.
+    fn make_dir(&self, dir: &Path) -> Result<(), LibraryError> {
+        fs::metadata(&self.root).map_err(io_error(&self.root))?;
+        fs::create_dir_all(dir).map_err(io_error(dir))
     }
 
     /// Every tag of every note, with counts.
@@ -701,14 +709,15 @@ impl Library {
     }
 
     /// Creates a new note file `YYYY-MM-DD Title.ardoise` in `binder` (created if needed),
-    /// adding ` (2)`, ` (3)`… if the name is taken. Never replaces an existing file.
+    /// adding ` (2)`, ` (3)`… if the name is taken. Never replaces an existing file, nor makes the
+    /// library folder again when it is gone.
     pub fn create(&self, binder: &Path, file: &NoteFile) -> Result<SavedNote, LibraryError> {
         let dir = self.binder_dir(binder)?;
         let stem = note_file_stem(file.note.created, &file.note.title);
         let first = note_path(&dir, &stem);
         // Encoded first: an invalid note leaves no trace, not even an empty binder.
         let bytes = format::to_bytes(file).map_err(format_error(&first))?;
-        fs::create_dir_all(&dir).map_err(io_error(&dir))?;
+        self.make_dir(&dir)?;
         for n in 1..=MAX_SUFFIX {
             let path = note_path(&dir, &with_suffix(&stem, n));
             if exists(&path) {

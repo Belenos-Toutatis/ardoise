@@ -718,13 +718,60 @@ fn a_stopped_session_no_longer_changes_its_notes() {
     assert_eq!(hub.snapshot().page_count, 2);
 }
 
+/// The library folder renamed, moved or on a drive that went away while live mode runs: no save
+/// makes an empty folder in its place. The page is not saved, and says so; it goes on in its own
+/// note once the folder is back, or to the backup folder when the app closes before.
+#[test]
+fn a_library_folder_that_went_away_is_not_made_again_by_a_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Notes");
+    let away = dir.path().join("Notes 2026");
+    std::fs::create_dir(&root).unwrap();
+    ardoise_core::library::init(&root).unwrap();
+    let library = Library::open(&root).unwrap();
+    let hub = LiveHub::new(config());
+    let window = Arc::new(Window::default());
+    hub.subscribe("main", window.clone());
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    stroke(&mut sink, 3000, 5);
+    wait_until("the note", || notes_in(&library).len() == 1);
+    let note = notes_in(&library)[0].clone();
+    let rename = |from: &Path, to: &Path| {
+        let _held = hub.hold_saves();
+        std::fs::rename(from, to).unwrap();
+    };
+
+    rename(&root, &away);
+    stroke(&mut sink, 4000, 5);
+    wait_until("the failure", || !save_failures(&window).is_empty());
+    std::thread::sleep(config().save_interval * 4);
+    assert!(!root.exists(), "no folder in its place");
+    assert_eq!(save_failures(&window), [0]);
+
+    rename(&away, &root);
+    wait_until("the page in its own note", || {
+        stroke_count(&library, &note) == Some(2)
+    });
+    assert_eq!(notes_in(&library), [note]);
+
+    // A page without a note yet, and the app closed while the folder is away.
+    rename(&root, &away);
+    hub.command(LiveCommandKind::NewPage).unwrap();
+    stroke(&mut sink, 5000, 5);
+    let backup = dir.path().join("live-backup");
+    let unsaved = super::close_session(&hub, &backup);
+    assert!(!root.exists(), "no folder in its place");
+    assert_eq!(unsaved.len(), 1);
+    let copy = unsaved[0].1.as_ref().unwrap();
+    let copy = ardoise_core::format::read_note(copy).unwrap().note;
+    assert_eq!(copy.strokes.len(), 1);
+}
+
 /// Makes the folder of the library at `root` unusable (a file takes its place), or usable again.
 ///
-/// The saver of `hub` is held meanwhile. Each way takes two steps, and the folder is absent
-/// between them: a pass of the saver at that moment takes the page's note for deleted and writes
-/// the page as a new note, in a folder it creates again. The page then never goes to its own note
-/// (`a_page_that_cannot_be_written_has_a_complete_backup_copy` failed that way about once in a
-/// hundred runs, more often on a busy PC), or the folder cannot be put back.
+/// The saver of `hub` is held meanwhile: Windows does not rename a folder in which a file is open,
+/// and a pass between the two steps of either way would fail for another reason than the one a
+/// test sets up.
 pub(super) fn break_folder(hub: &LiveHub, root: &Path, broken: bool) {
     let _held = hub.hold_saves();
     let away = root.with_extension("away");
