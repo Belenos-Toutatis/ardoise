@@ -204,7 +204,7 @@ describe('the text tool', () => {
     expect(v.undoButton().disabled).toBe(true);
   });
 
-  it('never writes an empty frame: a save while it is typed takes it away first', async () => {
+  it('never writes an empty frame while it is typed, and the typing goes on', async () => {
     const v = await render();
     v.tool('Texte').click();
     await tick();
@@ -212,16 +212,24 @@ describe('the text tool', () => {
     await v.type('Bonjour');
     await v.key('Escape', {}, v.field()!);
     expect(await v.saved()).toHaveLength(1);
-    // A new frame, nothing typed yet: nothing to save, nothing left to save.
+    // A new frame, nothing typed yet: nothing to save, and the typing goes on.
     await v.tap(6000, 15000);
-    expect(v.field()).not.toBeNull();
+    expect(v.dirty()).toBe('no');
     expect(await v.saved()).toMatchObject([{ text: 'Bonjour' }]);
-    expect(v.field()).toBeNull();
+    expect(v.field()).not.toBeNull();
+    await v.type('Suite');
+    expect(await v.saved()).toMatchObject([{ text: 'Bonjour' }, { text: 'Suite' }]);
+    await v.type('');
+    expect(await v.saved()).toMatchObject([{ text: 'Bonjour' }]);
+    await v.key('Escape', {}, v.field()!);
     expect(v.frames()).toHaveLength(1);
-    // A frame of the note, emptied: it goes with the save, and one undo brings it back.
+    expect(v.dirty()).toBe('no');
+    // A frame of the note, emptied: it is not in the file, nothing is left to save, and one undo brings it back.
     await v.tap(6100, 9000);
     await v.type(' ');
+    expect(v.dirty()).toBe('yes');
     expect(await v.saved()).toEqual([]);
+    await v.key('Escape', {}, v.field()!);
     expect(v.dirty()).toBe('no');
     v.undoButton().click();
     await tick();

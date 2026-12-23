@@ -252,7 +252,7 @@ describe('the bookmark tool', () => {
     expect(v.undoButton().disabled).toBe(true);
   });
 
-  it('never writes a bookmark without a label: a save while it is typed takes it away first', async () => {
+  it('never writes a bookmark without a label while it is typed, and the typing goes on', async () => {
     const v = await render();
     v.tool('Signet').click();
     await tick();
@@ -261,7 +261,9 @@ describe('the bookmark tool', () => {
     expect(v.field()).not.toBeNull();
     const objects = await v.saved();
     expect(objects.filter((o) => o.label === '')).toEqual([]);
-    expect(v.field()).toBeNull();
+    expect(v.dirty()).toBe('no');
+    expect(v.field()).not.toBeNull();
+    await v.key('Escape', {}, v.field()!);
     expect(v.labels()).toHaveLength(before);
     expect(v.dirty()).toBe('no');
     expect(v.undoButton().disabled).toBe(true);

@@ -455,8 +455,10 @@
   const doc = $derived(history?.present ?? null);
   /** Q27: this version reads the whole tablet page of a note that holds only part of it: "back to the original" gives it. */
   const partialReadable = $derived(original?.source === 'tablet' && !original.partial);
-  /** The note differs from the one last saved. */
-  const noteDirty = $derived(!!doc && doc.note !== savedNote);
+  /** What `withoutBlank` gave for a doc: the same version each time it is asked for. */
+  const unblanked = new WeakMap<Doc, Doc>();
+  /** The note differs from the one last saved (a frame or a bookmark put on the page and still empty is not a change). */
+  const noteDirty = $derived(!!doc && withoutBlank(doc).note !== savedNote);
   /** Something waits to be saved: the note's changes, or the sound of a writing recording. */
   const dirty = $derived(noteDirty || (!!doc && stagedNarration !== null));
   /** What new strokes go after (O14): the sound waiting to be saved, else the stored narration. */
@@ -626,7 +628,7 @@
     },
   );
   $effect(() => {
-    const present = history?.present;
+    const present = history ? withoutBlank(history.present) : undefined;
     // Not for a sound alone: the draft keeps the strokes, the sound has its own backup copy (R4).
     const snapshot =
       present && noteDirty && stamp
@@ -986,7 +988,6 @@
 
   function save(): Promise<boolean> {
     if (!doc) return Promise.resolve(false);
-    dropBlankTyping();
     // A title typed but not committed yet (Ctrl+S in the field) is renamed first, unless a
     // recording is under way: the note keeps its name until it is stopped.
     if (!recorder.busy && titleDraft.trim() !== targetTitle) void retitle();
@@ -994,8 +995,8 @@
   }
 
   async function writeNote(): Promise<boolean> {
-    const present = history?.present;
-    if (!present || !stamp) return false;
+    if (!history || !stamp) return false;
+    const present = withoutBlank(history.present);
     // The sound of a writing recording goes with the note, in the same write.
     const staged = stagedNarration;
     if (present.note === savedNote && !staged) return true;
@@ -1094,10 +1095,9 @@
 
   /** Saves the edits as a new note in the same binder, which the editor then edits. */
   function saveCopy(): Promise<boolean> {
-    dropBlankTyping();
     return enqueue(async () => {
-      const present = history?.present;
-      if (!present) return false;
+      if (!history) return false;
+      const present = withoutBlank(history.present);
       const gen = generation;
       const copyTitle = t('editor.copyTitle', { title: title || t('editor.untitled') });
       saving = true;
@@ -1816,6 +1816,30 @@
     history = replacePresent(history, replaceObjectAt(history.present, textEdit.index, measureText({ ...object, text }, ink.text)));
   }
 
+  /** Two versions of the note hold the same objects and as many strokes, on the same page. */
+  function sameContent(a: Doc, b: Doc): boolean {
+    const content = (d: Doc) => JSON.stringify([d.note.strokes.length, objectsOf(d.note)]);
+    return a.note.page === b.note.page && content(a) === content(b);
+  }
+
+  /**
+   * `present` without the text frame or the bookmark being typed when it holds nothing: what a save writes while the typing
+   * goes on, and what the end of the typing leaves (the doc before the typing when nothing else changed).
+   */
+  function withoutBlank(present: Doc): Doc {
+    const edit = textEdit ?? bookmarkEdit;
+    const object = edit ? objectsOf(present.note)[edit.index] : undefined;
+    if (!edit || !object) return present;
+    if (isTextObject(object) ? object.text.trim() !== '' : !isBookmarkObject(object) || cleanBookmarkLabel(object.label) !== '') return present;
+    let without = unblanked.get(present);
+    if (!without) {
+      without = removeObjectAt(present, edit.index);
+      if (sameContent(without, edit.base)) without = edit.base;
+      unblanked.set(present, without);
+    }
+    return without;
+  }
+
   /**
    * The end of the typing: one undoable step from the doc before it (none when nothing changed), the frame selected
    * afterwards; a frame left empty (or blank) goes.
@@ -1823,32 +1847,16 @@
   function endText() {
     const edit = textEdit;
     if (!edit || !history) return;
-    textEdit = null;
-    let present = history.present;
+    const present = withoutBlank(history.present);
+    const kept = present === history.present;
     const object = objectsOf(present.note)[edit.index];
-    let kept = true;
-    if (object && isTextObject(object) && object.text.trim() === '') {
-      present = removeObjectAt(present, edit.index);
-      kept = false;
-    }
-    const before = JSON.stringify([edit.base.note.strokes.length, objectsOf(edit.base.note)]);
-    const after = JSON.stringify([present.note.strokes.length, objectsOf(present.note)]);
-    if (before === after && present.note.page === edit.base.note.page) {
+    textEdit = null;
+    if (sameContent(present, edit.base)) {
       history = replacePresent(history, kept && object ? selectItems(edit.base, [], [edit.index]) : edit.base);
       return;
     }
     const selected = kept && object ? selectItems(present, [], [edit.index]) : present;
     history = commit(replacePresent(history, edit.base), selected);
-  }
-
-  /** Before a save: a text frame or a bookmark being typed that holds nothing goes, as at the end of its typing. */
-  function dropBlankTyping() {
-    if (!history) return;
-    const objects = objectsOf(history.present.note);
-    const frame = textEdit ? objects[textEdit.index] : undefined;
-    if (frame && isTextObject(frame) && frame.text.trim() === '') endText();
-    const bookmark = bookmarkEdit ? objects[bookmarkEdit.index] : undefined;
-    if (bookmark && isBookmarkObject(bookmark) && cleanBookmarkLabel(bookmark.label) === '') endBookmark();
   }
 
   /** The tool's family, size or bold: the frame typed in or the selected frames take it too. */
@@ -1919,21 +1927,15 @@
   function endBookmark() {
     const edit = bookmarkEdit;
     if (!edit || !history || !ink) return;
+    let present = withoutBlank(history.present);
+    const object = present === history.present ? objectsOf(present.note)[edit.index] : undefined;
     bookmarkEdit = null;
-    let present = history.present;
-    const object = objectsOf(present.note)[edit.index];
-    let kept = false;
-    if (object && isBookmarkObject(object)) {
+    const kept = object !== undefined && isBookmarkObject(object);
+    if (kept) {
       const label = cleanBookmarkLabel(object.label);
-      if (label === '') present = removeObjectAt(present, edit.index);
-      else {
-        kept = true;
-        if (label !== object.label) present = replaceObjectAt(present, edit.index, measureBookmark({ ...object, label }, ink.text));
-      }
+      if (label !== object.label) present = replaceObjectAt(present, edit.index, measureBookmark({ ...object, label }, ink.text));
     }
-    const before = JSON.stringify(objectsOf(edit.base.note));
-    const after = JSON.stringify(objectsOf(present.note));
-    if (before === after) {
+    if (sameContent(present, edit.base)) {
       history = replacePresent(history, kept ? selectItems(edit.base, [], [edit.index]) : edit.base);
       return;
     }
