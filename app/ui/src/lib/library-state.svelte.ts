@@ -1214,12 +1214,12 @@ export class LibraryState {
    * back to the caller (the dialog shows it).
    */
   async setCreated(note: NoteSummary, created: number): Promise<void> {
-    const { now, wrote, selected } = await this.inOrder(async () => {
+    const { now, wrote } = await this.inOrder(async () => {
       const now = this.#current(note);
       const wrote = await api.setNoteCreated(now.path, created, now.stamp);
-      return { now, wrote, selected: this.isSelected(now.path) };
+      this.#renamed(now.path, wrote.path);
+      return { now, wrote };
     });
-    if (selected) this.#reselect(now.path, wrote.path);
     this.activity.dateChanged(displayTitle(now, currentLocale()), now.created, now, wrote);
   }
 
@@ -1329,19 +1329,20 @@ export class LibraryState {
 
   /** Renames a note; returns its new path. The selection follows it. */
   async retitle(note: NoteSummary, title: string): Promise<string | undefined> {
-    const result = await this.runInOrder(async () => {
+    return this.runInOrder(async () => {
       const now = this.#current(note);
       const { path } = await api.retitleNote(now.path, title.trim(), now.stamp);
-      return { from: now.path, path, selected: this.isSelected(now.path) };
+      this.#renamed(now.path, path);
+      return path;
     });
-    if (!result) return undefined;
-    if (result.selected) this.#reselect(result.from, result.path);
-    return result.path;
   }
 
-  /** The selected note `from` is now at `to`: it stays selected (the listing read since dropped its old path). */
-  #reselect(from: string, to: string): void {
-    this.selected = [...this.selected.filter((path) => path !== from && path !== to), to];
+  /**
+   * The file `from` is now `to`: a note still selected stays so. To be called before the library is listed again, which
+   * drops from the selection the paths that are gone.
+   */
+  #renamed(from: string, to: string): void {
+    if (this.isSelected(from)) this.selected = this.selected.map((path) => (path === from ? to : path));
     if (this.anchor === from) this.anchor = to;
   }
 

@@ -188,6 +188,31 @@ describe('writes asked while others wait', () => {
     expect(lib.selected).toEqual([listed('Courses de samedi').path]);
     expect(lib.selected).not.toEqual([path]);
   });
+
+  it('a note no longer selected when its new name or its new date is listed stays unselected', async () => {
+    const other = listed('Réunion parents').path;
+    const change = async (write: () => Promise<unknown>) => {
+      // The click that ends the rename shows another binder, where another note is then selected: the file has its new
+      // name, the library is being read.
+      const read = api.libraryList;
+      const listing = vi.spyOn(api, 'libraryList').mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        lib.clearSelection();
+        lib.toggle(other);
+        return read();
+      });
+      await write();
+      listing.mockRestore();
+    };
+    lib.toggle(listed('Liste de courses').path);
+    await change(() => lib.retitle(listed('Liste de courses'), 'Courses de samedi'));
+    expect(lib.selected).toEqual([other]);
+    lib.clearSelection();
+    lib.toggle(listed('Courses de samedi').path);
+    await change(() => lib.setCreated(listed('Courses de samedi'), Date.UTC(2026, 7, 1)));
+    expect(lib.selected).toEqual([other]);
+    nothingFailed();
+  });
 });
 
 describe('a thumbnail that could not be read', () => {
