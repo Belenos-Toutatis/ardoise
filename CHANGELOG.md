@@ -50,9 +50,9 @@ Bibliothèque :
 Import, réglages et écriture :
 
 - **Une transcription corrigée n'est plus jamais effacée** : elle ressert dès que l'encre d'origine revient (calque masqué puis réaffiché, par exemple). « Arrêter » la lecture de l'écriture juste avant la fin l'arrête vraiment. La recherche ne distingue plus l'apostrophe droite de l'apostrophe typographique.
-- **Import d'Inkspace : une note abîmée est signalée au lieu d'être importée incomplète**, ou vide, et tenue pour importée. Les pauses de plus d'une heure entre deux traits comptent pour une heure. Les calques portent un nom dans la langue de l'interface.
-- Les réglages s'enregistrent même quand le dossier d'Ardoise est en lecture seule, et deux réglages changés en même temps sont tous deux gardés. Un fichier de réglages illisible est annoncé comme tel, et non comme une bibliothèque non choisie.
-- Créer des notes depuis un PDF ne laisse plus de notes en double après un échec.
+- **Import d'Inkspace : une note abîmée est signalée au lieu d'être importée incomplète**, ou vide, et tenue pour importée. Une partie abîmée n'empêche pas d'importer les notes intactes, et une note déjà importée n'est plus comptée en échec. Les pauses de plus d'une heure entre deux traits comptent pour une heure. Les calques portent un nom dans la langue de l'interface.
+- Les réglages s'enregistrent même quand le dossier d'Ardoise est en lecture seule ; dès que l'écriture y est de nouveau possible, ils rejoignent `ardoise.toml` à côté du programme, sans perdre les changements faits sur un autre PC. Deux réglages changés en même temps sont tous deux gardés. Un fichier de réglages illisible est annoncé comme tel, avec son vrai chemin, et non comme une bibliothèque non choisie.
+- Créer des notes depuis un PDF ne laisse plus de notes en double après un échec : elles sont retirées, sauf celles modifiées entre-temps, et celles qui restent sont nommées.
 
 Exports et impression :
 
