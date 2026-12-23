@@ -35,8 +35,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ardoise_core::format::NoteFile;
 use ardoise_core::library::Library;
+use ardoise_inkspace::convert::note_id;
 use ardoise_inkspace::{
-    ImportError, ImportReport, Previews, TrackedReader, import_local_state_with,
+    ImportError, ImportReport, NoteFailure, Previews, TrackedReader, import_local_state_with,
     is_inkspace_package,
 };
 use serde::Serialize;
@@ -155,6 +156,18 @@ fn known_ids(library: &Library) -> CommandResult<HashSet<String>> {
     Ok(known)
 }
 
+/// The notes of `report` that Inkspace's data no longer gives whole, without those of `known`:
+/// imported when they still were.
+fn lost<'a>(
+    report: &'a ImportReport,
+    known: &'a HashSet<String>,
+) -> impl Iterator<Item = &'a NoteFailure> {
+    report
+        .failures
+        .iter()
+        .filter(|failure| !known.contains(&note_id(&failure.inkspace_id, 0)))
+}
+
 /// What `local_state` holds, and how much of it `library` already has.
 pub fn survey(
     local_state: &Path,
@@ -167,15 +180,17 @@ pub fn survey(
     let known = library
         .and_then(|library| known_ids(library).ok())
         .unwrap_or_default();
+    let unreadable = lost(&report, &known).count();
+    let whole = report
+        .notes
+        .iter()
+        .filter(|imported| known.contains(&imported.note.id))
+        .count();
     Ok(InkspaceSource {
         path: path_text(local_state),
         notes: report.total(),
-        already_imported: report
-            .notes
-            .iter()
-            .filter(|imported| known.contains(&imported.note.id))
-            .count(),
-        unreadable: report.failures.len(),
+        already_imported: whole + report.failures.len() - unreadable,
+        unreadable,
     })
 }
 
@@ -215,9 +230,9 @@ fn check_target(local_state: &Path, target: &Path) -> CommandResult<()> {
 }
 
 /// Writes every note of `report` into `binder` of `library`, skipping the notes already
-/// imported, and telling `progress` before the first note to write and after each one. Checks
-/// `cancel` before each note. A note that cannot be written is reported and does not stop the
-/// others.
+/// imported (even when Inkspace's data has been damaged since), and telling `progress` before
+/// the first note to write and after each one. Checks `cancel` before each note. A note that
+/// cannot be written is reported and does not stop the others.
 pub fn save_into_library(
     library: &Library,
     binder: &Path,
@@ -232,21 +247,20 @@ pub fn save_into_library(
         .notes
         .iter()
         .partition(|imported| known.contains(&imported.note.id));
+    let failed: Vec<_> = lost(report, &known)
+        .map(|failure| ImportFailure {
+            inkspace_id: failure.inkspace_id.clone(),
+            created: None,
+            code: NOTE_DAMAGED,
+            message: failure.error.to_string(),
+        })
+        .collect();
     let mut result = LibraryImport {
         binder: slash_path(binder),
         total: report.total(),
         imported: 0,
-        skipped: already.len(),
-        failed: report
-            .failures
-            .iter()
-            .map(|failure| ImportFailure {
-                inkspace_id: failure.inkspace_id.clone(),
-                created: None,
-                code: NOTE_DAMAGED,
-                message: failure.error.to_string(),
-            })
-            .collect(),
+        skipped: already.len() + report.failures.len() - failed.len(),
+        failed,
         cancelled: false,
     };
     let total = to_write.len();

@@ -142,8 +142,9 @@ setting, each naming the tools to use:
   Prompts: `prompt_router()` in `prompts.rs`. App-side needs go in `WriteServices` / `AppBridge`
   (`host.rs` carries them, `Host::with_write` / `with_app` set them in `mcp.rs`).
 - **Finding the library**: `--mcp` builds an `AppContext` like the app's (`SettingsStore::open_default()`:
-  `ardoise.toml` next to the executable, section of this machine's name) and calls `commands::current_state`
-  at every tool call, so a library changed in the app is followed; `noLibrary` when none is chosen. The
+  `ardoise.toml` next to the executable or the file of `%APPDATA%` that stands in for it, looked up at each reading; section
+  of this machine's name) and calls `commands::current_state` at every tool call, so a library changed in the app is
+  followed; `noLibrary` when none is chosen. The
   automatic export folder is left out of `list_binders` while the automatic export is on. The language of
   the app comes from `diagnostic::report_language`.
 - **Handwriting**: the app's `Indexer` (M7) is started at the first search or text request (a session that only
@@ -345,9 +346,10 @@ setting, each naming the tools to use:
   through `Host::with_app(app_bridge::client(..))`. The same trait on both ends: the pipe is transparent.
 - **Pipe name**: `\\.\pipe\ardoise-<SID>-<hash>`: the current user's SID (no user name to sanitise, unique across
   domains; any character outside `[A-Za-z0-9._-]` would be replaced) and 8 hex digits of FNV-1a 64 (folded) of the
-  **settings file location** (`SettingsStore::path()`, its folder canonicalised, `\\?\` dropped, lower case). So
-  `--mcp` started from one portable copy talks to the app started from that same copy, the e2e copies in temporary
-  folders never meet the user's own, and copies that share `%APPDATA%\Ardoise\ardoise.toml` share one bridge.
+  **place of the settings file next to the executable** (`SettingsStore::copy()`, its folder canonicalised, `\\?\` dropped,
+  lower case), even while the settings are written under `%APPDATA%`: the name never changes while the two processes run.
+  So `--mcp` started from one portable copy talks to the app started from that same copy, and the e2e copies in temporary
+  folders never meet the user's own.
 - **Protocol** (one JSON object per line, at most 64 KiB, newline excluded): request
   `{"v":1,"id":7,"request":{"kind":"app_state"|"open_note"|"presentation"|"last_live_note", …}}`, answer
   `{"v":1,"id":7,"ok":…}` or `{"v":1,"id":7,"error":{"code","message"}}`. Another `v` gives `bridgeVersion`; an

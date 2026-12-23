@@ -25,7 +25,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use ardoise_core::format::{BackgroundFile, NoteFile};
-use ardoise_core::library::Library;
+use ardoise_core::fsutil::remove_file_with_retry;
+use ardoise_core::library::{FileStamp, Library};
 use ardoise_core::note::{Background, BackgroundImage, ImageFit, ImageRect, Note, PageSize};
 use ardoise_core::ops::MAX_PAGE_SIDE;
 use ardoise_render::picture::{self, MAX_STORED_SIDE};
@@ -674,7 +675,9 @@ pub fn notes_from_file_with_progress(
 /// [`notes_from_file_with_progress`] that stops when `cancel` is set (checked before each
 /// page and again once it is rendered), with the error code `cancelled`. As after a page that
 /// fails, the notes already made are then removed again: an import that did not end leaves
-/// nothing in the library, and a second try does not double them.
+/// nothing in the library, and a second try does not double them. One that was changed
+/// meanwhile, or that another program holds, stays: the error is then `notesLeft`, with the
+/// names of the files left.
 pub fn notes_from_file_cancellable(
     library: &Library,
     binder: &str,
@@ -753,14 +756,38 @@ pub fn notes_from_file_cancellable(
     } else {
         outcome.err()
     };
-    if let Some(error) = failure {
-        for note in &made {
-            // Best effort: the notes were made a moment ago by this very import.
-            let _ = std::fs::remove_file(&note.path);
-        }
+    let Some(error) = failure else {
+        return Ok(made);
+    };
+    let left: Vec<&str> = made
+        .iter()
+        .filter(|note| !remove_unchanged(note))
+        .map(|note| note.file_name.as_str())
+        .collect();
+    if left.is_empty() {
         return Err(error);
     }
-    Ok(made)
+    let left = left.join(", ");
+    Err(CommandError::new(
+        "notesLeft",
+        if cancelled {
+            left
+        } else {
+            format!("{left}: {}", error.parts().1)
+        },
+    ))
+}
+
+/// Removes the file of `note`, made a moment ago, unless it was changed since. Whether it is no
+/// longer there.
+fn remove_unchanged(note: &NoteSummary) -> bool {
+    let path = Path::new(&note.path);
+    let removed = match FileStamp::of(path) {
+        Ok(stamp) if stamp == note.stamp => remove_file_with_retry(path),
+        Ok(_) => return false,
+        Err(error) => Err(error),
+    };
+    removed.is_ok() || !path.exists()
 }
 
 /// The background image's name of each note at `paths` (`None` for a note without one).
@@ -878,7 +905,6 @@ pub(crate) mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use ardoise_core::library::FileStamp;
     use ardoise_core::note::{Paper, Template};
     use ardoise_ink::{Point, Rgba, Stroke, Tool};
     use ardoise_render::{Image, RenderOptions, encode_jpeg, encode_png, render_note};
@@ -1873,6 +1899,79 @@ pub(crate) mod tests {
         assert!(list(&library).notes.is_empty(), "no half-made import");
         notes_from_file_in(&library, "Fiches", &pdf, None, "Calque 1").unwrap();
         assert_eq!(list(&library).notes.len(), 2);
+    }
+
+    /// A note made by an import that fails, changed before the failure (from another PC, by the
+    /// assistant): it is no longer the import's to remove, and the error says that it stays.
+    #[cfg(windows)]
+    #[test]
+    fn an_import_that_fails_keeps_and_names_a_note_changed_meanwhile() {
+        let (_d, pdf) = user_file("fiche.pdf", &two_page_pdf());
+        let (_dir, library) = library();
+        let tag = |library: &Library| {
+            let note = list(library).notes.remove(0);
+            let tags = ["relue".to_owned()];
+            library
+                .set_tags(Path::new(&note.path), &tags, None)
+                .unwrap();
+        };
+        let error = notes_from_file_with_progress(
+            &library,
+            "Fiches",
+            &pdf,
+            Some(&[1, 2, 5]),
+            "Calque 1",
+            &mut |p| {
+                if p.done == 1 {
+                    tag(&library);
+                }
+            },
+        )
+        .unwrap_err();
+        let notes = list(&library).notes;
+        assert_eq!(notes.len(), 1, "the other one is removed");
+        assert_eq!(notes[0].tags, ["relue"]);
+        assert_eq!(error.code(), "notesLeft");
+        assert!(error.parts().1.contains(&notes[0].file_name), "{error:?}");
+    }
+
+    /// A sync client that holds a note for a moment does not keep it in the library; one that
+    /// does not let go does, and the error says so.
+    #[cfg(windows)]
+    #[test]
+    fn an_import_that_fails_removes_a_note_held_for_a_moment() {
+        use std::os::windows::fs::OpenOptionsExt;
+        for (held_for, code) in [(120, "pdfNoSuchPage"), (3_000, "notesLeft")] {
+            let (_d, pdf) = user_file("fiche.pdf", &two_page_pdf());
+            let (_dir, library) = library();
+            let mut holder = None;
+            let error = notes_from_file_with_progress(
+                &library,
+                "Fiches",
+                &pdf,
+                Some(&[1, 5]),
+                "Calque 1",
+                &mut |p| {
+                    if p.done == 1 {
+                        let note = list(&library).notes.remove(0);
+                        let file = fs::OpenOptions::new()
+                            .read(true)
+                            .share_mode(1)
+                            .open(note.path)
+                            .unwrap();
+                        holder = Some(std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(held_for));
+                            drop(file);
+                        }));
+                    }
+                },
+            )
+            .unwrap_err();
+            assert_eq!(error.code(), code);
+            let left = usize::from(code == "notesLeft");
+            assert_eq!(list(&library).notes.len(), left);
+            holder.unwrap().join().unwrap();
+        }
     }
 
     /// A cancel already pressed stops an image import before anything is made.

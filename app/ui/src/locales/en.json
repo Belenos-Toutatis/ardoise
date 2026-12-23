@@ -961,6 +961,7 @@
     "invalidFolder": "this folder can't be used: enter a folder inside the library, for example \"Exports\" (no \"..\", no drive letter, and not the _ardoise folder)",
     "imageTooLarge": "the image would be larger than 16,384 pixels on a side; choose a lower resolution, or export as PDF or SVG",
     "cancelled": "the export was cancelled",
+    "notesLeft": "the creation stopped before the end, and some notes already made are still in the library, because they changed meanwhile or another program is using them ({detail})",
     "tabletNotConnected": "The tablet is not connected: press its button briefly to connect it.",
     "tabletNotConnectedBoard": "The Xiaomi tablet is not connected: switch it on, keep it close to the computer and close Mi Home (or turn off the phone's Bluetooth).",
     "tabletNotConnectedBoth": "The tablet is not connected: switch on the Xiaomi tablet (with Mi Home closed), or press the Bamboo Slate's button briefly.",

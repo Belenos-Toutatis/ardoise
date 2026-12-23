@@ -72,7 +72,8 @@ app/src-tauri     ardoise.exe --import-inkspace [LocalState] [--library DIR] [--
   silence, so `integrity.rs` first verifies the checksums of the live files (manifest, logs, tables): a damaged manifest or
   log refuses the import (what is lost can be any note), a damaged table block gives the range of its keys, and a note with
   a node in that range, or without one of its nodes, is a failure (`inkspaceNoteDamaged`), never a note with less ink. A
-  file cut exactly where its last record starts, as a crash leaves it, cannot be told from a whole one.
+  last record cut short, by the end of the log or by zeros up to it (a crash, a power cut), is ignored as LevelDB does; a
+  file cut exactly where its last record starts cannot be told from a whole one.
 - Decode per research §8; convert to `Note`: page coordinates ×25 with the page transform applied (landscape =
   29700 × 21600), Catmull-Rom duplicated end points dropped, ballpoint tool, colour, per-point width turned into
   pressure with `Tool::pressure_for_width` (a width factor may be tuned to match Inkspace's slightly thinner brush),

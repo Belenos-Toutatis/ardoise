@@ -394,6 +394,37 @@ fn a_note_that_was_not_whole_is_imported_from_a_healthy_copy() {
     }
 }
 
+/// Inkspace's data damaged after an import: the notes the library already has are not failures.
+#[test]
+fn a_note_already_imported_and_damaged_since_is_skipped() {
+    let notes = [synth_note(0, true), synth_note(1, true)];
+    let root = tempfile::tempdir().unwrap();
+    let healthy = synthetic::write_local_state(&root.path().join("healthy"), &notes).unwrap();
+    let mut entries = synthetic::cloud_db_entries(&notes);
+    entries.remove(3);
+    let damaged = root.path().join("damaged");
+    let store = damaged.join("WacomCloudDb").join("_");
+    synthetic::write_leveldb(&store, &entries, true).unwrap();
+    let reader = TrackedReader::new();
+
+    let (_dir, library) = new_library();
+    assert_eq!(quiet(&healthy, &library, DEFAULT_BINDER).imported, 2);
+    let again = quiet(&damaged, &library, DEFAULT_BINDER);
+    assert_eq!((again.total, again.imported, again.skipped), (2, 0, 2));
+    assert_eq!(again.failed, []);
+    let source = survey(&damaged, Some(&library), &reader).unwrap();
+    assert_eq!(
+        (source.notes, source.already_imported, source.unreadable),
+        (2, 2, 0)
+    );
+
+    // A library without them: the damaged one is a failure.
+    let (_dir, library) = new_library();
+    let source = survey(&damaged, Some(&library), &reader).unwrap();
+    assert_eq!((source.already_imported, source.unreadable), (0, 1));
+    assert_eq!(quiet(&damaged, &library, DEFAULT_BINDER).failed.len(), 1);
+}
+
 #[test]
 fn surveys_count_what_an_import_would_do() {
     let (_source, local_state) = local_state_with(3);

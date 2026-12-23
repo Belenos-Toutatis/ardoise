@@ -194,8 +194,8 @@ fn log_record(bytes: &[u8]) -> Option<(u8, &[u8])> {
 }
 
 /// The records of a log or manifest file; an error says which part is damaged. A last record cut
-/// short by the end of the file is what a program killed while writing leaves: LevelDB ignores
-/// it, and so does this.
+/// short, by the end of the file or by zeros up to it, is what a program killed while writing or a
+/// power cut leaves: LevelDB ignores it, and so does this.
 fn log_records(name: &str, bytes: &[u8]) -> Result<Vec<Vec<u8>>, String> {
     let damaged = |at: usize| format!("{name} is damaged at byte {at}");
     let mut records = Vec::new();
@@ -210,16 +210,15 @@ fn log_records(name: &str, bytes: &[u8]) -> Result<Vec<Vec<u8>>, String> {
         let rest = bytes.get(at..).unwrap_or_default();
         let in_block = &rest[..rest.len().min(left_in_block)];
         let Some((kind, data)) = log_record(in_block) else {
-            // Zeros: room reserved for records never written.
-            let end = rest.iter().all(|byte| *byte == 0);
-            // The last thing written, unless something whole comes after it.
-            let cut_short = rest.len() < left_in_block
-                && in_block.get(4..6).is_none_or(|length| {
-                    LOG_HEADER + usize::from(u16::from_le_bytes([length[0], length[1]]))
-                        > rest.len()
-                })
-                && (1..rest.len()).all(|after| log_record(&rest[after..]).is_none());
-            return if end || cut_short {
+            // What was written: the rest is zeros, room for what never was.
+            let end = rest.iter().rposition(|byte| *byte != 0);
+            let written = &rest[..end.map_or(0, |last| last + 1)];
+            // The last thing written, and not to its end, unless something whole comes after it.
+            let cut_short = (written.len() < LOG_HEADER
+                || LOG_HEADER + usize::from(u16::from_le_bytes([written[4], written[5]]))
+                    > written.len())
+                && (1..written.len()).all(|after| log_record(&rest[after..]).is_none());
+            return if cut_short {
                 Ok(records)
             } else {
                 Err(damaged(at))
@@ -299,7 +298,8 @@ fn index_entries(table: &[u8], (offset, size): Handle) -> Option<Vec<(Vec<u8>, H
     Some(entries)
 }
 
-/// The key ranges of the damaged blocks of `table`; `None` when nothing in it can be found.
+/// The key ranges of the damaged blocks of `table`, which may go past its own keys; `None` when
+/// nothing in it can be found.
 fn damaged_blocks(table: &[u8]) -> Option<Vec<KeyRange>> {
     let [about, data] = indexes(table)?;
     // A damaged filter hides the whole table from `rusty-leveldb`.
@@ -364,7 +364,10 @@ pub(crate) fn check(files: &[(String, Vec<u8>)]) -> Result<Damage, String> {
     let mut damage = Damage::default();
     for (number, table) in manifest.tables {
         match find(&format!("{number:06}.ldb")).and_then(damaged_blocks) {
-            Some(ranges) => damage.0.extend(ranges),
+            Some(ranges) => damage.0.extend(ranges.into_iter().map(|range| KeyRange {
+                first: range.first.max(table.smallest.clone()),
+                last: range.last.min(table.largest.clone()),
+            })),
             // Missing, or nothing in it can be found.
             None => damage.0.push(KeyRange {
                 first: table.smallest,
@@ -421,6 +424,124 @@ mod tests {
             damaged[at] ^= 0x40;
             assert!(log_records("x.log", &damaged).is_err(), "byte {at}");
         }
+    }
+
+    /// A power cut: the file has its new length, but the end of the last record was not written.
+    #[test]
+    fn a_log_cut_in_zeros_is_read_up_to_the_cut() {
+        let whole = [fragment(1, b"one"), fragment(1, &[9; 300])].concat();
+        let start = LOG_HEADER + 3;
+        for cut in start..whole.len() {
+            for more in [0, 40, 2 * LOG_BLOCK] {
+                let mut bytes = whole.clone();
+                bytes[cut..].fill(0);
+                bytes.resize(whole.len() + more, 0);
+                let read = log_records("x.log", &bytes);
+                assert_eq!(read, Ok(vec![b"one".to_vec()]), "cut at {cut}, {more} more");
+            }
+        }
+        // Not the end of what was written: a whole record comes after the damaged one.
+        let mut bytes = whole.clone();
+        bytes[start + 100..].fill(0);
+        bytes.extend(fragment(1, b"three"));
+        bytes.extend([0; 40]);
+        assert!(log_records("x.log", &bytes).is_err());
+        // Nor a cut: the record was written to its end.
+        let mut bytes = [whole, vec![0; 40]].concat();
+        bytes[start + 100] ^= 0x40;
+        assert!(log_records("x.log", &bytes).is_err());
+    }
+
+    /// A table as LevelDB writes it, without compression: its blocks, each with the key that names
+    /// it in the index. Returns the offset of each block too.
+    fn table(blocks: &[(&[&str], &str)]) -> (Vec<u8>, Vec<usize>) {
+        fn varint(mut value: usize) -> Vec<u8> {
+            let mut bytes = Vec::new();
+            while value >= 0x80 {
+                bytes.push(value as u8 | 0x80);
+                value >>= 7;
+            }
+            bytes.push(value as u8);
+            bytes
+        }
+        fn put(file: &mut Vec<u8>, entries: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
+            let mut block = Vec::new();
+            for (key, value) in entries {
+                block.extend([varint(0), varint(key.len()), varint(value.len())].concat());
+                block.extend([key.as_slice(), value].concat());
+            }
+            // One restart point, at the start (every key is whole).
+            block.extend([0, 0, 0, 0, 1, 0, 0, 0]);
+            let handle = [varint(file.len()), varint(block.len())].concat();
+            let checksum = masked(crc32c(&[&block, &[0]]));
+            file.extend([block, vec![0], checksum.to_le_bytes().to_vec()].concat());
+            handle
+        }
+        let mut file = Vec::new();
+        let mut offsets = Vec::new();
+        let mut index = Vec::new();
+        for (keys, name) in blocks {
+            let entries: Vec<_> = keys.iter().map(|k| (internal(k), b"v".to_vec())).collect();
+            offsets.push(file.len());
+            index.push((internal(name), put(&mut file, &entries)));
+        }
+        let mut footer = put(&mut file, &[]);
+        footer.extend(put(&mut file, &index));
+        footer.resize(FOOTER - 8, 0);
+        file.extend(footer);
+        file.extend(TABLE_MAGIC.to_le_bytes());
+        (file, offsets)
+    }
+
+    fn internal(key: &str) -> Vec<u8> {
+        [key.as_bytes(), &[1, 1, 0, 0, 0, 0, 0, 0]].concat()
+    }
+
+    /// A damaged block of a table says nothing of the notes in the other tables: LevelDB names the
+    /// first block of a table from nothing, and its last one by a key past the end.
+    #[test]
+    fn damage_stays_within_its_table() {
+        let field = |bytes: &[u8]| [&[bytes.len() as u8], bytes].concat();
+        let new_file = |number: u8, smallest: &str, largest: &str| {
+            [
+                vec![7, 2, number, 100],
+                field(&internal(smallest)),
+                field(&internal(largest)),
+            ]
+            .concat()
+        };
+        let edit = [
+            vec![2, 9],
+            new_file(4, "aa", "ab"),
+            new_file(5, "ba", "cb"),
+            new_file(6, "cz", "da"),
+        ]
+        .concat();
+        let (before, _) = table(&[(&["aa", "ab"], "b")]);
+        let (after, _) = table(&[(&["cz", "da"], "e")]);
+        let (damaged, offsets) = table(&[(&["ba", "bb"], "c"), (&["ca", "cb"], "d")]);
+        let covered = |block: Option<usize>| {
+            let mut damaged = damaged.clone();
+            if let Some(block) = block {
+                damaged[offsets[block] + 4] ^= 0x40;
+            }
+            let files = [
+                ("CURRENT".to_owned(), b"MANIFEST-000001\n".to_vec()),
+                ("MANIFEST-000001".to_owned(), fragment(1, &edit)),
+                ("000009.log".to_owned(), Vec::new()),
+                ("000004.ldb".to_owned(), before.clone()),
+                ("000005.ldb".to_owned(), damaged),
+                ("000006.ldb".to_owned(), after.clone()),
+            ];
+            let damage = check(&files).unwrap();
+            let keys = ["aa", "ab", "ba", "bb", "ca", "cb", "cz", "da"];
+            keys.into_iter()
+                .filter(|key| damage.covers(key.as_bytes()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(covered(None), Vec::<&str>::new());
+        assert_eq!(covered(Some(0)), ["ba", "bb"]);
+        assert_eq!(covered(Some(1)), ["ca", "cb"]);
     }
 
     #[test]

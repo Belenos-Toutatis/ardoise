@@ -350,10 +350,10 @@ impl Indexer {
     pub fn search_in(&self, query: &str, notes: &[Listed]) -> ListedSearch {
         let words = query_words(query);
         let language = lock(&self.shared.inner).status.language;
-        // Read without a lock: the MCP server may be another process than the app, and there
-        // are few of them.
+        // Read without a lock: the MCP server may be another process than the app.
         unlocked("reading the corrections");
-        let corrections = self.shared.disk.corrections();
+        let ids = notes.iter().map(|note| note.id.as_str());
+        let corrections = self.shared.disk.corrections(ids);
         let corrected: HashSet<&str> = corrections.keys().map(|(id, _)| id.as_str()).collect();
 
         // Corrected notes whose strokes are not known for the version listed: read once (the

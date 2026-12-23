@@ -195,8 +195,10 @@ Ardoise cannot do anything about it: ask your IT department for permission.
 
 Your settings are in `ardoise.toml`, *next to `ardoise.exe`*: the file travels with the program. If that folder is
 not writable (a write-protected USB stick, a read-only share), Ardoise uses `%APPDATA%\Ardoise\ardoise.toml`,
-starting from the settings of the file next to it if there is one. The exact path is shown at the bottom of **Settings**.
-The file is plain text, but you never need to edit it by hand.
+starting from the settings of the file next to it if there is one. As soon as the folder can be written again, what you
+changed meanwhile joins the file next to the program, and the other one is put away as `ardoise-old.toml`, which is never
+read again. The exact path is shown at the bottom of **Settings**. The file is plain text, but you never need to edit it
+by hand.
 
 ### Starting Ardoise twice
 
@@ -2072,7 +2074,8 @@ in French, ends with "N/N notes importées".
 - Inkspace does not always keep the *timing* of the writing: when it is missing, Ardoise makes it up (the "synthétisé"
   column of the command-line report), and the replay of those notes is only indicative. When the timing is there, a break
   of more than an hour (a page taken up again months later) only lasts an hour in the imported note.
-- A note whose data is *damaged* in Inkspace is never half imported: the report names it, and a new import will take it if
+- A note whose data is *damaged* in Inkspace is never half imported: the report names it (unless it is already in the
+  library), and a new import will take it if
   you give it a sound copy of the folder.
 - Imported notes use the *ballpoint pen*, on a white background, with no title or paper; you can edit them like any
   others.

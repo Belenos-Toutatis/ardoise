@@ -208,9 +208,10 @@ continuer. Ardoise n'y peut rien : il faut demander une autorisation au service 
 
 Vos réglages sont dans `ardoise.toml`, *à côté de `ardoise.exe`* : le fichier voyage avec le programme. Si ce
 dossier n'est pas accessible en écriture (clé USB protégée, partage en lecture seule), Ardoise utilise
-`%APPDATA%\Ardoise\ardoise.toml`, en partant des réglages du fichier d'à côté s'il y en a un. Le chemin exact est
-rappelé en bas de **Réglages**. Le fichier est du texte simple, mais il n'est pas nécessaire de le modifier à la
-main.
+`%APPDATA%\Ardoise\ardoise.toml`, en partant des réglages du fichier d'à côté s'il y en a un. Dès que
+l'écriture y est de nouveau possible, ce que vous avez changé entre-temps rejoint le fichier d'à côté, et l'autre est
+rangé sous le nom `ardoise-old.toml`, qui n'est plus jamais lu. Le chemin exact est rappelé en bas de **Réglages**. Le
+fichier est du texte simple, mais il n'est pas nécessaire de le modifier à la main.
 
 ### Lancer Ardoise deux fois
 
@@ -2213,7 +2214,8 @@ notes trouvées. Le compte rendu, en français, se termine par « N/N notes impo
   « synthétisé » du compte rendu de la ligne de commande), et la relecture de ces notes n'est qu'indicative. Quand le
   minutage est là, une interruption de plus d'une heure (une page reprise des mois plus tard) ne dure qu'une heure dans la
   note importée.
-- Une note dont les données sont *abîmées* chez Inkspace n'est jamais importée à moitié : le compte rendu la signale, et un
+- Une note dont les données sont *abîmées* chez Inkspace n'est jamais importée à moitié : le compte rendu la signale
+  (sauf si elle est déjà dans la bibliothèque), et un
   nouvel import la prendra si vous lui donnez une copie saine du dossier.
 - Les notes importées sont écrites à l'*outil stylo à bille*, sur fond blanc, sans titre ni papier ; vous pouvez les
   retoucher comme les autres.
