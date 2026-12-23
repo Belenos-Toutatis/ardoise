@@ -19,15 +19,15 @@
     DPI_CHOICES,
     FORMATS,
     dpiFits,
-    exportFacts,
     exportStem,
     hasLayers,
     isRaster,
     loadChoice,
     saveChoice,
   } from '../lib/export-options';
-  import { t } from '../lib/i18n.svelte';
+  import { t, tn } from '../lib/i18n.svelte';
   import type { SummaryChoices, SummaryRow } from '../lib/library-logic';
+  import { factsOf, lostOnWhite } from '../lib/light-ink';
   import type { ExportFacts, ExportFormat, ExportOptions, ExportSource } from '../lib/note';
   import { beginWork } from '../lib/work';
   import Modal from './Modal.svelte';
@@ -131,17 +131,32 @@
   $effect(() => {
     if (binder) return;
     let alive = true;
-    const inMemory = untrack(() => sources).flatMap((source) => (source.note ? [exportFacts(source.note)] : []));
-    const paths = untrack(() => sources).flatMap((source) => (source.note ? [] : [source.path]));
-    (paths.length > 0 ? api.exportFacts(paths) : Promise.resolve([]))
+    factsOf(untrack(() => sources))
       .then((read) => {
-        if (alive) facts = [...inMemory, ...read.filter((note) => note !== null)];
+        if (alive) facts = read;
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
   });
+
+  /** The facts of a binder's notes, read only once their paper is left out: whether their ink stays visible. */
+  let binderFacts = $state.raw<ExportFacts[]>([]);
+  $effect(() => {
+    if (!binder || options.background) return;
+    let alive = true;
+    factsOf(sources)
+      .then((read) => {
+        if (alive) binderFacts = read;
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  });
+  /** How many notes have light ink that only their dark paper shows, once the paper is left out. */
+  const lightInk = $derived(options.background ? 0 : lostOnWhite(binder ? binderFacts : (facts ?? [])));
 
   // A remembered resolution that no longer fits gives way to the largest one that does.
   $effect(() => {
@@ -370,6 +385,9 @@
         {t('export.background')}
       </label>
       <p class="muted small">{t(`export.backgroundHints.${format}`)}</p>
+      {#if lightInk > 0}
+        <p class="banner notice inline" role="status" data-slot="light-ink">{tn('export.lightInk', lightInk)}</p>
+      {/if}
     </fieldset>
 
     {#if several && layerFormat}

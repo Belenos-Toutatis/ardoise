@@ -9,6 +9,7 @@
   import { api, errorMessage } from '../lib/api';
   import { binderContent } from '../lib/binder-options';
   import { t, tn } from '../lib/i18n.svelte';
+  import { factsOf, lostOnWhite } from '../lib/light-ink';
   import type { ExportSource, PrintOptions } from '../lib/note';
   import { PRINT_PER_SHEET, loadPrintChoice, savePrintChoice } from '../lib/print-options';
   import { beginWork } from '../lib/work';
@@ -44,6 +45,22 @@
   let phase = $state<'idle' | 'running' | 'done' | 'cancelled'>('idle');
   let pages = $state(0);
   let error = $state<string | null>(null);
+
+  /** How many notes have light ink that only their dark paper shows, once the paper is left out. */
+  let lightInk = $state(0);
+  $effect(() => {
+    lightInk = 0;
+    if (options.background) return;
+    let alive = true;
+    factsOf(sources)
+      .then((facts) => {
+        if (alive) lightInk = lostOnWhite(facts);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  });
 
   const running = $derived(phase === 'running');
   $effect(() => {
@@ -105,6 +122,9 @@
         {t('print.background')}
       </label>
       <p class="muted small">{t('print.backgroundHint')}</p>
+      {#if lightInk > 0}
+        <p class="banner notice inline" role="status" data-slot="light-ink">{tn('print.lightInk', lightInk)}</p>
+      {/if}
       <div class="export-row" role="radiogroup" aria-label={t('print.fit')}>
         <span>{t('print.fit')}</span>
         <label class="choice">

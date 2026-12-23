@@ -2016,7 +2016,9 @@ PDF** (**Taille réelle de la page** ou **A4 (note ajustée et centrée)**), **I
 exporté). Ardoise vous demande ensuite le fichier à créer (ou le dossier, pour un export à un fichier par note : aucun
 fichier existant n'est alors écrasé). Les résolutions qui donneraient une image de plus de 16 384 pixels de côté ne
 sont pas proposées ; utilisez alors le PDF ou le SVG. Le SVG garde l'épaisseur du trait selon la pression. Tous les
-formats dessinent les traits exactement comme l'écran. Pour les calques de la note, voir juste en dessous.
+formats dessinent les traits exactement comme l'écran. Une encre claire écrite sur un papier sombre (la craie du tableau noir)
+ne se voit pas sans son papier : quand **Inclure le fond** est décoché, la fenêtre vous en avertit et dit combien de notes sont
+concernées. Pour les calques de la note, voir juste en dessous.
 
 ### Les calques à l'export
 
@@ -2077,7 +2079,8 @@ moins juste. *Relisez toujours le texte* : la reconnaissance peut se tromper.
   être déformée (deux notes en hauteur côte à côte sur une feuille en largeur, deux notes en largeur l'une sous l'autre ;
   quatre notes en deux fois deux) ; ce réglage est celui d'Ardoise, pas celui du pilote de l'imprimante (qui n'agirait que
   sur des feuilles déjà faites). Dans la fenêtre de Windows, les *pages* sont alors les feuilles : cinq notes à deux par feuille
-  font trois pages.
+  font trois pages. Comme à l'export, la fenêtre vous avertit quand **Imprimer le fond** est décoché et qu'une note au papier
+  sombre a une encre claire, qui ne se verrait pas sur la feuille blanche.
 
   ![La fenêtre Imprimer d'Ardoise : Imprimer le fond, Taille sur la feuille (Taille réelle ou Ajustée à la feuille) et Notes par feuille (1, 2 par feuille ou 4 par feuille)](images/fr/imprimer.webp)
 

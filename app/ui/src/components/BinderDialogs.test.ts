@@ -108,6 +108,22 @@ describe.each(['export', 'print'] as const)('the %s dialog of a binder', (kind) 
     expect(view.run.disabled).toBe(false);
   });
 
+  it('counts the notes whose light ink is lost without their dark paper', async () => {
+    const [first, second] = [...mockLibrary().notes.values()];
+    for (const { note } of [first, second]) {
+      note.background = { ...note.background, paper: 'slate' };
+      for (const stroke of note.strokes) stroke.color = { r: 255, g: 255, b: 255, a: 255 };
+    }
+    const view = await mountDialog(kind, fakeBinder(1, 1), 'en');
+    const warning = () => view.target.querySelector('[data-slot="light-ink"]')?.textContent ?? '';
+    const paper = [...view.target.querySelectorAll('label')].find((l) => /the background \(/.test(l.textContent!))!;
+    expect(warning()).toBe('');
+    await view.click(paper.querySelector('input'));
+    expect(warning()).toContain('The light ink of a note on dark paper');
+    await view.click(view.include());
+    expect(warning()).toContain('The light ink of 2 notes on dark paper');
+  });
+
   it('leaves the sub-binders out when the binder has notes of its own', async () => {
     const view = await mountDialog(kind, fakeBinder(2, 3));
     expect(view.include()!.checked).toBe(false);

@@ -1885,7 +1885,9 @@ Settings: **Resolution** (**96 dpi (screen)**, **150 dpi (usual)**, **300 dpi (p
 is exported). Ardoise then asks for the file to create (or the folder, for a one-file-per-note export: no existing
 file is overwritten). Resolutions that would give an image more than 16,384 pixels on a side are not offered; use the
 PDF or the SVG then. The SVG keeps the stroke's width according to pressure.
-All formats draw the strokes exactly as the screen does. For the note's layers, see just below.
+All formats draw the strokes exactly as the screen does. Light ink written on dark paper (the chalk of the blackboard) is not
+visible without its paper: when **Include the background** is unticked, the window warns you and says how many notes are
+concerned. For the note's layers, see just below.
 
 ### Layers in exports
 
@@ -1943,7 +1945,8 @@ could not analyse the layout, Ardoise says so: the structure is then guessed fro
   the notes out in order on the sheet, each in its own cell and undistorted (two portrait notes side by side on a landscape
   sheet, two landscape notes one above the other; four notes two by two); this setting is Ardoise's own, not the printer
   driver's (which would only act on sheets that are already made). In the Windows window the *pages* are then the sheets: five
-  notes at two per sheet make three pages.
+  notes at two per sheet make three pages. As in the export, the window warns you when **Print the background** is unticked and a
+  note on dark paper has light ink, which would not be visible on the white sheet.
 
   ![Ardoise's Print window: Print the background, Size on the sheet (Real size or Fitted to the sheet) and Notes per sheet (1, 2 per sheet or 4 per sheet)](images/en/imprimer.webp)
 

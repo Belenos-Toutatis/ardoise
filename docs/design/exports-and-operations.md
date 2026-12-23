@@ -303,6 +303,10 @@ PDF "merged" already, and a hidden layer is in neither: its strokes are not in t
   one at a time and the notes themselves never reach the interface. For the editor's note, in memory, `exportFacts` of
   `lib/export-options.ts` says the same. Until it answers, nothing is shown. Most notes have one layer: for them the dialog does not change. (The mockup showed the
   block on a note of two layers; this is our reading of it, easy to turn into "always".)
+- **Light ink left without its dark paper** (`lib/light-ink.ts`, both dialogs): when the paper is left out and a note has
+  `darkPaper` and `lightInk`, `p[data-slot="light-ink"]` says how many notes lose ink (`export.lightInk`,
+  `print.lightInk`). Nothing is recoloured. For a binder, and in the print dialog, the notes are read only once the box is
+  unticked.
 - `lib/mock-export.ts` accepts `layers` and refuses another value, as Rust's serde would.
 
 ### Translations (added by package 0)
