@@ -867,6 +867,27 @@ Ce qui ne revient pas tout seul :
 
 ---
 
+## H9 — Après le second audit (2026-12-23)
+
+**Durée** : 30 à 40 minutes. **Matériel** : le PC d'Ardoise avec son **vrai micro**, les tablettes, un téléphone sur le même réseau. À la maison ou au travail, avec une bibliothèque où l'on peut faire des essais.
+
+Ces corrections n'ont été vérifiées qu'avec des simulateurs et des tests automatiques. Chaque point se fait seul ; ceux marqués **important** protègent des données.
+
+1. **Important — le son survit à un arrêt brutal.** Mode direct, commencer une narration, parler et écrire deux minutes, puis arrêter `ardoise.exe` dans le Gestionnaire des tâches (onglet Détails, **Fin de tâche**). Relancer Ardoise : la bibliothèque doit signaler un enregistrement du micro, avec sa durée. **Afficher dans l'Explorateur**, écouter le fichier (il peut manquer les trois dernières secondes), puis **Supprimer**.
+2. **Important — « Terminer » pendant une narration.** Parler et écrire au moins dix minutes, cliquer sur **Terminer** sans arrêter la narration : Ardoise dit que le son rejoint ses notes. Noter combien de temps cela prend. Ouvrir la note et l'écouter ; la bibliothèque ne doit rien signaler.
+3. **Parler devant une page blanche.** Écrire sur une page, passer à la suivante, parler vingt secondes sans écrire, arrêter : le message doit dire que l'enregistrement entier est gardé dans un fichier.
+4. **Micro coupé.** Pendant un enregistrement, couper le micro (bouton du casque, ou débrancher) : un point orange apparaît sur l'onglet **Son**, et un message dit pourquoi, en direct comme dans l'éditeur.
+5. **Bamboo Slate, page aussitôt après le direct** : H2, étape D8 (**important**).
+6. **Xiaomi, écriture d'avant la connexion.** Tablette éteinte, ouvrir le mode direct, écrire un mot avec le stylet de l'ordinateur, puis allumer la tablette. Le mot reste à l'endroit. À refaire dans les quatre positions.
+7. **Xiaomi, deux enregistrements sans PC.** Importer un écran sans l'effacer ; loin du PC, ajouter quelque chose et enregistrer, ajouter encore et enregistrer ; revenir et synchroniser : la note est mise à jour, il n'y en a pas une seconde.
+8. **Stylet, paume et bouton du stylet** (PC tactile). Poser la paume puis écrire : le trait part. Tracer un lasso avec le bouton du stylet, lever la pointe avant de lâcher le bouton : la sélection reste.
+9. **Téléphone de la classe.** Partager, ouvrir la page sur un téléphone, le mettre en veille une minute, changer de page sur le PC, réveiller le téléphone : la page à jour arrive en quelques secondes. Changer le PC de réseau : le panneau de partage affiche la nouvelle adresse.
+10. **Petit écran** (ou échelle à 150 %) : la fenêtre d'Ardoise s'ouvre entière, sans passer sous la barre des tâches.
+
+À me signaler : le numéro du point, ce qui était attendu et ce qui s'est passé, et le fichier du dossier `_ardoise\diagnostics\` pour les points 5 à 7.
+
+---
+
 ## Essais à la main sans procédure écrite
 
 Signalés par l'utilisateur le 2026-11-14, sans détail des étapes :

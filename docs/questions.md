@@ -496,3 +496,32 @@ Décisions du développeur prises pendant les corrections, à confirmer :
 Restes connus, non corrigés : le PDF d'un export reste entier en mémoire avant d'être écrit (environ 0,5 Go pour 80 pages scannées, contre 2,9 Go d'images décodées avant la correction) ; le glisser-déposer d'une page de plus de 5,7 m échoue encore ; l'opacité du crayon (pression, grain) n'est pas rendue dans l'éditeur comme dans les exports.
 
 **SPEC** : rien n'y est changé. La limite de 4 heures d'un enregistrement et la page écrite pour son seul son pourraient y figurer, si l'utilisateur le veut.
+
+## Q29 — Audit complet du 2026-12-23 : ce qui reste à décider — **à trancher**
+
+Un second audit de tout le code (dix-huit relectures), de l'affichage (mesuré dans le navigateur) et de l'exe (piloté au hasard, et des données au hasard données aux bibliothèques Rust) a relevé environ quatre-vingt-dix défauts. Ils sont corrigés, chacun avec son test quand il se laisse tester (branche `audit-2026-12`), et les corrections ont été relues à leur tour. Restent sept points qui sont des choix :
+
+1. **Image ou page de PDF en fond, avec un papier sombre.** La page de PDF est blanche : la craie du tableau noir et le surligneur y sont invisibles, à l'écran comme dans les exports (les traits existent, on peut les recolorer). Proposition : en direct, `B` cache l'image tant que le tableau noir est allumé (le guide dit déjà que l'éteindre rend « son papier et son image ») ; dans l'éditeur, une page couverte par une image opaque est traitée comme une page claire. Sinon : laisser, et le dire dans le guide.
+2. **Encre blanche imprimée ou exportée sans son papier sombre.** Ardoise prévient maintenant dans les fenêtres Imprimer et Exporter. Faut-il, en plus, dessiner alors l'encre blanche en noir ? (Le fichier de la note ne changerait pas.)
+3. **`B` pressé une seconde fois sur la même page.** La page retrouve son papier blanc, et la craie y devient blanche sur blanc jusqu'au `B` suivant. Garder l'ardoise dès qu'il y a de la craie sur la page, ou laisser ?
+4. **Page restée sur la tablette, note jetée puis corbeille vidée.** Avec « Effacer de la tablette après import » désactivé, la page revient en note à la synchronisation suivante. Laisser, ou retenir les pages déjà importées pour ne plus les proposer ?
+5. **Découper une note qui a une narration.** Le son reste entier dans la note d'origine (Ardoise le dit maintenant). Faut-il pouvoir couper aussi le son ?
+6. **Liste des raccourcis de la bibliothèque.** L'onglet Aide n'existe que dans l'éditeur et le mode direct ; la bibliothèque, qui a la plus longue liste, ne la montre que dans le guide (la phrase du guide est corrigée). L'ajouter ?
+7. **SPEC §4.1 (Q19)** dit qu'un changement de tablette ou de position tourne la page avec ce qui y est écrit. Exception mise en œuvre, à confirmer : l'encre écrite avec le stylet de l'ordinateur *avant* que la tablette se connecte reste à l'endroit, et la page prend la forme de celle de la tablette.
+
+Décisions du développeur prises pendant les corrections, à confirmer :
+
+- *Son d'une leçon* : il est écrit sur le disque de ce PC toutes les trois secondes pendant l'enregistrement (`%LOCALAPPDATA%\Ardoise\narration-backup`, environ 350 Mo par heure), effacé quand ses notes l'ont reçu, et signalé dans la bibliothèque sinon. Il n'est plus écrit sous 500 Mo libres. Plus de cinq secondes de parole devant une page sans tracé, entre des pages écrites, gardent le fichier entier. « Ne plus signaler » laisse le fichier sur le disque.
+- *Fermer pendant que le son rejoint ses notes* : la fenêtre attend et le dit ; « Fermer maintenant » laisse le son dans son fichier.
+- *Décocher « Effacer après import » pendant une synchronisation* : la page en cours est encore terminée (écrite, relue, effacée), puis la synchronisation s'arrête.
+- *Page de la Bamboo Slate datée d'avant 2016* (horloge jamais réglée) : datée du jour de l'import.
+- *Encre claire* (avertissement des exports) : rouge, vert et bleu tous au-dessus de 200 sur 255 ; le jaune n'en est pas.
+- *Encre collée ou ajoutée dans une note déjà au bout de sa durée* (49,7 jours) : elle se rejoue avant les derniers traits, au lieu de rendre la note impossible à enregistrer.
+- *Partage* : les écrans gardent la dernière page d'un direct terminé tant que sa fenêtre reste ouverte ; ils attendent dès qu'un autre direct s'ouvre.
+- *Import d'Inkspace* : une pause de plus d'une heure entre deux traits compte pour une heure (la note pourrait sinon dépasser la durée qu'un fichier accepte) ; l'ordre des traits, le rythme de l'écriture et la date de la note ne changent pas. Une note abîmée n'est pas importée et n'est pas tenue pour importée. Quand c'est le journal d'Inkspace qui est abîmé, tout l'import est refusé, car ce qui manque peut toucher n'importe quelle note.
+- *Transcriptions corrigées* : jamais effacées, même quand la note a été supprimée pour de bon (elles sont sur ce PC, dans `%LOCALAPPDATA%\Ardoise\handwriting`).
+- *Xiaomi, écran enregistré deux fois entre deux synchronisations* : sa note est mise à jour si elle n'a pas été modifiée et si la nouvelle page la contient en entier ; dans tout autre cas, une nouvelle note, comme avant.
+
+Restes connus, non corrigés : une longue impression ne peut pas être arrêtée depuis Ardoise ; un son dont des morceaux manquent (micro qui saute) avance un peu sur l'encre (le remplir de silence demande les horodatages d'un vrai micro, à essayer) ; un classeur supprimé dont le parent a été renommé depuis revient, à l'annulation, sous l'ancien nom du parent.
+
+**SPEC** : rien n'y est changé. Le point 7 et la copie du son sur le disque pourraient y figurer, si l'utilisateur le veut.
