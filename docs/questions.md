@@ -522,7 +522,7 @@ Décisions du développeur prises pendant les corrections, à confirmer :
 - *Transcriptions corrigées* : jamais effacées, même quand la note a été supprimée pour de bon (elles sont sur ce PC, dans `%LOCALAPPDATA%\Ardoise\handwriting`).
 - *Xiaomi, écran enregistré deux fois entre deux synchronisations* : sa note est mise à jour si elle n'a pas été modifiée et si la nouvelle page la contient en entier ; dans tout autre cas, une nouvelle note, comme avant. Le minimum de trente points de contact pour reconnaître l'écran est supposé, pas mesuré.
 - *Dossier de la bibliothèque absent pendant l'ajout d'une tablette* : l'ajout échoue avec un message au lieu d'être écrit dans un faux dossier ; il faut le refaire une fois la bibliothèque revenue.
-- *Disque presque plein* : pendant l'enregistrement, la copie du son s'arrête sous 500 Mo libres ; à la fin, elle utilise la place qui reste mais en laisse 50 Mo, pour les pages.
+- *Disque presque plein* : pendant l'enregistrement, la copie du son s'arrête sous 500 Mo libres ; à la fin, elle utilise la place qui reste, moins 50 Mo et deux fois la taille du son encodé (environ 60 Mo par heure), gardés pour les notes.
 
 Restes connus, non corrigés : une longue impression ne peut pas être arrêtée depuis Ardoise ; un son dont des morceaux manquent (micro qui saute) avance un peu sur l'encre (le remplir de silence demande les horodatages d'un vrai micro, à essayer) ; un classeur supprimé dont le parent a été renommé depuis revient, à l'annulation, sous l'ancien nom du parent.
 

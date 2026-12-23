@@ -29,7 +29,8 @@ use std::time::Duration;
 
 use ardoise_core::fsutil;
 use ardoise_media::{
-    AudioClip, NARRATION_SAMPLE_RATE, WAV_HEADER_LEN, narration_header, wav_header,
+    AudioClip, NARRATION_SAMPLE_RATE, WAV_HEADER_LEN, default_opus_bitrate, narration_header,
+    wav_header,
 };
 use serde::{Deserialize, Serialize};
 
@@ -45,9 +46,18 @@ pub const KEEP_INTERVAL: Duration = Duration::from_secs(3);
 /// the recording runs.
 pub const FREE_SPACE_FLOOR: u64 = 500_000_000;
 
-/// The same once it is over: the file may soon be the only place with the sound, so it takes the room
-/// there is, but for what the last write of the pages and their encoded sound need.
+/// The same once it is over, less what its encoded sound needs ([`last_free_space_floor`]): the file
+/// may soon be the only place with the sound, so it takes the room there is.
 pub const LAST_FREE_SPACE_FLOOR: u64 = 50_000_000;
+
+/// The room the end of a recording of `samples` leaves on the disk. Its notes come next, ink and
+/// encoded sound in one file: without the room for them, neither would be saved. Twice the sound: a
+/// note may have one already, and its former file goes only once the new one is written.
+fn last_free_space_floor(samples: usize) -> u64 {
+    let bytes_per_second = u64::from(default_opus_bitrate(1)) / 8;
+    LAST_FREE_SPACE_FLOOR
+        + 2 * (samples as u64 * bytes_per_second / u64::from(NARRATION_SAMPLE_RATE))
+}
 
 /// Reads the bytes free on the disk of a folder, when they are known.
 pub type FreeSpace = fn(&Path) -> Option<u64>;
@@ -83,6 +93,9 @@ pub struct Label {
     /// The sound is safe in its notes, or not wanted, but the file could not be removed.
     #[serde(default)]
     done: bool,
+    /// The disk did not take all of the recording: the file has only its beginning.
+    #[serde(default)]
+    cut: bool,
 }
 
 impl Label {
@@ -94,6 +107,7 @@ impl Label {
             note: note.map(note_stem),
             started_at: now_ms(),
             done: false,
+            cut: false,
         }
     }
 
@@ -148,6 +162,22 @@ impl KeptSound {
     /// How much of the recording the file has, from its beginning, when it is not all of it.
     pub fn cut(&self) -> Option<Duration> {
         self.cut
+    }
+
+    /// Says in the label, for whoever finds the file, whether it lacks a part of the recording.
+    fn say_cut(&mut self, cut: bool) {
+        if self.what.cut == cut {
+            return;
+        }
+        self.what.cut = cut;
+        if let Some(file) = &mut self.label
+            && let Err(error) = fill(file, &self.what)
+        {
+            eprintln!(
+                "narration: the label of {} cannot be changed: {error}",
+                self.sound.display()
+            );
+        }
     }
 
     /// Writes the label if it could not be before (the disk was full).
@@ -209,9 +239,10 @@ fn remove_sound(path: &Path) -> io::Result<()> {
 /// Makes `label` all that `file` says.
 fn fill(file: &mut File, label: &Label) -> io::Result<()> {
     let text = serde_json::to_vec(label).map_err(io::Error::other)?;
-    file.set_len(0)?;
+    // Never empty in between: on a full disk, the label there was must stay.
     file.seek(SeekFrom::Start(0))?;
     file.write_all(&text)?;
+    file.set_len(text.len() as u64)?;
     file.sync_all()
 }
 
@@ -353,6 +384,7 @@ impl Recording {
         loop {
             let samples = read(self.written, CHUNK);
             if samples.is_empty() {
+                self.say_cut(false);
                 return Ok(());
             }
             let appended = self.room_left(floor).and_then(|()| self.append(&samples));
@@ -367,7 +399,16 @@ impl Recording {
                 }
                 Err(_) => {}
             }
+            if appended.is_err() {
+                self.say_cut(true);
+            }
             appended?;
+        }
+    }
+
+    fn say_cut(&mut self, cut: bool) {
+        if let Some(growing) = &mut self.growing {
+            growing.kept.say_cut(cut);
         }
     }
 
@@ -393,7 +434,8 @@ impl Recording {
             let end = from.saturating_add(max).min(clip.samples.len());
             clip.samples.get(from..end).unwrap_or_default().to_vec()
         };
-        let whole = self.advance(rest, LAST_FREE_SPACE_FLOOR).is_ok();
+        let floor = last_free_space_floor(clip.samples.len());
+        let whole = self.advance(rest, floor).is_ok();
         let written = samples_duration(self.written as u64);
         let mut kept = self.stop()?;
         kept.cut = (!whole).then_some(written);
@@ -512,6 +554,8 @@ pub struct KeptRecording {
     pub started_at: i64,
     /// None when the file does not say it.
     pub duration_ms: Option<u64>,
+    /// The disk had no room for the rest of the recording.
+    pub cut: bool,
 }
 
 /// The label at `path` when no process holds it, locked for as long as the file is.
@@ -582,6 +626,7 @@ pub fn left_behind(dir: &Path) -> Vec<KeptRecording> {
                 origin: label.origin,
                 note: label.note,
                 started_at: label.started_at,
+                cut: label.cut,
             })
         })
         .collect();

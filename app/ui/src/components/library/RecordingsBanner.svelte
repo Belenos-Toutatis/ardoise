@@ -81,6 +81,9 @@
             {nameOf(recording)}
             <span class="muted small">— {detailOf(recording)}</span>
             <span class="path muted small">{recording.path}</span>
+            {#if recording.cut}
+              <span class="cut small" data-slot="recording-cut">{t('narration.kept.cut')}</span>
+            {/if}
           </span>
           {#if confirming === recording.file}
             <span class="muted small">{t('narration.kept.deleteConfirm')}</span>
@@ -154,7 +157,8 @@
     min-width: 0;
   }
 
-  .path {
+  .path,
+  .cut {
     display: block;
     overflow-wrap: anywhere;
   }

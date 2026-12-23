@@ -20,6 +20,7 @@ const LIVE: KeptRecording = {
   note: null,
   startedAt: new Date(2026, 11, 14, 10, 15).getTime(),
   durationMs: 52 * 60_000 + 7_000,
+  cut: false,
 };
 const WRITING: KeptRecording = {
   file: 'Le circuit 2026-12-15 090000.opus',
@@ -28,6 +29,7 @@ const WRITING: KeptRecording = {
   note: 'Le circuit',
   startedAt: new Date(2026, 11, 15, 9, 0).getTime(),
   durationMs: null,
+  cut: true,
 };
 
 let cleanup: (() => void) | null = null;
@@ -82,6 +84,8 @@ describe('recordings that did not reach their note', () => {
     const writing = view.row(WRITING.file)!.textContent!;
     expect(writing).toContain('Note « Le circuit »');
     expect(writing).not.toContain('durée');
+    expect(writing).toContain("Ce fichier n'a que le début de l'enregistrement");
+    expect(live).not.toContain('que le début');
   });
 
   it('shows the file in the Explorer, and says when it cannot', async () => {

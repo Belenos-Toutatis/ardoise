@@ -161,6 +161,8 @@ export interface KeptRecording {
   startedAt: number;
   /** Null when the file does not say it. */
   durationMs: number | null;
+  /** The disk had no room for the rest of the recording. */
+  cut: boolean;
 }
 
 export interface NarrationInfo {
