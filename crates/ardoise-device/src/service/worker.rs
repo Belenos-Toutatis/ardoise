@@ -1341,7 +1341,7 @@ impl Worker {
             self.note("orientation changed: not used by the blackboard");
             return;
         }
-        let (width, height) = self.tablet_size();
+        let (width, height) = self.slate_size();
         let orientation = self.config.options.orientation;
         if let Some(run) = self.live.as_mut() {
             run.sink.input(LiveInput::Reoriented {
@@ -2051,10 +2051,20 @@ impl Worker {
         }
     }
 
-    /// Drawing area of the tablet: as read at the connection, else as registered.
+    /// Drawing area of the tablet of the link; without a link, of the Slate.
     fn tablet_size(&self) -> (u32, u32) {
-        if let Some(device) = self.publisher.get().device {
-            return (device.width, device.height);
+        if self.board.is_some() {
+            return (BOARD_WIDTH, BOARD_HEIGHT);
+        }
+        self.slate_size()
+    }
+
+    /// Drawing area of the Slate: as read at its last connection, else as registered. The status
+    /// keeps the last tablet connected, which may be the blackboard: its size is not the Slate's.
+    fn slate_size(&self) -> (u32, u32) {
+        let last = self.publisher.get().device;
+        if let Some(slate) = last.filter(|device| device.kind == TabletKind::Slate) {
+            return (slate.width, slate.height);
         }
         match &self.record {
             Some(record) => (record.width, record.height),

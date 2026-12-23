@@ -177,14 +177,12 @@ impl OpusEncoder {
     /// packets, then 10, 5 and 2.5 ms ones, the last padded with silence to a whole 2.5 ms.
     pub fn finish(mut self) -> Result<Vec<OpusPacket>, MediaError> {
         let channels = usize::from(self.channels);
-        self.pending.resize(
-            self.pending.len() + usize::from(self.pre_skip) * channels,
-            0,
-        );
-        let mut packets = self.encode_full_frames()?;
+        // Padded before the full frames are taken: up to 2.5 ms of padding can complete one.
         let smallest = TAIL_FRAME_SAMPLES[0] as usize;
-        let padded = (self.pending.len() / channels).div_ceil(smallest) * smallest;
-        self.pending.resize(padded * channels, 0);
+        let left = self.pending.len() / channels + usize::from(self.pre_skip);
+        self.pending
+            .resize(left.next_multiple_of(smallest) * channels, 0);
+        let mut packets = self.encode_full_frames()?;
         let tail = std::mem::take(&mut self.pending);
         let mut rest = tail.as_slice();
         for size in TAIL_FRAME_SAMPLES.into_iter().rev() {
@@ -455,6 +453,25 @@ mod tests {
         assert!(tail_samples as usize >= pre_skip);
         assert!((tail_samples as usize) < pre_skip + 120);
         assert!(tail.iter().all(|p| p.samples < 960));
+    }
+
+    #[test]
+    fn every_length_of_the_last_frame_is_encoded_whole() {
+        for channels in [1u16, 2] {
+            for length in 1..=u64::from(OPUS_FRAME_SAMPLES) {
+                let mut encoder = OpusEncoder::new(channels, 48_000).unwrap();
+                let wanted = u64::from(encoder.pre_skip()) + length;
+                let pcm = vec![0; length as usize * usize::from(channels)];
+                let mut packets = encoder.push(&pcm).unwrap();
+                packets.extend(encoder.finish().unwrap());
+                let coded: u64 = packets.iter().map(|p| u64::from(p.samples)).sum();
+                // All of it, padded by less than one 2.5 ms frame.
+                assert!(
+                    (wanted..wanted + 120).contains(&coded),
+                    "{channels} ch, {length} samples: {coded} encoded for {wanted}"
+                );
+            }
+        }
     }
 
     #[test]

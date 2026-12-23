@@ -3562,3 +3562,18 @@ fn over_the_network_a_viewer_sees_the_selection_moved_and_resized_and_never_the_
     runtime.stop();
     hub.stop().unwrap();
 }
+
+// --- The journal of the connections ------------------------------------------------------------
+
+#[test]
+fn the_journal_of_a_share_never_makes_a_library_that_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("Notes");
+    let now = chrono::Local::now();
+    assert_eq!(super::journal_path_in(&library, now), None);
+    assert!(!library.exists());
+    std::fs::create_dir(&library).unwrap();
+    let path = super::journal_path_in(&library, now).unwrap();
+    assert!(path.starts_with(library.join("_ardoise").join("diagnostics")));
+    assert!(path.parent().unwrap().is_dir());
+}

@@ -178,7 +178,7 @@ impl Library {
             source: io::Error::other(e),
         })?;
         let dir = self.trash_dir();
-        fs::create_dir_all(&dir).map_err(io_error(&dir))?;
+        self.make_dir(&dir)?;
         let name = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -294,7 +294,7 @@ impl Library {
         let dir = self
             .binder_dir(parent)
             .unwrap_or_else(|_| self.root.clone());
-        fs::create_dir_all(&dir).map_err(io_error(&dir))?;
+        self.make_dir(&dir)?;
         let name = item
             .original
             .file_name()

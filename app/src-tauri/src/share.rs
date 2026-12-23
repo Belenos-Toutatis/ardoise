@@ -472,12 +472,13 @@ fn journal_path(context: &AppContext) -> Option<PathBuf> {
     journal_path_in(library, chrono::Local::now())
 }
 
-/// A free `share_<local time>.log` in `library`'s diagnostics folder (created if needed).
+/// A free `share_<local time>.log` in `library`'s diagnostics folder (created if needed); `None`
+/// when the library folder is gone.
 fn journal_path_in(library: &Path, now: chrono::DateTime<chrono::Local>) -> Option<PathBuf> {
     let dir = library
         .join(ardoise_core::library::META_DIR)
         .join(ardoise_device::log::DIAGNOSTICS_DIR);
-    std::fs::create_dir_all(&dir).ok()?;
+    ardoise_core::library::make_dir_in(library, &dir).ok()?;
     let stem = format!("share_{}", now.format("%Y-%m-%d_%H%M%S"));
     let mut path = dir.join(format!("{stem}.log"));
     let mut n = 2;

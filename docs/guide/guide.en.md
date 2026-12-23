@@ -480,6 +480,11 @@ contains the earlier one whole. Its title, tags, favourite mark and binder do no
 and so are its file and its creation date. In the other cases (the note's ink, layers, paper or background was changed,
 it is in the trash or was deleted, or the new page does not contain it), a new note is added, as for any page.
 
+The same goes for a screen stored **several times away from the PC**: the tablet only keeps the last store, and Ardoise
+finds the note of that screen by what is written on it. At the slightest doubt it adds a new note: the library and its
+trash hold several notes of that screen, the note holds almost nothing (a dot, a short line), or nothing was written
+since.
+
 #### The Xiaomi tablet's limits
 
 - It talks to **one application at a time**: close Mi Home or turn off the phone's Bluetooth.
@@ -1089,7 +1094,8 @@ of unsaved changes that can be recovered (chapter 8).
 ### Binders
 
 A binder is simply a *subfolder* of the library. Click the **New binder** icon (or **New sub-binder in…** next to a
-binder), type the **Binder name** and click **Create**. To file notes, drag them onto a binder in the sidebar, or
+binder), type the **Binder name** and click **Create**. If a binder (or a file) already has this name there, Ardoise says
+so under the box and waits for another name. To file notes, drag them onto a binder in the sidebar, or
 right-click a note (one of the selected notes, to move several) and choose **Move to…** (**Library (root)** takes them back to
 the root). To drop them in a hidden sub-binder, hold them a moment over its binder: it opens and shows its sub-binders (for
 example, held over **Classe**, the note brings up **3e B**, where you let it go). The binder stays open afterwards.

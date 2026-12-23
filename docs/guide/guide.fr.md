@@ -515,6 +515,11 @@ comme des modifications : ils sont gardés, comme son fichier et sa date de cré
 calques, le papier ou le fond de la note ont été modifiés, elle est à la corbeille ou a été supprimée, ou la nouvelle
 page ne la contient pas), une nouvelle note est ajoutée, comme pour n'importe quelle page.
 
+C'est pareil si vous avez enregistré l'écran **plusieurs fois loin du PC** : la tablette ne garde que le dernier
+enregistrement, et Ardoise retrouve la note de cet écran par ce qui y est écrit. Au moindre doute, il ajoute une nouvelle
+note : la bibliothèque et sa corbeille contiennent plusieurs notes de cet écran, la note ne contient presque rien (un
+point, un petit trait), ou rien n'a été écrit depuis.
+
 #### Les limites de la tablette Xiaomi
 
 - Elle ne parle qu'à **une application à la fois** : fermez Mi Home ou coupez le Bluetooth du téléphone.
@@ -1162,7 +1167,8 @@ brutal d'Ardoise, la liste des modifications non enregistrées que l'on peut ré
 ### Classeurs
 
 Un classeur est un simple *sous-dossier* de la bibliothèque. Cliquez sur l'icône **Nouveau classeur** (ou sur
-**Nouveau sous-classeur dans…** à côté d'un classeur), tapez le **Nom du classeur** et cliquez sur **Créer**. Pour
+**Nouveau sous-classeur dans…** à côté d'un classeur), tapez le **Nom du classeur** et cliquez sur **Créer**. Si un
+classeur (ou un fichier) porte déjà ce nom à cet endroit, Ardoise le dit sous la case et attend un autre nom. Pour
 ranger des notes, glissez-les sur un classeur de la barre latérale, ou faites un clic droit sur une note (sur l'une des notes
 sélectionnées, pour en déplacer plusieurs) puis choisissez **Déplacer vers…** (**Bibliothèque (racine)** ramène à la racine).
 Pour les déposer dans un sous-classeur caché, gardez-les un instant au-dessus de son classeur : il se déplie, et ses

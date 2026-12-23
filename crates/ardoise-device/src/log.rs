@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use ardoise_core::fsutil::write_atomic;
-use ardoise_core::library::META_DIR;
+use ardoise_core::library::{META_DIR, make_dir_in};
 
 use crate::transport::{Channel, Clock};
 
@@ -117,10 +117,11 @@ pub fn lock(log: &SharedLog) -> MutexGuard<'_, DiagnosticLog> {
 }
 
 impl DiagnosticLog {
-    /// Starts a new log file in `<library>/_ardoise/diagnostics/`, named after the local time.
+    /// Starts a new log file in `<library>/_ardoise/diagnostics/` (made if needed, but never the
+    /// library itself), named after the local time.
     pub fn create(library: &Path, transport: &str, clock: Arc<dyn Clock>) -> io::Result<Self> {
         let dir = library.join(META_DIR).join(DIAGNOSTICS_DIR);
-        fs::create_dir_all(&dir)?;
+        make_dir_in(library, &dir)?;
         let local = chrono::DateTime::<chrono::Local>::from(clock.now());
         let stem = local.format("%Y-%m-%d_%H%M%S").to_string();
         let mut path = dir.join(format!("{stem}.jsonl"));
@@ -407,6 +408,20 @@ mod tests {
         let a = DiagnosticLog::create(library.path(), "sim", clock.clone()).unwrap();
         let b = DiagnosticLog::create(library.path(), "sim", clock).unwrap();
         assert_ne!(a.path(), b.path());
+    }
+
+    #[test]
+    fn a_library_that_is_gone_is_not_made_again_for_a_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().join("Notes");
+        let clock: Arc<dyn Clock> = Arc::new(ManualClock(AtomicU64::new(0)));
+        let error = DiagnosticLog::create(&library, "sim", clock.clone())
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(!library.exists());
+        std::fs::create_dir(&library).unwrap();
+        DiagnosticLog::create(&library, "sim", clock).unwrap();
     }
 
     #[test]

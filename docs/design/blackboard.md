@@ -633,7 +633,8 @@ The host cannot rely on a page staying on the tablet when it was described in th
 
 - **Where.** `<library>/_ardoise/rescued-pages/page-<time>.bin` (the raw bytes as the tablet sent them, the files
   `--import-blackboard-pages` reads), with `page-<time>.json` beside it when the page had a `previous`
-  (`{"previous": T}`). When that folder cannot be written: `%LOCALAPPDATA%\Ardoise\blackboard-rescue\library-<hash>\`
+  (`{"previous": T}`). When that folder cannot be written, or the library folder is gone under its name (it is never
+  made again): `%LOCALAPPDATA%\Ardoise\blackboard-rescue\library-<hash>\`
   (`ServiceConfig::rescue_fallback`), a subfolder per library (a 64-bit FNV-1a hash of its root, lower case, `/`
   separators: never its path in clear), so that a copy is only ever imported into the library it was taken for. Every
   write is atomic. Doubtful copies go to a `doubtful\` subfolder of either.
@@ -746,8 +747,18 @@ of the page says why:
 
 - **Exactly one note of the library is made from the page of time `previous`**: among the notes created at or before
   `previous` and modified since `previous` minus a day (`CANDIDATE_MARGIN`, the listing only), those whose id is
-  `page_note_id(previous, original.bin)`. None (deleted, in the trash, never imported, a clock never set) or two (a
-  sync client's conflict copy): a new note.
+  `page_note_id(previous, original.bin)`. Two (a sync client's conflict copy): a new note. None (deleted, in the
+  trash, never imported, a clock never set): the note of its screen, below, else a new note.
+- **Or the one note of its screen** (`note_of_screen`), when no note holds the page of time `previous`: the screen was
+  stored twice or more between two syncs, and the tablet replaced the pages in between before Ardoise saw them. Nothing
+  but the bytes then tells the note of the store before, so it must leave no doubt. Of the notes with a page's id
+  (version 8: not a duplicate, a part of a split, a merged note nor a retouched copy, whose ids are random), **edited or
+  not, trash included**, exactly one has an `original.bin` that starts like the new page to the end of the shorter of
+  the two; it is in the library, created at or before `previous`, holds less than the new page, and at least
+  `MIN_SCREEN_TOUCHES` (30) touching records: a quarter of a second of writing, during which the pen's place and
+  pressure do not come out twice the same by chance (**supposed**, the constant is the margin). A note of a page that
+  cannot be read could be another one. In every other case, a new note. The notes are read whole for it, on this path
+  only.
 - **Not edited since its import**: the note is made again from its own `original.bin` (`blackboard_note`, its layer
   named as the store names it now) and must be identical, after the format's own rounding, in its ink, layers, paper,
   background and image, timing and origin, with no narration, background file, text member, revision or
@@ -773,8 +784,10 @@ lists again. The earlier page still counts as imported: `ImportedPages::find` al
 note created at that page's time whose `original.bin` starts with the page's bytes (a rescue copy of it found later
 does not come back), and `ImportedPages::in_trash` the same in the trash (once the user trashed the updated note,
 neither page comes back). A revision an assistant made of the note before the update keeps `revision.of` = the old
-id: it still names the note it was made from, which now has another id. Not covered: a page of a clock never set (its note is dated by the import), and the middle page
-of three stores found again later (a duplicate note, nothing lost).
+id: it still names the note it was made from, which now has another id. Not covered: a page of a clock never set (its
+note is dated by the import), a screen stored twice between two syncs with nothing written since its note (the same
+bytes), and the middle page of three stores found again later (a duplicate note, nothing lost).
+
 ## 10. The four positions of the blackboard: the interface (Q17; the Rust side is §11)
 
 The user may hold the blackboard in any of four positions, and Ardoise turns what it writes so that the page is upright

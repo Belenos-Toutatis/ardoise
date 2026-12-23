@@ -1707,3 +1707,67 @@ fn a_revision_stays_a_revision_through_every_change_of_the_library() {
             .is_some()
     );
 }
+
+#[test]
+fn a_folder_is_made_in_a_library_but_never_the_library_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Notes");
+    let deep = root.join(META_DIR).join("a").join("b");
+    for folder in [&root, &root.join(META_DIR), &deep] {
+        let error = make_dir_in(&root, folder).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound, "{folder:?}");
+        assert!(!root.exists(), "{folder:?}");
+    }
+    fs::create_dir(&root).unwrap();
+    make_dir_in(&root, &root).unwrap();
+    assert!(names_in(&root).is_empty());
+    for _ in 0..2 {
+        make_dir_in(&root, &deep).unwrap();
+        assert!(deep.is_dir());
+    }
+    // A file in the way, and a folder that is not of the library.
+    fs::write(root.join("fichier"), b"keep").unwrap();
+    assert!(make_dir_in(&root, &root.join("fichier").join("x")).is_err());
+    assert!(make_dir_in(&root, &root.join("fichier")).is_err());
+    let outside = dir.path().join("Autre");
+    assert!(make_dir_in(&root, &outside).is_err());
+    assert!(!outside.exists());
+}
+
+/// The colour of a tag, a version kept in the trash, a note put back from it and a binder made
+/// from its form: none of them makes a library again whose folder was renamed.
+#[test]
+fn a_library_that_went_away_is_not_made_again_by_its_colours_trash_or_binders() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Notes");
+    fs::create_dir(&root).unwrap();
+    init(&root).unwrap();
+    let library = Library::open(&root).unwrap();
+    let trashed = library
+        .create(Path::new("Classe"), &note_file("a", "Un"))
+        .unwrap();
+    let item = library.trash(&trashed.path).unwrap();
+    let away = dir.path().join("Notes 2026");
+    fs::rename(&root, &away).unwrap();
+
+    let refusals = [
+        library.set_tag_color("maths", Some("green")).err(),
+        library
+            .trash_copy(&note_file("b", "Deux"), Path::new("Deux.ardoise"))
+            .err(),
+        library.create_new_binder(Path::new("Neuf")).err(),
+        library.create_new_binder(Path::new("Lycée/2de")).err(),
+    ];
+    for (n, error) in refusals.into_iter().enumerate() {
+        assert_eq!(error.unwrap().code(), "libraryAccess", "{n}");
+    }
+    assert!(library.restore(&item.id).is_err());
+    assert!(!root.exists());
+
+    // Back under its name, everything works again.
+    fs::rename(&away, &root).unwrap();
+    library.set_tag_color("maths", Some("green")).unwrap();
+    library.create_new_binder(Path::new("Neuf")).unwrap();
+    library.restore(&item.id).unwrap();
+    assert_eq!(library.list().notes.len(), 1);
+}

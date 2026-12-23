@@ -59,6 +59,21 @@ impl Library {
         Ok(target)
     }
 
+    /// Creates the binder `binder` (relative path) and its parents if needed, and returns its
+    /// folder. Unlike [`create_binder`](Self::create_binder), refuses a name already taken by a
+    /// folder or a file ([`LibraryError::BinderExists`]), whatever its case on Windows.
+    pub fn create_new_binder(&self, binder: &Path) -> Result<PathBuf, LibraryError> {
+        let dir = self.binder_dir(binder)?;
+        self.create_binder(binder.parent().unwrap_or(Path::new("")))?;
+        match fs::create_dir(&dir) {
+            Ok(()) => Ok(dir),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(LibraryError::BinderExists {
+                path: binder.to_path_buf(),
+            }),
+            Err(e) => Err(io_error(&dir)(e)),
+        }
+    }
+
     /// Renames the binder `binder` (relative path, not empty, e.g. `Classe/3e B`) to
     /// `new_name` (one folder name) in the same parent, and returns the new relative path.
     /// Never replaces an existing folder or file ([`LibraryError::BinderExists`]), even one
@@ -239,6 +254,39 @@ mod tests {
         let renamed = library.rename_binder(Path::new("Classe"), "Lycée").unwrap();
         assert_eq!(renamed, Path::new("Lycée"));
         assert_eq!(library.binders(), [PathBuf::from("Lycée")]);
+    }
+
+    #[test]
+    fn a_new_binder_never_passes_for_one_already_there() {
+        let (dir, library) = new_library();
+        note(&library, "Classe", "a", "Cours");
+        fs::write(dir.path().join("fichier.txt"), b"keep").unwrap();
+
+        let made = library.create_new_binder(Path::new("Neuf")).unwrap();
+        assert!(made.is_dir());
+        // Its parents may exist or not.
+        library.create_new_binder(Path::new("Classe/3e B")).unwrap();
+        library.create_new_binder(Path::new("Lycée/2de")).unwrap();
+        let before = names_in(dir.path());
+
+        let mut taken = vec!["Classe", "Classe/3e B", "Neuf", "fichier.txt"];
+        // Windows names ignore case.
+        if cfg!(windows) {
+            taken.push("CLASSE");
+        }
+        for name in taken {
+            let error = library.create_new_binder(Path::new(name)).unwrap_err();
+            assert!(
+                matches!(&error, LibraryError::BinderExists { path } if path == Path::new(name)),
+                "{error:?}"
+            );
+        }
+        assert!(matches!(
+            library.create_new_binder(Path::new("..")),
+            Err(LibraryError::InvalidName { .. })
+        ));
+        assert_eq!(names_in(dir.path()), before);
+        assert_eq!(library.list().notes.len(), 1);
     }
 
     #[test]

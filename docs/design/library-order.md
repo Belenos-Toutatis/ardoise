@@ -198,7 +198,8 @@ Pages are recognised by `ardoise-device/src/pages.rs` (`page_note_id`, `Imported
 - A synced note's id is derived from its page. A duplicate has **another id**, so `find` (by id, then `original.bin` equal to the page's
   bytes) never takes it for the note of the page; the original is found, and a leftover page is not imported again. With the original
   in the trash the trashed file still has the page's id and bytes (`in_trash`).
-- The update of a screen stored again (`earlier_note`) only accepts notes whose **id** is the earlier page's: a duplicate is never one of
+- The update of a screen stored again (`earlier_note`) only accepts notes whose **id** is the earlier page's (or, when that page was
+  never imported, a page's: version 8, where a duplicate's id is random): a duplicate is never one of
   two candidates, so the update never refuses for « 2 notes » because of a copy; the copy is not updated and not touched.
 - The fallback for a blackboard page by creation time and `original.bin` prefix **does** see a duplicate (same time, same bytes). It
   only answers « this page is already imported », for the original or for the copy: it keeps a page from coming back when the

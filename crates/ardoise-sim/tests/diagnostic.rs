@@ -291,6 +291,27 @@ fn a_skip_answer_at_the_live_step_is_reported_as_skipped() {
     say!("the wrapped operator saw {} events", events.len());
 }
 
+/// The library's folder is gone under its name (renamed, its drive unplugged): the guided test
+/// says what it cannot keep, loses no page of the tablet, and makes no empty library there.
+#[test]
+fn a_library_that_is_gone_is_not_made_by_the_guided_test() {
+    let _report = common::report("a_library_that_is_gone_is_not_made_by_the_guided_test");
+    let tablet = SimTablet::slate_large();
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("Notes");
+    let mut user = SimulatedUser::autonomous(tablet.clone());
+    let report = run(&tablet, &mut user, &library);
+    say_report(&report);
+    assert!(!library.exists());
+    assert_eq!(report.log_path, None);
+    assert_eq!(
+        step(&report, StepId::Connect).status,
+        StepStatus::Failed,
+        "the registration cannot be kept"
+    );
+    assert_eq!(tablet.stored_page_count(), 3);
+}
+
 #[test]
 fn a_cancel_answer_stops_the_run() {
     let _report = common::report("a_cancel_answer_stops_the_run");
