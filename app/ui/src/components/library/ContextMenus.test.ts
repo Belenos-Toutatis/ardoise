@@ -171,9 +171,18 @@ describe('the menu of a binder', () => {
     expect(entryLabels()).toContain('Imprimer le classeur…');
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     await view.settle();
+    // A menu of the window: the sidebar, which scrolls, would cut a list of its own.
+    const button = row.parentElement!.querySelector<HTMLElement>('.binder-menu button')!;
     menuKey(row);
     await view.settle();
-    expect(row.parentElement!.querySelector('.binder-menu')!.contains(openMenu())).toBe(true);
+    expect(openMenu()!.parentElement).toBe(document.body);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await view.settle();
+    expect(openMenu()).toBeNull();
+    await view.click(button);
+    expect(openMenu()!.parentElement).toBe(document.body);
+    expect(entryLabels()).toContain('Imprimer le classeur…');
   });
 });
 
