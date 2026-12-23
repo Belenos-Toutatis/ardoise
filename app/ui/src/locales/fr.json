@@ -990,7 +990,7 @@
     "noPendingNarration": "Aucun enregistrement n'est en attente.",
     "openh264RemoveFailed": "Windows utilise encore OpenH264 : fermez puis relancez Ardoise, puis supprimez-le.",
     "handwritingUnsupported": "la reconnaissance d'écriture n'est disponible que sous Windows",
-    "handwritingNoRecognizer": "aucun module de reconnaissance d'écriture de Windows n'est installé pour cette langue (voir les paramètres)",
+    "handwritingNoRecognizer": "aucun module de reconnaissance d'écriture de Windows n'est installé pour cette langue (voir les Réglages d'Ardoise)",
     "handwritingFailed": "la reconnaissance d'écriture a échoué ({detail})",
     "backgroundUnsupported": "ce fichier n'est ni un PDF ni une image PNG ou JPEG",
     "backgroundTooLarge": "ce fichier est trop grand (une image : au plus 50 millions de pixels et 256 Mo ; un PDF : au plus 512 Mo et 10 000 pages) ({detail})",
@@ -2081,11 +2081,11 @@
       "speed": "Vitesse de la relecture : {speed}×",
       "narration": "Narration : {duration}",
       "time": "Export estimé : environ {time}",
+      "timeUnderSecond": "Export estimé : moins d'une seconde",
       "long": "Cet export sera long. Pour aller plus vite, choisissez une taille d'image plus petite, moins d'images par seconde ou un autre format (le WebM est le plus lent).",
       "failed": "Impossible d'estimer l'export : {message}"
     },
     "time": {
-      "lessThanSecond": "moins d'une seconde",
       "seconds": "{seconds} s",
       "minutes": "{minutes} min",
       "minutesSeconds": "{minutes} min {seconds} s"
@@ -2470,8 +2470,8 @@
       "open": "Ouvrir « {title} »",
       "indexing": "La lecture de l'écriture manuscrite est en cours (notes lues : {done} sur {total}) : d'autres résultats peuvent encore apparaître.",
       "paused": "La lecture de l'écriture manuscrite est en pause pendant le mode direct ou la présentation (notes lues : {done} sur {total}) : la recherche ne voit pas encore toutes les notes.",
-      "stopped": "La lecture de l'écriture manuscrite est arrêtée (notes lues : {done} sur {total}) : reprenez-la dans les paramètres pour chercher dans toutes les notes.",
-      "noRecognizer": "L'écriture manuscrite n'est pas recherchée : aucun module de reconnaissance d'écriture de Windows n'est installé pour cette langue (voir les paramètres).",
+      "stopped": "La lecture de l'écriture manuscrite est arrêtée (notes lues : {done} sur {total}) : reprenez-la dans les Réglages d'Ardoise pour chercher dans toutes les notes.",
+      "noRecognizer": "L'écriture manuscrite n'est pas recherchée : aucun module de reconnaissance d'écriture de Windows n'est installé pour cette langue (voir les Réglages d'Ardoise).",
       "unsupported": "La recherche dans l'écriture manuscrite n'est possible que sous Windows."
     },
     "settings": {

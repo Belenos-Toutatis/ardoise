@@ -444,6 +444,13 @@ describe('video export dialog: estimate', () => {
     expect(ui.target.querySelector('.video-estimate .banner')).toBeNull();
   });
 
+  it('does not say « about less than » for an export of under a second', async () => {
+    vi.spyOn(api, 'estimateVideoExport').mockResolvedValue({ ...ESTIMATE, exportMs: 400 });
+    const ui = await render('fr');
+    await estimated();
+    expect(ui.target.querySelector('.video-estimate .export-status')!.textContent).toBe("Export estimé : moins d'une seconde");
+  });
+
   it('warns when the export will take more than 2 minutes', async () => {
     vi.spyOn(api, 'estimateVideoExport').mockResolvedValue({ ...ESTIMATE, exportMs: 195_000 });
     const ui = await render('en');

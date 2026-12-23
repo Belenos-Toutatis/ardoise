@@ -2081,11 +2081,11 @@
       "speed": "Replay speed: {speed}×",
       "narration": "Narration: {duration}",
       "time": "Estimated export time: about {time}",
+      "timeUnderSecond": "Estimated export time: less than a second",
       "long": "This export will take a while. To go faster, choose a smaller image size, fewer frames per second or another format (WebM is the slowest).",
       "failed": "Cannot estimate the export: {message}"
     },
     "time": {
-      "lessThanSecond": "less than a second",
       "seconds": "{seconds} s",
       "minutes": "{minutes} min",
       "minutesSeconds": "{minutes} min {seconds} s"

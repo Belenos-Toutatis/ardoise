@@ -179,9 +179,11 @@
       : t('videoExport.time.minutesSeconds', { minutes, seconds: s });
   }
 
-  /** "about …" after the estimate: rounded, and never "0 s". */
+  /** The line of the export time: rounded, and never "0 s". */
   function estimateText(ms: number): string {
-    return ms < 1000 ? t('videoExport.time.lessThanSecond') : timeText(roundEstimate(ms));
+    return ms < 1000
+      ? t('videoExport.estimate.timeUnderSecond')
+      : t('videoExport.estimate.time', { time: timeText(roundEstimate(ms)) });
   }
 
   function speedText(value: number): string {
@@ -445,7 +447,7 @@
         {:else if timingKind === 'duration'}
           <p>{t('videoExport.estimate.speed', { speed: new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 }).format(estimate.speed) })}</p>
         {/if}
-        <p class="export-status">{t('videoExport.estimate.time', { time: estimateText(estimate.exportMs) })}</p>
+        <p class="export-status">{estimateText(estimate.exportMs)}</p>
         {#if estimate.exportMs > LONG_EXPORT_MS}
           <p class="banner notice inline" role="note">{t('videoExport.estimate.long')}</p>
         {/if}
