@@ -191,10 +191,12 @@ pub(crate) fn store(context: &AppContext) -> CommandResult<&SettingsStore> {
 
 fn state_from(context: &AppContext, loaded: Result<Settings, SettingsError>) -> AppState {
     let (machine, settings_path) = match &context.store {
-        Ok(store) => (
-            store.machine().to_owned(),
-            store.path().display().to_string(),
-        ),
+        Ok(store) => {
+            // The file the error is about, when there is one.
+            let failed = loaded.as_ref().err().and_then(SettingsError::path);
+            let path = failed.map_or_else(|| store.path(), Path::to_path_buf);
+            (store.machine().to_owned(), path.display().to_string())
+        }
         Err(_) => (ardoise_core::settings::machine_name(), String::new()),
     };
     let (settings, settings_error) = match (&context.store, loaded) {
@@ -415,6 +417,37 @@ mod tests {
             self_test: None,
             open_diagnostic: false,
         }
+    }
+
+    /// The settings go on under `%APPDATA%` and that file is damaged: it is the one named.
+    #[test]
+    fn the_damaged_settings_file_is_the_one_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let (exe, appdata) = (dir.path().join("exe"), dir.path().join("appdata"));
+        fs::create_dir(&exe).unwrap();
+        let file = exe.join(SettingsStore::FILE_NAME);
+        fs::write(&file, "theme = \"light\"\n").unwrap();
+        let protect = |on: bool| {
+            let mut permissions = fs::metadata(&file).unwrap().permissions();
+            permissions.set_readonly(on);
+            fs::set_permissions(&file, permissions).unwrap();
+        };
+        protect(true);
+        let store = SettingsStore::locate(&exe, &appdata, "PC-A");
+        store.update(|s| s.theme = Theme::Dark).unwrap();
+        protect(false);
+        let used = appdata.join("Ardoise").join(SettingsStore::FILE_NAME);
+        let damaged = fs::read_to_string(&used).unwrap() + "[broken";
+        fs::write(&used, damaged).unwrap();
+        let context = AppContext {
+            store: Ok(SettingsStore::locate(&exe, &appdata, "PC-A")),
+            system_locale: None,
+            self_test: None,
+            open_diagnostic: false,
+        };
+        let state = current_state(&context);
+        assert!(state.settings_error().is_some());
+        assert_eq!(state.settings_path(), used.display().to_string());
     }
 
     #[test]
