@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../../lib/api';
 import { setLocale } from '../../lib/i18n.svelte';
 import { mockShare, mockShareSetViewers, resetMockShare } from '../../lib/mock-share';
-import { share } from '../../lib/share-state.svelte';
+import { ADDRESS_CHECK_MS, share } from '../../lib/share-state.svelte';
 import SharePanel from './SharePanel.svelte';
 
 let cleanup: (() => void) | null = null;
@@ -19,6 +20,7 @@ afterEach(() => {
   cleanup = null;
   share.reset();
   resetMockShare();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -80,6 +82,43 @@ describe('the share panel, while a share runs', () => {
     expect(shown.map((a) => a.dataset.shareAddress)).toEqual(mockShare.addresses);
     expect(shown[0].classList.contains('main')).toBe(true);
     expect(shown[1].classList.contains('main')).toBe(false);
+  });
+
+  it('shows the address of now when it opens again after the PC changed networks', async () => {
+    const view = await render();
+    share.closePanel();
+    cleanup?.();
+    mockShare.addresses = ['http://10.0.0.5:8765/'];
+    await render();
+    expect(view.addresses().map((a) => a.dataset.shareAddress)).toEqual(['http://10.0.0.5:8765/']);
+    // The code and the screens connected are the share's: it goes on.
+    expect(document.querySelector<HTMLElement>('[data-share-code]')!.dataset.shareCode).toBe('K7M Q2X');
+  });
+
+  it('follows the network while it is open, and stops looking once it is closed', async () => {
+    const view = await render(false);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    cleanup?.();
+    await render();
+    const status = vi.spyOn(api, 'shareStatus');
+    const wait = async () => {
+      await vi.advanceTimersByTimeAsync(ADDRESS_CHECK_MS);
+      await settle();
+    };
+    mockShare.addresses = [];
+    await wait();
+    expect(document.querySelector('.no-address')?.textContent).toContain('aucune adresse réseau');
+    expect(document.querySelector('svg.share-qr')).toBeNull();
+    mockShare.addresses = ['http://192.168.7.9:8765/'];
+    await wait();
+    expect(document.querySelector('.no-address')).toBeNull();
+    expect(view.addresses().map((a) => a.dataset.shareAddress)).toEqual(['http://192.168.7.9:8765/']);
+    expect(status).toHaveBeenCalledTimes(2);
+
+    cleanup?.();
+    cleanup = null;
+    await wait();
+    expect(status).toHaveBeenCalledTimes(2);
   });
 
   it('counts the screens connected, with the plural of the language', async () => {

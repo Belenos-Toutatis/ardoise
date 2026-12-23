@@ -65,6 +65,31 @@ describe('what is shown, while no share runs', () => {
   });
 });
 
+describe('the addresses of this PC', () => {
+  it('are asked again on request while a share runs, and only then', async () => {
+    const asked = vi.spyOn(api, 'shareStatus');
+    share.follow();
+    await settle();
+    await share.refresh();
+    expect(asked).not.toHaveBeenCalled();
+    await started();
+    mockShare.addresses = ['http://10.0.0.5:8765/'];
+    await share.refresh();
+    expect(share.status.addresses).toEqual(['http://10.0.0.5:8765/']);
+    expect(share.status.active).toBe(true);
+    // What is shown is not said again: the share is the same one.
+    expect(kinds()).toEqual(['waiting']);
+  });
+
+  it('stay as they were, with no error, when the question fails', async () => {
+    await started();
+    vi.spyOn(api, 'shareStatus').mockRejectedValue({ code: 'unexpected', message: 'x' });
+    await share.refresh();
+    expect(share.status.addresses).toEqual(['http://192.168.1.23:8765/']);
+    expect(share.error).toBeNull();
+  });
+});
+
 describe('what is shown, while a share runs', () => {
   it('sends live and waiting at once, each time', async () => {
     await started();
