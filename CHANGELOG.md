@@ -14,16 +14,16 @@ Son et narration :
 - Le son dit devant une page sans tracé n'est plus perdu : au-delà de quelques secondes, l'enregistrement entier est gardé dans un fichier, signalé dans la bibliothèque.
 - « Réessayer » demande avant de remplacer la narration de la note ouverte et dit dans quelle note l'enregistrement a été fait ; la narration ainsi ajoutée n'est plus écrasée à l'enregistrement suivant.
 - Un micro qui ne donne aucun son pendant un enregistrement est signalé quel que soit l'onglet ouvert (point orange sur **Son**), en direct comme dans l'éditeur. Windows prévient avant de s'arrêter pendant un enregistrement dans l'éditeur.
-- La relecture ne joue plus une narration qui vient d'être remplacée ; l'échec de la suppression d'une narration est affiché.
+- La toute fin d'un enregistrement (jusqu'à 2,5 ms) n'est plus perdue pour certaines durées. La relecture ne joue plus une narration qui vient d'être remplacée ; l'échec de la suppression d'une narration est affiché.
 
 Mode direct et tablettes :
 
 - **Après un direct avec la Bamboo Slate, la page dessinée aussitôt après n'est plus perdue** : la tablette est remise tout de suite en mode d'enregistrement, et non jusqu'à trente secondes plus tard (à confirmer sur la vraie tablette, `docs/hardware-tests.md`, H2, étape D8).
 - **Ce que vous écrivez avec le stylet de l'ordinateur avant que la tablette se connecte reste à l'endroit** : la page prend la forme de celle de la tablette, et l'écriture n'est déplacée ou réduite que si elle n'y tient pas. Quand la Xiaomi est la seule tablette connue, le direct s'ouvre sur une page à sa forme et dans sa position.
 - L'écriture à la craie sur une page commencée avant d'allumer le tableau noir est enregistrée sur fond ardoise : elle n'est plus blanche sur blanc.
-- Fermer Ardoise pendant le direct ne risque plus de perdre les derniers traits quand le disque de la bibliothèque (réseau, USB) ne répond pas : ils sont copiés sur ce PC. Si le dossier de la bibliothèque est renommé, déplacé ou débranché, Ardoise ne recrée plus un dossier vide à sa place.
+- Fermer Ardoise pendant le direct ne risque plus de perdre les derniers traits quand le disque de la bibliothèque (réseau, USB) ne répond pas : ils sont copiés sur ce PC. Si le dossier de la bibliothèque est renommé, déplacé ou débranché, Ardoise ne recrée plus un dossier vide à sa place, ni pour ses réglages, ses journaux ou ses exports automatiques.
 - Décocher « Effacer de la tablette après import » pendant une synchronisation l'arrête après la page en cours : les pages suivantes restent sur la tablette.
-- Xiaomi : un écran enregistré deux fois entre deux synchronisations met à jour sa note au lieu d'en créer une seconde. Quand elle ne répond pas, Ardoise dit de l'allumer et de fermer Mi Home, et non plus d'appuyer sur un bouton.
+- Xiaomi : un écran enregistré deux fois entre deux synchronisations met à jour sa note au lieu d'en créer une seconde. Quand elle ne répond pas, Ardoise dit de l'allumer et de fermer Mi Home, et non plus d'appuyer sur un bouton. Avec les deux tablettes connues, tourner la Slate pendant que le direct l'attend ne donne plus à la page la taille de la Xiaomi.
 - Une page de la Bamboo Slate dont l'horloge n'a jamais été réglée est datée du jour de l'import, et non de l'an 2000.
 - Un fichier de tablette illisible un court instant ne fait plus oublier la tablette ni la synchronisation en attente. L'avertissement sur les exports automatiques non écrits n'est plus effacé par la synchronisation qui suit aussitôt. Ardoise n'annonce plus un nouvel essai ou un import que les réglages ont désactivés.
 - Une page revue après la fin du direct n'est plus tournée ni réécrite ; le nombre de notes enregistrées repart de zéro à chaque direct ; « Annuler l'effacement » n'est proposé que si de l'écriture peut revenir. La barre latérale n'affiche plus la batterie de l'autre tablette.
