@@ -270,7 +270,7 @@ describe('a microphone that gives no sound during a recording', () => {
     dies();
     await vi.waitFor(() => expect(view.slot('microphone-problem')).not.toBeNull());
     expect(view.slot('microphone-problem')!.textContent).toContain(text);
-    expect(tab('sound').dataset.dot).toBe('warn');
+    expect(tab('sound').dataset.dot).toBe('fault');
     // Read once; back to work, then dead again: said again.
     view.slot('microphone-problem')!.querySelector('button')!.click();
     await vi.waitFor(() => expect(view.slot('microphone-problem')).toBeNull());

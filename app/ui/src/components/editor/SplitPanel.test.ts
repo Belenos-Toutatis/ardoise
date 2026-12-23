@@ -24,6 +24,7 @@ function render(mode: 'time' | 'zone', hasZone: boolean, preview: SplitPreview) 
       hasZone,
       preview,
       title: 'Suite',
+      narrated: false,
       dirty: false,
       busy: false,
       error: null,
