@@ -265,8 +265,9 @@ impl Library {
 
     /// Stores `ids` as the order of `binder` only if the order the files hold now is `expected`
     /// (what the undo of a rearrangement needs: it puts the former order back, never over a newer
-    /// one that another computer, a sync or a newer version wrote since). Both lists are cleaned
-    /// as [`Library::set_binder_order`] cleans its own.
+    /// one that another computer, a sync or a newer version wrote since). An empty `expected`: the
+    /// binder has no order (one deleted, then brought back). Both lists are cleaned as
+    /// [`Library::set_binder_order`] cleans its own.
     ///
     /// Fails with [`LibraryError::OrderChanged`] when the order is not `expected` (nothing is
     /// written), and with the errors of [`Library::set_binder_order`].
@@ -330,7 +331,8 @@ impl Library {
                 return Err(LibraryError::OrderNewer { path: path.clone() });
             }
             let current = state.winner.as_ref().map(|winner| &winner.notes);
-            if expected.is_some_and(|wanted| current != Some(wanted)) {
+            let held = current.map_or(&[][..], Vec::as_slice);
+            if expected.is_some_and(|wanted| held != wanted.as_slice()) {
                 return Err(LibraryError::OrderChanged { path });
             }
             let replaced = match &state.main {
@@ -765,6 +767,33 @@ mod tests {
             "{error}"
         );
         assert!(library.binder_order(Path::new("Autre")).is_empty());
+    }
+
+    #[test]
+    fn an_order_goes_back_to_a_binder_that_has_none_and_only_there() {
+        // A deleted binder that comes back with its notes: its order file went with it.
+        let (_dir, library) = new_library();
+        let binder = Path::new("Classe");
+        note(&library, "Classe", "a", "Alpha");
+        note(&library, "Classe", "b", "Beta");
+        library.set_binder_order(binder, &ids(&["b", "a"])).unwrap();
+        let deleted = library.trash_binder(binder).unwrap();
+        assert!(!library.root().join(binder).exists());
+        library.create_binder(binder).unwrap();
+        for item in deleted.trashed {
+            library.restore(&item.id).unwrap();
+        }
+        assert!(library.binder_order(binder).is_empty());
+        library
+            .set_binder_order_if(binder, &[], &ids(&["b", "a"]))
+            .unwrap();
+        assert_eq!(library.binder_order(binder), ids(&["b", "a"]));
+        // Arranged since: that order stays.
+        let error = library
+            .set_binder_order_if(binder, &[], &ids(&["a", "b"]))
+            .unwrap_err();
+        assert_eq!(error.code(), "orderChanged");
+        assert_eq!(library.binder_order(binder), ids(&["b", "a"]));
     }
 
     #[test]
