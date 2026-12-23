@@ -32,7 +32,8 @@ struct Running {
 /// folder goes away, even if it is back a moment later: [`Folder::is_still_there`] tells.
 struct Folder {
     root: PathBuf,
-    /// Open on the folder: on a network share that dropped, it fails even once the share is back.
+    /// Open on the folder: on a network share that dropped, it fails even once the share is back. None on
+    /// a file system that never answers about an open folder.
     handle: Option<File>,
     /// Tells a folder made again under the same name from the one that was watched.
     created: Option<SystemTime>,
@@ -40,9 +41,13 @@ struct Folder {
 
 impl Folder {
     fn of(root: &Path) -> Self {
+        Self::with(root, open_folder(root))
+    }
+
+    fn with(root: &Path, handle: Option<File>) -> Self {
         Folder {
             root: root.to_path_buf(),
-            handle: open_folder(root),
+            handle: handle.filter(|handle| handle.metadata().is_ok()),
             created: created(root),
         }
     }
@@ -312,6 +317,17 @@ mod tests {
         );
         assert_eq!(watch.watched().as_deref(), Some(other.path()));
         assert_ne!(first, second);
+    }
+
+    /// Some file systems (WebDAV, virtual drives) never say anything about an open folder: that is no
+    /// sign that it went away. The `NUL` device answers the same way.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_whose_handle_never_answers_is_still_there() {
+        let (dir, _) = library();
+        let mute = File::open("NUL").unwrap();
+        assert!(mute.metadata().is_err());
+        assert!(Folder::with(dir.path(), Some(mute)).is_still_there());
     }
 
     /// A library in a folder of its own, that a test can take away.

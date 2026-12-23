@@ -375,7 +375,8 @@ checked: a real shutdown or logoff (Windows' own "apps preventing shutdown" scre
 - Watching: Windows ends a watch without a word when the folder watched goes (a network drive, a folder renamed or made
   again by a synchronisation). `watcher.rs` looks every 5 s whether the folder at the library's path is still the one
   watched (two questions about the folder itself, nothing is listed), starts the watch again when it is not, and tells the interface that the
-  library changed. A library that is not there yet is waited for the same way.
+  library changed. A library that is not there yet is waited for the same way. A file system that never answers about an
+  open folder (WebDAV, virtual drives) is only asked about the path.
 - Listing: `Library::list_with(&mut HeaderCache)` reuses the header of every note whose file kept its stamp (the app
   keeps one cache, `library::HEADERS`; `listed_note_id` gives the thumbnails the id without opening the note), and the
   walk takes each note's stamp from the directory entry (no extra open on Windows). `Listing.binders` comes from the
