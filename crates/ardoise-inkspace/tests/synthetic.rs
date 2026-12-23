@@ -192,6 +192,110 @@ fn a_corrupt_stroke_fails_only_its_note() {
     ));
 }
 
+/// Notes of a few kilobytes each: several blocks in the table, many records in the log.
+fn full_notes(count: u128) -> Vec<SynthNote> {
+    (0..count)
+        .map(|n| {
+            let created = 1_600_000_000_000 + n as i64 * 3_600_000;
+            let strokes = (0..4)
+                .map(|row| {
+                    SynthStroke::through(
+                        &samples(100.0 + n as f64, 100.0 + 40.0 * row as f64, 150),
+                        0x51A7_F9FF,
+                        Some("200"),
+                        Some(created + 2_000 * row),
+                    )
+                })
+                .collect();
+            SynthNote {
+                id: Uuid::from_u128(LANDSCAPE_ID + n),
+                created,
+                modified: created,
+                landscape: n % 2 == 0,
+                layers: vec![strokes],
+            }
+        })
+        .collect()
+}
+
+/// Whatever byte of the store is damaged, a note is whole, or reported, or nothing is imported.
+#[test]
+fn a_damaged_store_never_gives_a_note_with_less_ink() {
+    let root = tempfile::tempdir().unwrap();
+    let local_state = common::write_local_state(root.path(), &full_notes(12));
+    let healthy = import_local_state(&local_state, &TrackedReader::new()).unwrap();
+    assert_eq!((healthy.notes.len(), healthy.failures.len()), (12, 0));
+
+    let (mut refused, mut partial, mut whole) = (0, 0, 0);
+    for (path, bytes) in common::snapshot(&local_state.join("WacomCloudDb")) {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name == "LOCK" || name.starts_with("LOG") {
+            continue;
+        }
+        // A prime step, so that every part of a record or a block gets its turn.
+        for at in (0..bytes.len()).step_by((bytes.len() / 97).max(1) | 1) {
+            let mut damaged = bytes.clone();
+            damaged[at] ^= 0x10;
+            std::fs::write(&path, &damaged).unwrap();
+            let Ok(report) = import_local_state(&local_state, &TrackedReader::new()) else {
+                refused += 1;
+                continue;
+            };
+            assert_eq!(report.total(), 12, "{name}, byte {at}: a note vanished");
+            for imported in &report.notes {
+                assert!(
+                    healthy.notes.contains(imported),
+                    "{name}, byte {at}: note {} is not whole",
+                    imported.inkspace_id
+                );
+            }
+            if report.failures.is_empty() {
+                whole += 1;
+            } else {
+                partial += 1;
+            }
+        }
+        std::fs::write(&path, &bytes).unwrap();
+    }
+    // A damaged block of the table costs its own notes only; a damaged log, everything.
+    assert!(partial > 20 && refused > 20, "{refused} {partial} {whole}");
+    let again = import_local_state(&local_state, &TrackedReader::new()).unwrap();
+    assert_eq!(again, healthy);
+}
+
+/// Every layer has a doc, an empty one too: without it, the strokes are lost, not absent.
+#[test]
+fn a_note_whose_layer_is_missing_is_reported() {
+    let mut data = notes();
+    // A layer without strokes is a layer all the same.
+    data[0].layers.push(Vec::new());
+    let mut entries = ardoise_inkspace::synthetic::cloud_db_entries(&data);
+    let root = tempfile::tempdir().unwrap();
+    let write = |name: &str, entries: &[(Vec<u8>, Vec<u8>)]| {
+        let local_state = root.path().join(name);
+        common::write_leveldb(&local_state.join("WacomCloudDb").join("_"), entries, true);
+        import_local_state(&local_state, &TrackedReader::new()).unwrap()
+    };
+    let whole = write("whole", &entries);
+    assert_eq!((whole.notes.len(), whole.failures.len()), (2, 0));
+    assert_eq!(whole.notes[0].note.layers.len(), 2);
+
+    // The first entry after the two of the database is the doc of the first note, then its
+    // first layer's.
+    let lost = entries.remove(3);
+    assert!(lost.0.starts_with(b"__doc__"));
+    let report = write("damaged", &entries);
+    assert_eq!((report.notes.len(), report.failures.len()), (1, 1));
+    assert_eq!(
+        report.failures[0].inkspace_id,
+        Uuid::from_u128(LANDSCAPE_ID).to_string()
+    );
+    assert!(matches!(
+        report.failures[0].error,
+        DecodeError::MissingNode(_)
+    ));
+}
+
 #[test]
 fn empty_and_rootless_stores() {
     let root = tempfile::tempdir().unwrap();

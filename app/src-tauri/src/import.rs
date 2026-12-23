@@ -12,7 +12,8 @@
 //!   `--import-inkspace --compare` looks for Inkspace's previews there).
 //! - **Saving** ([`save_into_library`]): each note is written atomically (`Library::create`)
 //!   into the binder (`Inkspace` by default, [`DEFAULT_BINDER`]) with its thumbnail and its
-//!   original dates. Notes already imported are skipped: an imported note's id is derived from
+//!   original dates, its layers (which have no names in Inkspace) numbered in the language of
+//!   the interface. Notes already imported are skipped: an imported note's id is derived from
 //!   Inkspace's note id (UUID v5, `ardoise_inkspace::convert::note_id`), so a note of the
 //!   library or of its trash with that id is that Inkspace note, imported before (edits,
 //!   renames, moves and the kept part of a split keep the id). The trash counts: a note the
@@ -46,7 +47,9 @@ pub use cli::{ImportArgs, run_cli};
 
 use crate::AppContext;
 use crate::commands::{CommandError, CommandResult};
+use crate::diagnostic::report_language;
 use crate::library::{binder_path, library_error, library_of, path_text, slash_path};
+use crate::live::session::layer_name;
 
 /// Binder receiving imported notes unless the user chooses another one.
 pub const DEFAULT_BINDER: &str = "Inkspace";
@@ -278,11 +281,12 @@ pub fn save_into_library(
 }
 
 /// Reads Inkspace's `local_state` and saves its notes into `binder` of `library`
-/// ([`read_notes`], then [`save_into_library`]).
+/// ([`read_notes`], then [`save_into_library`]), their layers named in `language`.
 pub fn import_into_library(
     local_state: &Path,
     library: &Library,
     binder: &Path,
+    language: &str,
     reader: &TrackedReader,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(ImportProgress),
@@ -290,7 +294,12 @@ pub fn import_into_library(
     // A binder that cannot be used is refused before Inkspace's data is read.
     let target = library.binder_dir(binder).map_err(library_error)?;
     check_target(local_state, &target)?;
-    let report = read_notes(local_state, reader, Previews::Skip)?;
+    let mut report = read_notes(local_state, reader, Previews::Skip)?;
+    for imported in &mut report.notes {
+        for (i, layer) in imported.note.layers.iter_mut().enumerate() {
+            layer.name = layer_name(language == "fr", i + 1);
+        }
+    }
     save_into_library(library, binder, &report, cancel, progress)
 }
 
@@ -376,6 +385,7 @@ pub async fn inkspace_import(
     on_progress: Channel<ImportProgress>,
 ) -> CommandResult<LibraryImport> {
     let library = library_of(&context)?;
+    let language = report_language(&context);
     let (running, cancel) = runtime.begin()?;
     blocking(move || {
         let _running = running;
@@ -385,6 +395,7 @@ pub async fn inkspace_import(
             &local_state,
             &library,
             &binder_path(binder.trim()),
+            &language,
             &reader,
             &cancel,
             &mut |progress| {

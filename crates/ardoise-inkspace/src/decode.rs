@@ -55,15 +55,12 @@ pub(crate) fn documents(
     db: &CloudDb,
 ) -> Result<(Vec<DocumentData>, Vec<DocumentFailure>), DecodeError> {
     let root = NodeId::Name(NodeId::ROOT.into());
-    let Some(root_doc) = db.doc(&root) else {
-        // An empty store has no tree at all; a non-empty store without a root is not one
-        // we understand.
-        return if db.docs.is_empty() {
-            Ok((Vec::new(), Vec::new()))
-        } else {
-            Err(DecodeError::MissingNode(NodeId::ROOT.into()))
-        };
-    };
+    if db.is_empty() {
+        // An empty store has no tree at all; a non-empty store without a root is not one we
+        // understand.
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let root_doc = db.doc(&root)?;
     let mut docs = Vec::new();
     let mut failures = Vec::new();
     for child in parse_child_list(root_doc)? {
@@ -87,9 +84,7 @@ fn node_type_is(props: &Props, expected: &str) -> bool {
 }
 
 fn document(db: &CloudDb, id: &NodeId, props: Props) -> Result<DocumentData, DecodeError> {
-    let doc = db
-        .doc(id)
-        .ok_or_else(|| DecodeError::MissingNode(id.to_string()))?;
+    let doc = db.doc(id)?;
     let mut pages = Vec::new();
     for child in parse_child_list(doc)? {
         let NodeRef::Node(page_id) = child.node else {
@@ -98,9 +93,7 @@ fn document(db: &CloudDb, id: &NodeId, props: Props) -> Result<DocumentData, Dec
         if !node_type_is(&child.props, "page") {
             continue;
         }
-        let page_doc = db
-            .doc(&page_id)
-            .ok_or_else(|| DecodeError::MissingNode(page_id.to_string()))?;
+        let page_doc = db.doc(&page_id)?;
         let mut layers = Vec::new();
         for layer in parse_child_list(page_doc)? {
             let NodeRef::Node(layer_id) = layer.node else {
@@ -109,12 +102,12 @@ fn document(db: &CloudDb, id: &NodeId, props: Props) -> Result<DocumentData, Dec
             if !node_type_is(&layer.props, "layer") {
                 continue;
             }
-            // A layer without a doc has no strokes.
-            let strokes = match db.doc(&layer_id) {
-                Some(layer_doc) => layer_strokes(layer_doc)?,
-                None => Vec::new(),
-            };
-            layers.push(LayerData { strokes });
+            // Every node seen has a doc, whose counters are there whatever it holds (research
+            // §3, §4): a layer without one is not an empty layer (supposed: no empty layer was
+            // seen), its strokes are lost.
+            layers.push(LayerData {
+                strokes: layer_strokes(db.doc(&layer_id)?)?,
+            });
         }
         pages.push(PageData {
             props: child.props,

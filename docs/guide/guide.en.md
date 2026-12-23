@@ -2032,7 +2032,10 @@ in French, ends with "N/N notes importées".
 - Inkspace does not keep the *pressure* but the stroke's width: Ardoise estimates the pressure from the width. The look
   is very close, but not identical.
 - Inkspace does not always keep the *timing* of the writing: when it is missing, Ardoise makes it up (the "synthétisé"
-  column of the command-line report), and the replay of those notes is only indicative.
+  column of the command-line report), and the replay of those notes is only indicative. When the timing is there, a break
+  of more than an hour (a page taken up again months later) only lasts an hour in the imported note.
+- A note whose data is *damaged* in Inkspace is never half imported: the report names it, and a new import will take it if
+  you give it a sound copy of the folder.
 - Imported notes use the *ballpoint pen*, on a white background, with no title or paper; you can edit them like any
   others.
 - Wacom's cloud and Inkspace's collaboration do not exist in Ardoise: only the notes present on the PC are taken over.

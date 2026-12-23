@@ -51,6 +51,7 @@ fn import(
         local_state,
         library,
         &binder_path(binder),
+        "fr",
         &TrackedReader::new(),
         cancel,
         progress,
@@ -151,6 +152,35 @@ fn notes_go_into_the_binder_once() {
     assert_eq!(snapshot(&local_state), before);
 }
 
+/// Inkspace's layers have no names: they get those of a new note, in the interface language.
+#[test]
+fn layers_are_named_in_the_language_of_the_interface() {
+    let root = tempfile::tempdir().unwrap();
+    let mut note = synth_note(0, true);
+    note.layers.push(note.layers[0].clone());
+    let local_state = synthetic::write_local_state(root.path(), &[note]).unwrap();
+    for (language, expected) in [
+        ("en", ["Layer 1", "Layer 2"]),
+        ("fr", ["Calque 1", "Calque 2"]),
+    ] {
+        let (_dir, library) = new_library();
+        import_into_library(
+            &local_state,
+            &library,
+            Path::new(DEFAULT_BINDER),
+            language,
+            &TrackedReader::new(),
+            &NOT_CANCELLED,
+            &mut |_| {},
+        )
+        .unwrap();
+        let file = read_note(&note_files(&library)[0]).unwrap();
+        let names: Vec<_> = file.note.layers.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, expected);
+        assert_eq!(names[0], crate::library::first_layer_name(language));
+    }
+}
+
 #[test]
 fn a_note_already_imported_is_skipped_wherever_it_is() {
     let (_source, local_state) = local_state_with(3);
@@ -204,6 +234,7 @@ fn a_bad_binder_is_refused_before_inkspace_is_read() {
             &local_state,
             &library,
             &binder_path(bad),
+            "fr",
             &reader,
             &NOT_CANCELLED,
             &mut |_| {},
@@ -333,6 +364,34 @@ fn damaged_and_unwritable_notes_are_reported_and_the_others_imported() {
             ("libraryAccess", Some(synth_note(0, true).created))
         ]
     );
+}
+
+/// A note that Inkspace's files no longer hold whole is reported, not recorded as imported: the
+/// next import, from a healthy copy, brings it in.
+#[test]
+fn a_note_that_was_not_whole_is_imported_from_a_healthy_copy() {
+    let notes = [synth_note(0, true), synth_note(1, true)];
+    let mut entries = synthetic::cloud_db_entries(&notes);
+    let healthy = entries.clone();
+    // The strokes of the first note (the doc of its layer).
+    entries.remove(3);
+    let root = tempfile::tempdir().unwrap();
+    let write = |name: &str, entries: &[(Vec<u8>, Vec<u8>)]| {
+        let local_state = root.path().join(name);
+        let store = local_state.join("WacomCloudDb").join("_");
+        synthetic::write_leveldb(&store, entries, true).unwrap();
+        local_state
+    };
+    let (_dir, library) = new_library();
+    let first = quiet(&write("damaged", &entries), &library, DEFAULT_BINDER);
+    assert_eq!((first.total, first.imported), (2, 1));
+    assert_eq!(first.failed.len(), 1);
+    assert_eq!(first.failed[0].code, NOTE_DAMAGED);
+    let second = quiet(&write("healthy", &healthy), &library, DEFAULT_BINDER);
+    assert_eq!((second.imported, second.skipped), (1, 1));
+    for path in note_files(&library) {
+        assert_eq!(read_note(&path).unwrap().note.strokes.len(), 2);
+    }
 }
 
 #[test]
@@ -494,6 +553,7 @@ fn the_interface_s_import_never_reads_the_profile_key() {
         &detected,
         &library,
         Path::new(DEFAULT_BINDER),
+        "fr",
         &reader,
         &NOT_CANCELLED,
         &mut |_| {},
