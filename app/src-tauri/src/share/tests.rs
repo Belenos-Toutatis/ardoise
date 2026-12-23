@@ -280,7 +280,7 @@ fn the_address_follows_the_network_of_the_pc() {
     );
     assert_eq!(
         *told.lock().unwrap(),
-        [status.clone()],
+        std::slice::from_ref(&status),
         "every window is told"
     );
 
