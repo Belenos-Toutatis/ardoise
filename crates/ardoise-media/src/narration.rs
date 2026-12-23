@@ -34,15 +34,24 @@
 //!
 //! [`narration_header`] reads the time base and the length the same way, without decoding the
 //! audio (for the editor's narration line).
+//!
+//! # Cutting
+//!
+//! [`split_narration`] shares a narration between the two notes of a split (`split.rs`): its Opus
+//! packets are copied, not decoded and encoded again.
 
 use std::time::Duration;
 
 use crate::ogg::{self, FLAG_BOS, FLAG_EOS, NO_GRANULE, PacketReader, PageWriter};
 use crate::opus::{
-    OpusEncoder, OpusHead, OpusPacket, OpusPacketDecoder, default_opus_bitrate, samples_to_duration,
+    OpusEncoder, OpusHead, OpusPacketDecoder, default_opus_bitrate, samples_to_duration,
 };
 use crate::replay::{MAX_SPEED, MIN_SPEED, ReplayOptions};
 use crate::{AudioClip, MediaError, NARRATION_SAMPLE_RATE};
+
+mod split;
+
+pub use split::{SplitNarration, split_narration};
 
 /// The time base a narration was recorded in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -224,7 +233,8 @@ const HEAD_MAPPING: usize = 18;
 
 /// The `audio.opus` member holding `narration`.
 pub fn encode_narration(narration: &Narration) -> Result<Vec<u8>, MediaError> {
-    encode_stream(&narration.clip, &tags_packet(narration))
+    let tags = tags_packet(narration.base, narration.options, narration.start_ms);
+    encode_stream(&narration.clip, &tags)
 }
 
 /// The Ogg Opus stream of `clip` with `tags` as its `OpusTags` packet.
@@ -234,13 +244,45 @@ fn encode_stream(clip: &AudioClip, tags: &[u8]) -> Result<Vec<u8>, MediaError> {
     let mut packets = encoder.push(&clip.samples)?;
     packets.extend(encoder.finish()?);
     let length = frames(clip) as u64;
+    let packets: Vec<StreamPacket<'_>> = packets
+        .iter()
+        .map(|p| StreamPacket {
+            data: &p.data,
+            end: p.start + u64::from(p.samples),
+        })
+        .collect();
+    // End trimming: the encoder's padding after the clip is dropped by decoders.
+    write_stream(
+        &encoder_head(clip.channels, pre_skip),
+        tags,
+        &packets,
+        pre_skip + length,
+    )
+}
 
+/// An audio packet to write.
+#[derive(Debug, Clone, Copy)]
+struct StreamPacket<'a> {
+    data: &'a [u8],
+    /// Samples per channel from the start of the stream (pre-skip included) to its end.
+    end: u64,
+}
+
+/// The Ogg Opus stream of `packets`: `head` and `tags` on their pages, then the audio, `end` being
+/// the granule position of the last page (pre-skip plus the length of the sound).
+fn write_stream(
+    head: &[u8],
+    tags: &[u8],
+    packets: &[StreamPacket<'_>],
+    end: u64,
+) -> Result<Vec<u8>, MediaError> {
     let mut writer = PageWriter::new(SERIAL);
-    writer.page(&[&encoder_head(clip.channels, pre_skip)], 0, FLAG_BOS)?;
+    writer.page(&[head], 0, FLAG_BOS)?;
     writer.page(&[tags], 0, 0)?;
-    let pages = group_packets(&packets);
+    let pages = group_packets(packets);
     if pages.is_empty() {
-        // `finish` always encodes at least the encoder's delay: never expected.
+        // `finish` always encodes at least the encoder's delay, and a cut keeps the packets of a
+        // sound that is not empty: never expected.
         return Err(MediaError::Encoding {
             codec: "Opus",
             message: "no audio packet to end the stream with".into(),
@@ -249,13 +291,11 @@ fn encode_stream(clip: &AudioClip, tags: &[u8]) -> Result<Vec<u8>, MediaError> {
     for (index, page) in pages.iter().enumerate() {
         let last = index + 1 == pages.len();
         let (granule, flags) = if last {
-            // End trimming: the encoder's padding after the clip is dropped by decoders.
-            (pre_skip + length, FLAG_EOS)
+            (end, FLAG_EOS)
         } else {
-            let end = page.last().map_or(0, |p| p.start + u64::from(p.samples));
-            (end, 0)
+            (page.last().map_or(0, |p| p.end), 0)
         };
-        let data: Vec<&[u8]> = page.iter().map(|p| p.data.as_slice()).collect();
+        let data: Vec<&[u8]> = page.iter().map(|p| p.data).collect();
         writer.page(&data, granule, flags)?;
     }
     Ok(writer.into_bytes())
@@ -272,30 +312,30 @@ fn encoder_head(channels: u16, pre_skip: u64) -> Vec<u8> {
 }
 
 /// Packets grouped into pages: at most [`PACKETS_PER_PAGE`] and 255 lacing values each.
-fn group_packets(packets: &[OpusPacket]) -> Vec<Vec<&OpusPacket>> {
+fn group_packets<'p, 'd>(packets: &'p [StreamPacket<'d>]) -> Vec<&'p [StreamPacket<'d>]> {
     let mut pages = Vec::new();
-    let mut page: Vec<&OpusPacket> = Vec::new();
+    let mut start = 0;
     let mut segments = 0;
-    for packet in packets {
+    for (index, packet) in packets.iter().enumerate() {
         let needed = PageWriter::segments(packet.data.len());
-        if !page.is_empty() && (page.len() == PACKETS_PER_PAGE || segments + needed > MAX_SEGMENTS)
+        if index > start && (index - start == PACKETS_PER_PAGE || segments + needed > MAX_SEGMENTS)
         {
-            pages.push(std::mem::take(&mut page));
+            pages.push(&packets[start..index]);
+            start = index;
             segments = 0;
         }
-        page.push(packet);
         segments += needed;
     }
-    if !page.is_empty() {
-        pages.push(page);
+    if start < packets.len() {
+        pages.push(&packets[start..]);
     }
     pages
 }
 
-/// The `OpusTags` packet (RFC 7845 §5.2) of `narration`.
-fn tags_packet(narration: &Narration) -> Vec<u8> {
-    let (base, options) = match narration.base {
-        NarrationBase::Replay => ("replay", narration.options),
+/// The `OpusTags` packet (RFC 7845 §5.2) of a narration in this time base.
+fn tags_packet(base: NarrationBase, options: ReplayOptions, start_ms: i64) -> Vec<u8> {
+    let (base, options) = match base {
+        NarrationBase::Replay => ("replay", options),
         NarrationBase::Note => ("note", ReplayOptions::default()),
     };
     let max_pause = options.max_pause.map_or_else(
@@ -310,7 +350,7 @@ fn tags_packet(narration: &Narration) -> Vec<u8> {
         // `{}` writes the shortest text that reads back as the same number.
         &format!("{TAG_SPEED}={}", options.speed),
         &format!("{TAG_MAX_PAUSE}={max_pause}"),
-        &format!("{TAG_START}={}", narration.start_ms),
+        &format!("{TAG_START}={start_ms}"),
     ])
 }
 

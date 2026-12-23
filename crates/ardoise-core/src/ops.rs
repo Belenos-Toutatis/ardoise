@@ -48,6 +48,9 @@ pub struct Split {
     pub kept: Note,
     /// What moved: a new note.
     pub extracted: Note,
+    /// The time of the source note, in milliseconds since its `created`, at which `extracted`
+    /// begins: what was at this time is at 0 there. 0 for a split by zone, which keeps the times.
+    pub origin_ms: u32,
 }
 
 /// How [`merge`] lays the notes out.
@@ -189,6 +192,7 @@ pub fn split_at_time(note: &Note, at_ms: u32, new: NewNote) -> Result<Split, Ops
     Ok(Split {
         extracted: extracted_note(note, new, created, moved, moved_objects),
         kept: kept_note(note, now, kept, kept_objects),
+        origin_ms: first_moved,
     })
 }
 
@@ -261,6 +265,7 @@ pub fn split_by_zone(note: &Note, polygon: &[[f32; 2]], new: NewNote) -> Result<
     Ok(Split {
         extracted: extracted_note(note, new, note.created, moved, moved_objects),
         kept: kept_note(note, now, kept, kept_objects),
+        origin_ms: 0,
     })
 }
 
