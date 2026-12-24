@@ -40,6 +40,22 @@ export function freePort() {
   });
 }
 
+/** What became of a launch whose window never answered: the process, its window, its WebView2, who holds the port. */
+function launchState(child, port) {
+  if (child.exitCode !== null) return `the process ended with code ${child.exitCode}`;
+  const script = [
+    `$p = Get-Process -Id ${child.pid}`,
+    `$w = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=${child.pid} AND Name='msedgewebview2.exe'").Count`,
+    `$h = (Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | ForEach-Object { (Get-Process -Id $_.OwningProcess).Name }) -join ','`,
+    `"window '$($p.MainWindowTitle)', responding: $($p.Responding), $($p.Threads.Count) threads, WebView2 processes: $w, port ${port} held by '$h'"`,
+  ].join('; ');
+  try {
+    return execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8', timeout: 15_000 }).trim();
+  } catch (error) {
+    return `state unknown: ${error.message.split('\n')[0]}`;
+  }
+}
+
 /**
  * Starts a portable copy of the app on a fresh demo library, in `language`, with `args` on its command line.
  * `settings`: extra text of ardoise.toml (tables such as `[share]`, put before the machine's table);
@@ -90,8 +106,9 @@ export async function startApp(exe, language, port, args = [], { settings = '', 
     }
   }
   if (!target) {
+    const state = launchState(child, port);
     child.kill();
-    throw new Error('the window did not open its DevTools endpoint');
+    throw new Error(`the window did not open its DevTools endpoint (${state})`);
   }
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
