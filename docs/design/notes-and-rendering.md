@@ -70,9 +70,11 @@ app/src-tauri     ardoise.exe --import-inkspace [LocalState] [--library DIR] [--
     image reaches outside the page (cropped, « Pleine page »), averages once for the view the source rectangle left on it, the
     quarter turns undone. The screens receive the tone next to the picture of the paper it belongs to (`PaperPicture`: the
     answers of `render_background` and `live_page_background`; `tone` in the share's messages), `null` when the image does
-    not count, and keep both until the next ones are there.
+    not count. The editor keeps both until the next ones are there; the live windows and the viewer show the paper's colour
+    meanwhile and keep the tone, the viewer for 400 ms only (its picture may take long to come over the network).
   - Where the background is left out the image is not drawn but still decides: the exports, the copy, the prints and the MCP
-    server's `render_note` give it to the renderer all the same, decoded small when it is a JPEG (`Picture::decode_small`).
+    server's `render_note` give it to the renderer all the same. The question of the export and print dialogs and
+    `render_note` decode it small when it is a JPEG (`Picture::decode_small`).
   - What is not a stroke goes by the place where it is: the selection's frame by its centre, the caret and the preview of an
     equation by the frame's, the projector's marks by the press.
 - Deterministic output (no randomness without a fixed seed) so that reference images are stable.

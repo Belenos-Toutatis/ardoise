@@ -533,7 +533,10 @@
         image.src = url;
       })
       .catch(() => {
-        // The paper colour stays; writing still shows.
+        // The paper colour stays, and the ink goes by it; writing still shows.
+        if (!current() || !sheetImage || backgroundImage) return;
+        imageTone = null;
+        schedule();
       });
   });
 

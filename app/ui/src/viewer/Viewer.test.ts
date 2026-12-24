@@ -569,6 +569,34 @@ describe('viewer page: the shared page', () => {
       expect(await ink({ ...sheet, paperKey: 'k4', paperImage })).toEqual([white, white]);
     });
 
+    it('draws the ink for the paper while the picture of a moved image is long to come', async () => {
+      const contexts = recordContexts();
+      const view = render();
+      await join(view);
+      const chalk: Stroke = { ...stroke(1000), tool: 'chalk', color: { r: 255, g: 255, b: 255, a: 255 } };
+      const { width, height } = liveSnapshot([]).page.page;
+      // A dark photo over white paper.
+      const sheet = { ...liveSnapshot([chalk]), paperKey: 'k1', paperImage: { x: 0, y: 0, width, height } };
+      const lastInk = () => contexts.flatMap((ctx) => ctx.ops('fill').map((c) => c.fillStyle)).at(-1);
+      const picture = (key: string) => pc.send({ type: 'livePaper', key, version: 'v1', tone: [30, 30, 30] });
+      const [white, black] = ['rgb(255, 255, 255)', 'rgb(0, 0, 0)'];
+      pc.send(live(sheet));
+      picture('k1');
+      await vi.waitFor(() => expect(papersDrawn(contexts).at(-1)?.inkAfter.length).toBeGreaterThan(0));
+      expect(lastInk()).toBe(white);
+
+      // Moved: the new picture is not there, the white paper shows.
+      for (const ctx of contexts) ctx.reset();
+      const moved = { ...sheet, paperKey: 'k2', paperImage: { x: 100, y: 0, width, height } };
+      pc.send(live(moved));
+      await vi.waitFor(() => expect(lastInk()).toBe(black), 2000);
+      expect(papersDrawn(contexts)).toEqual([]);
+
+      picture('k2');
+      await vi.waitFor(() => expect(papersDrawn(contexts).at(-1)?.inkAfter.length).toBeGreaterThan(0));
+      expect(lastInk()).toBe(white);
+    });
+
     it('draws the ink of a note for its image too, told once with the picture', async () => {
       const contexts = recordContexts();
       const view = render();

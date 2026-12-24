@@ -61,10 +61,14 @@
   let backgroundTone: Rgb | null = null;
   /**
    * The one the ink goes by, and the page it is for: the last one is kept until the next picture of the same page is
-   * there (its image was moved, or is shown again after the blackboard).
+   * there (its image was moved, or is shown again after the blackboard), but not for long: on a slow network the ink
+   * would stay white, for a dark photo still to come, on the white paper shown meanwhile.
    */
   let imageTone: Rgb | null = null;
   let imageToneFor = '';
+  const TONE_HELD_MS = 400;
+  let toneHeld = false;
+  let toneTimer: ReturnType<typeof setTimeout> | undefined;
   /** Bumped by each paper change: only the latest image is shown. */
   let backgroundRequest = 0;
   let context: Ctx2D | null = null;
@@ -144,7 +148,7 @@
         aspect: DEFAULT_ASPECT,
         backgroundImage,
         imageRect: live.paperImage,
-        imageTone,
+        imageTone: backgroundImage || toneHeld ? imageTone : null,
         marks: live.marks,
       }),
     );
@@ -156,6 +160,7 @@
 
   onMount(() => () => {
     destroyed = true;
+    clearTimeout(toneTimer);
   });
 
   $effect(() => {
@@ -293,6 +298,12 @@
     const request = ++backgroundRequest;
     if (backgroundImage) {
       backgroundImage = null;
+      toneHeld = true;
+      clearTimeout(toneTimer);
+      toneTimer = setTimeout(() => {
+        toneHeld = false;
+        schedule();
+      }, TONE_HELD_MS);
       schedule();
     }
     if (!url || typeof Image === 'undefined') return;
