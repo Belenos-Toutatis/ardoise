@@ -423,7 +423,7 @@ export const writingSoundJourneys = [
         const shown = await app.evaluate(`(() => {
           const el = document.querySelector('[data-action="replay-seek"]');
           const max = Number(el.max);
-          el.value = ${j(String(durationMs - 500))};
+          el.value = ${j(String(durationMs - 1500))};
           el.dispatchEvent(new Event('input', { bubbles: true }));
           const audio = document.querySelector('audio');
           window.__plays = [];

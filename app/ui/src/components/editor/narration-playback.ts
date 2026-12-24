@@ -8,6 +8,9 @@
  * That end is the note's own (`durationMs`), not the element's `duration`: the WebView counts in
  * it the samples an Ogg Opus stream says to skip, 0.4 s of them in a sound cut with its note.
  * Between the two the element has ended, and `play()` on an ended element starts it over.
+ *
+ * The WebView also ends the element at once when it is put somewhere in the last page of the stream (up to a second of
+ * sound), as a sound that starts late is near the end. So an element that has ended stays so until the replay goes back.
  */
 
 /**
@@ -34,6 +37,8 @@ export class NarrationPlayback {
   readonly #startMs: number;
   /** Length of the sound, seconds. */
   readonly #lengthS: number;
+  /** Where the replay last had the sound playing, seconds into it. */
+  #lastS = Infinity;
 
   constructor(audio: AudioLike, narration: { startMs: number; durationMs: number }) {
     this.#audio = audio;
@@ -53,6 +58,9 @@ export class NarrationPlayback {
       if (Math.abs(audio.currentTime - place) > SEEK_EPSILON_S) audio.currentTime = place;
       return;
     }
+    // Nothing is left to hear from there on.
+    if (audio.ended && wanted >= this.#lastS) return;
+    this.#lastS = wanted;
     if (Math.abs(audio.currentTime - wanted) > (audio.paused ? SEEK_EPSILON_S : DRIFT_S)) {
       audio.currentTime = wanted;
     }

@@ -446,6 +446,11 @@ need), then sent it through IPC in one response and the editor wrapped it in a B
   WAV's was, and `NarrationPlayback` (start offset, drift correction, seeking from the replay's playhead) is
   unchanged. A narration made of several live pieces is one stream already (`Narration::merge`), so pages and clips
   play the same way.
+- Two limits of the element, measured in Edge 159 on our files (2026-12-24). Its `duration` counts the pre-skip (0.4 s
+  more in a sound cut by a split, 6.5 ms in a whole one): `NarrationPlayback` goes by the note's `durationMs`. Put
+  within the last page of the stream (up to a second; 0.4 s in the files measured), it finds no data and ends at once:
+  the sound of those last moments is heard when the replay reaches them, not when it is started there. An ended element
+  is left alone until the replay goes back, or it would start over, or be started again at every frame.
 - Manual check of a long narration: `ARDOISE_LONG_NARRATION_NOTE=<note.ardoise> cargo test -p ardoise --release --lib
   -- --ignored writes_a_long_narration` puts an hour of synthetic voice into a note.
 - Measured on the development PC with a one-hour narration (29 MB note), from "Lire avec la narration" to a sound

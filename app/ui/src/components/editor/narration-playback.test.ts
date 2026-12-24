@@ -26,10 +26,12 @@ function fakeAudio(duration = 10) {
 /**
  * An audio element that plays: `run(ms)` lets time pass. As in the WebView, it ends where its data ends (`soundS`), even
  * when its `duration` says more; ended, it is paused, gives its `duration` as its position, and starts over if played.
+ * Put at `lastPageS` or after, it finds no data and ends at once.
  */
-function runningAudio(duration: number, soundS: number) {
+function runningAudio(duration: number, soundS: number, lastPageS = Infinity) {
   let at = 0;
   let ended = false;
+  let noData = false;
   return {
     duration,
     paused: true,
@@ -42,6 +44,7 @@ function runningAudio(duration: number, soundS: number) {
     set currentTime(s: number) {
       at = Math.min(s, duration);
       ended = at >= duration;
+      noData = at >= lastPageS;
     },
     get ended() {
       return ended;
@@ -57,9 +60,9 @@ function runningAudio(duration: number, soundS: number) {
     },
     run(ms: number) {
       if (this.paused) return;
-      if (at < soundS) this.heard.push(at);
+      if (at < soundS && !noData) this.heard.push(at);
       at += ms / 1000;
-      if (at >= soundS) ended = this.paused = true;
+      if (at >= soundS || noData) ended = this.paused = true;
     },
   };
 }
@@ -150,6 +153,22 @@ describe('narration playback', () => {
     audio.run(16);
     expect(audio.plays).toBe(2);
     expect(audio.heard.at(-1)).toBe(0);
+  });
+
+  it('is not started again and again when it is put back in place too near its end', () => {
+    const audio = runningAudio(4.966, 4.564, 4.15);
+    const sync = new NarrationPlayback(audio, from(0, 4564));
+    // Played from half a second before the end, the sound starts 300 ms late: it is put where the replay is.
+    for (let at = 4064; at < 5000; at += 16) {
+      sync.sync(at, true);
+      if (at > 4364) audio.run(16);
+    }
+    expect(audio.plays).toBe(1);
+    // The replay goes back: the sound is heard again, from there.
+    sync.sync(2000, true);
+    audio.run(16);
+    expect(audio.plays).toBe(2);
+    expect(audio.heard.at(-1)).toBe(2);
   });
 
   it('can be silenced', () => {
