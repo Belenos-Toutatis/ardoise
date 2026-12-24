@@ -158,9 +158,13 @@ pub fn render_note<'a>(
 }
 
 /// Renders `note` like [`render_note`] without any paper: the strokes on a transparent page,
-/// alpha kept (PNG with a transparent background).
-pub fn render_note_transparent(note: &Note, scale: f32) -> Result<Image, RenderError> {
-    render(note.into(), scale, Backdrop::Transparent)
+/// alpha kept (PNG with a transparent background). The pixels of a background image are not drawn
+/// but count: they tell what the note's white ink was written on ([`Ground`]).
+pub fn render_note_transparent<'a>(
+    view: impl Into<NoteView<'a>>,
+    scale: f32,
+) -> Result<Image, RenderError> {
+    render(view.into(), scale, Backdrop::Transparent)
 }
 
 fn render(view: NoteView<'_>, scale: f32, backdrop: Backdrop) -> Result<Image, RenderError> {

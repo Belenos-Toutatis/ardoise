@@ -22,7 +22,7 @@
    * (`LiveState.imagePixels`), so that another file placed alike is drawn again; rendered by `paper` when the window
    * has its own way (the editor's projection window renders its staged pixels), else by `live_page_background` for a
    * page with an image and `render_background` for the others, the page's under the blackboard included. With an image,
-   * the mean colour of the picture is the ground of the ink (`lib/ink-ground.ts`). `interactive` false (the editor's projection window)
+   * the mean colour of the picture where the image is, is the ground of the ink written there (`lib/ink-ground.ts`). `interactive` false (the editor's projection window)
    * shows the page and nothing else: no marks, no pinch, no wheel; the pointer only wakes the window's cursor.
    *
    * Pen and touch (docs/design/tablet-live-classroom.md, "M8: pen and touch"). `preview`: a
@@ -67,7 +67,7 @@
   import { onLayer } from '../../lib/editor/hit';
   import { PenPresence, TouchGestures, inkPressure, pointerKind, type PointerKind, type TouchAction } from '../../lib/gestures';
   import type { Ink, InkPoint } from '../../lib/ink';
-  import { effectiveBackground, effectiveImage, groundOf, isDarkGround, meanColor, type Rgb } from '../../lib/ink-ground';
+  import { effectiveBackground, effectiveImage, groundOf, meanColor, zoneAt, type Rgb } from '../../lib/ink-ground';
   import { wallClock, type LatencyRecorder, type PendingSample } from '../../lib/latency';
   import type { ComputerSample, LiveViewState } from '../../lib/live';
   import type { LiveComputer } from '../../lib/live-computer';
@@ -198,8 +198,15 @@
   let dragging = $state(false);
   /** The rendered paper once loaded, and what it was rendered for. */
   let backgroundImage: HTMLImageElement | null = null;
-  /** Its mean colour when the page's image is on it; null: the ink goes by the paper's colour. */
-  let backgroundTone: Rgb | null = null;
+  /**
+   * The mean colour of the paper's picture where the page's image is, and which image it was taken from (the note and
+   * the key of its pixels); null: the ink goes by the paper's colour everywhere. The same image drawn again (moved,
+   * another opacity, shown again after the blackboard) keeps it until its new picture is there.
+   */
+  let imageTone: Rgb | null = null;
+  let imageToneFor = '';
+  /** The picture on its way is the first of its paper: its tone is to be taken. */
+  let toneWanted = false;
   let backgroundFor = '';
   /** The picture of the current paper is drawn (`data-paper-ready`); false from a change of paper until its picture shows. */
   let paperReady = $state(false);
@@ -333,7 +340,8 @@
         pixelRatio,
         aspect,
         backgroundImage,
-        backgroundTone,
+        imageRect: shownImage?.rect,
+        imageTone,
         marks,
         markCurrent,
         selection,
@@ -490,7 +498,12 @@
     // Another paper: the old image must not show meanwhile (the paper colour does).
     if (!backgroundFor.startsWith(paperKey + '@')) {
       backgroundImage = null;
-      backgroundTone = null;
+      const imageKey = `${live.noteId}|${pixelsKey}`;
+      if (sheetImage && imageKey !== imageToneFor) {
+        imageTone = null;
+        imageToneFor = imageKey;
+      }
+      toneWanted = sheetImage !== null;
       paperReady = false;
       schedule();
     }
@@ -510,7 +523,8 @@
           if (!current()) return;
           backgroundImage = image;
           // Once per paper: the same picture at another size has the same colours.
-          if (sheetImage) backgroundTone ??= meanColor(image);
+          if (sheetImage && toneWanted) imageTone = meanColor(image, page, sheetImage.rect);
+          toneWanted = false;
           paperReady = true;
           schedule();
         };
@@ -627,7 +641,7 @@
       setMarks(eraseMarks(marks, [p], MARK_ERASER_PX / scale));
       return;
     }
-    const dark = isDarkGround(groundOf(shown.paper, backgroundImage ? backgroundTone : null));
+    const { dark } = zoneAt(groundOf(shown.paper, shownImage?.rect, imageTone), p);
     markDrag = { id, kind: 'write', t0: e.timeStamp };
     markCurrent = newMark(markStyle(dark), sample(e, kind, p, e.timeStamp), scale);
     onmarkschange?.(marks, markCurrent);

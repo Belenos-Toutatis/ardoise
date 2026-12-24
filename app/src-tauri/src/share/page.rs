@@ -3,7 +3,7 @@
 //! its paper rendered only when it changed.
 
 use ardoise_core::note::{
-    Background, BackgroundImage, Layer, Note, PageObject, PageSize, Template,
+    Background, BackgroundImage, ImageRect, Layer, Note, PageObject, PageSize, Template,
 };
 use ardoise_ink::Stroke;
 use ardoise_share::{NoteChange, NoteUpdate};
@@ -70,10 +70,10 @@ pub struct SharedPage {
     /// The text frames drawn ([`shared_objects`]); absent when there is none, as in `note.json`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<PageObject>,
-    /// The picture of its paper holds an image, of which nothing else is told; absent when it does
-    /// not.
-    #[serde(rename = "paperImage", skip_serializing_if = "std::ops::Not::not")]
-    pub paper_image: bool,
+    /// Where the picture of its paper holds an image, of which nothing else is told; absent when it
+    /// does not.
+    #[serde(rename = "paperImage", skip_serializing_if = "Option::is_none")]
+    pub paper_image: Option<ImageRect>,
 }
 
 impl SharedPage {
@@ -97,7 +97,7 @@ impl SharedPage {
                 .collect(),
             strokes,
             objects,
-            paper_image: note.background_image.is_some(),
+            paper_image: note.background_image.map(|image| image.rect),
         }
     }
 

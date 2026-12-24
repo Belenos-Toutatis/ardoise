@@ -527,11 +527,11 @@ pub(super) fn file_fingerprint(file: &NoteFile) -> Option<u64> {
 /// deliberate change of its layers in the live window (`layers_edited`, M14: then they are written
 /// as they are, new ink or not, as in the editor). Its page objects are always the page's (live
 /// mode moves them only with their layers): objects that differ from the sheet's keep the page's
-/// layers too, which they refer to. Its paper is, in order: the slate that ink
-/// written under the blackboard needs (`on_board`: white chalk stays white and coloured chalk can
-/// be read, and only as long as that ink makes a difference); else its own paper when the Page tab changed it
-/// (`paper_edited`, M17: not the slate of a blackboard merely pressed in front of it); else the
-/// paper read. Its template, texture and image are written as the page has them: only the Page
+/// layers too, which they refer to. Its paper is, in order: the page's when ink was written under
+/// the blackboard (`on_board`: slate, for white chalk to stay white and coloured chalk to be read,
+/// or its own paper when it has an image, `Page::paper_on_board`), only as long as that ink makes a
+/// difference; else its own paper when the Page tab changed it (`paper_edited`, M17: not the slate
+/// of a blackboard merely pressed in front of it); else the paper read. Its template, texture and image are written as the page has them: only the Page
 /// and Fond tabs change them, on purpose.
 fn written_sheet(note: &Note, before: &Note, sheet: SheetChanges) -> Note {
     let mut written = note.clone();
@@ -1385,8 +1385,8 @@ impl LiveHub {
 
     /// Starts a session (or returns the running one). The previous session's changes are
     /// written first; if that fails nothing starts. The style and the view (blackboard, laser)
-    /// carry over, except a blackboard that came on by itself with a slate sheet
-    /// ([`LiveSession::carried_ink`]); the view shows the whole page again.
+    /// carry over, except a blackboard that came on by itself with a slate sheet and the chalk of a
+    /// dark one ([`LiveSession::carried_ink`]); the view shows the whole page again.
     pub fn start(&self, options: StartOptions) -> Result<Start, LiveError> {
         // The previous session is replaced only once everything in it is written (a command may
         // change it between the write and the lock: a few attempts, then it is replaced).

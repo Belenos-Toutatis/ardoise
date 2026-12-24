@@ -67,6 +67,7 @@
     equationAt,
     hitObject,
     objectBounds,
+    objectCentre,
     objectTransform,
     objectsInLasso,
     objectsOf,
@@ -146,7 +147,7 @@
   import { nextStrokeBase, type StrokeClock } from '../../lib/editor/writing-clock';
   import { t } from '../../lib/i18n.svelte';
   import type { Ink, InkPoint } from '../../lib/ink';
-  import { groundOf, inkColor, isDarkGround, pictureTone, type InkGround, type Rgb } from '../../lib/ink-ground';
+  import { groundOf, inkColor, pictureTone, strokeInk, zoneAt, type InkGround, type Rgb } from '../../lib/ink-ground';
   import { toolOpacity } from '../../lib/live-render';
   import {
     MAX_NOTE_TIME,
@@ -329,21 +330,22 @@
   let lassoRemoves = $state(false);
   let cropRect = $state.raw<Rect | null>(null);
   let livePath = $state('');
+  /** Where the stroke of `livePath` starts: what is under it there decides its colour, as once it is finished. */
+  let liveStart = $state.raw<Vec | undefined>(undefined);
   let hover = $state.raw<Vec | null>(null);
   /** The back of the pen is over the page. */
   let eraserEnd = $state(false);
   const presence = new PenPresence();
   const fingers = new TouchGestures();
   let background = $state<string | null>(null);
-  /** The mean colour of `background` when the page's image is on it, null when it is the paper alone; the `backgroundKey` it was taken for. */
+  /** The mean colour of `background` where the page's image is, null when it is the paper alone; the page and the background it was taken for. */
   let tone = $state.raw<Rgb | null>(null);
   let toneFor = '';
 
   const shown = $derived(transient ?? doc);
   const page = $derived(shown.note.page);
-  /** What lies under the ink: the colours it is drawn with depend on it (`lib/ink-ground.ts`). */
-  const ground = $derived(groundOf(doc.note.background.paper, tone));
-  const darkGround = $derived(isDarkGround(ground));
+  /** What lies under the ink, the image where it is, the paper around it: the colours of the ink depend on it (`lib/ink-ground.ts`). */
+  const ground = $derived(groundOf(doc.note.background.paper, placedImage(doc)?.image.rect, tone));
   const pageKey = $derived(`${doc.note.page.width}x${doc.note.page.height}`);
   // The paper and the background image with the key of its pixels (undo can bring another back).
   const backgroundKey = $derived(JSON.stringify([doc.note.background, placedImage(doc) ?? null]));
@@ -395,6 +397,8 @@
     d: string;
     fill: string;
     highlighter: boolean;
+    /** A highlighter stroke where the page is dark: screened there, as in the exports and the live view. */
+    screened?: boolean;
     /** A stroke's fill opacity, the exports' and the live view's (`toolOpacity`; the pencil's pressure and grain are not drawn here); absent for an object. */
     alpha?: number;
     selected: boolean;
@@ -440,7 +444,7 @@
           i: item.index,
           // An equation's drawing, read with Rust's grammar and written out again (`equationPathData`).
           d: isTextObject(object) ? glyphPath(object) : equationPathData(object),
-          fill: cssColor(inkColor(ground, null, object.color)),
+          fill: cssColor(inkColor(ground, null, object.color, objectCentre(object))),
           highlighter: false,
           selected: selectedObjects.has(item.index),
           faded: false,
@@ -454,8 +458,9 @@
       const stroke = note.strokes[i];
       const base = {
         i,
-        fill: cssColor(inkColor(ground, stroke.tool, stroke.color)),
+        fill: cssColor(strokeInk(ground, stroke)),
         highlighter: stroke.tool === 'highlighter',
+        screened: zoneAt(ground, stroke.points[0]).dark,
         alpha: toolOpacity(stroke.tool),
         selected: selected.has(i),
         faded: faded.has(i),
@@ -702,8 +707,8 @@
   // The background, re-rendered when the page, the paper, the background image or the zoom
   // bucket changes.
   $effect(() => {
-    void pageKey;
-    const key = backgroundKey;
+    // The image of a page of another size is another part of the picture.
+    const key = `${pageKey} ${backgroundKey}`;
     const width = bgWidth;
     const current = untrack(() => doc);
     const note = current.note;
@@ -716,7 +721,7 @@
         background = url;
         // Once for a background, whatever the zoom: the tone of the one before stays until it is known.
         if (key === toneFor) return;
-        const mean = image ? await pictureTone(url) : null;
+        const mean = image ? await pictureTone(url, note.page, image.image.rect) : null;
         if (cancelled) return;
         tone = mean;
         toneFor = key;
@@ -791,10 +796,12 @@
     if (drag?.kind === 'shape') {
       const stroke = shapeStroke(drag, 0, MIN_SHAPE_MS);
       livePath = stroke ? ink.path({ tool: stroke.tool, width: stroke.width, points: stroke.points }) : '';
+      liveStart = stroke?.points[0];
       return;
     }
     if (drag?.kind !== 'pen') return;
     livePath = ink.path({ tool: tools.tool, width: tools.width, points: drag.points });
+    liveStart = drag.points[0];
   }
   function scheduleLive() {
     if (typeof requestAnimationFrame === 'undefined') return showLive();
@@ -1341,7 +1348,6 @@
     class="canvas mode-{split?.tracing ? 'zone' : tools.mode}"
     class:space={spacePan}
     class:eraser-end={eraserEnd}
-    class:dark-ground={darkGround}
     class:dragging={dragKind === 'pan'}
     role="application"
     aria-label={t('editor.canvas')}
@@ -1409,6 +1415,7 @@
             fill-rule="nonzero"
             data-stroke={item.i}
             class:highlighter={item.highlighter}
+            class:screened={item.screened}
             class:split-kept={item.side === 'kept'}
             class:split-moved={item.side === 'moved'}
             class:straighten-faded={item.faded}
@@ -1420,8 +1427,9 @@
         <path
           class="live"
           class:highlighter={tools.tool === 'highlighter'}
+          class:screened={zoneAt(ground, liveStart).dark}
           d={livePath}
-          fill={cssColor(inkColor(ground, tools.tool, tools.color))}
+          fill={cssColor(inkColor(ground, tools.tool, tools.color, liveStart))}
           fill-opacity={toolOpacity(tools.tool)}
           fill-rule="nonzero"
         />
@@ -1504,7 +1512,7 @@
     {#key editing.session}
       <TextField
         object={editedObject}
-        color={inkColor(ground, null, editedObject.color)}
+        color={inkColor(ground, null, editedObject.color, objectCentre(editedObject))}
         {view}
         engine={ink.text}
         caret={editing.caret}
@@ -1634,8 +1642,8 @@
     mix-blend-mode: multiply;
   }
 
-  /* A highlighter multiplied with a dark ground is nearly invisible: it is screened there, as in the exports and the live view. */
-  .dark-ground .highlighter {
+  /* A highlighter multiplied with a dark page is nearly invisible: it is screened there, as in the exports and the live view. */
+  .highlighter.screened {
     mix-blend-mode: screen;
   }
 

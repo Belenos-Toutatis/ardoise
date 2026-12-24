@@ -40,10 +40,10 @@
  *   redraws it too.
  *
  * Strokes are filled with the non-zero rule. Looks follow `ardoise-render/src/look.rs` where a
- * flat fill can: felt-tip core at 0.9, chalk at 0.95, highlighter multiplied on a light ground and
+ * flat fill can: felt-tip core at 0.9, chalk at 0.95, highlighter multiplied where the page is light and
  * screened on a dark one; the pencil and chalk grains are not drawn on screen (as in the editor).
- * The ground (`Scene.ground`, `lib/ink-ground.ts`) is what lies under the ink, the page's image included: it also
- * says when white ink is drawn black.
+ * The ground (`Scene.ground`, `lib/ink-ground.ts`) is what lies under each stroke, the page's image where it is, the
+ * paper around it: it also says when white ink is drawn black.
  */
 import { type Rect, type Vec } from './editor/geometry';
 import { backgroundWidth } from './editor/view';
@@ -65,13 +65,25 @@ import {
   isEquationObject,
   isTextObject,
   type Background,
+  type ImageRect,
   type Layer,
   type PageObject,
   type PageSize,
   type Stroke,
 } from './note';
-import { effectiveBackground, groundOf, inkColor, isDarkGround, paperRgb, type InkGround, type Rgb } from './ink-ground';
-import { drawItems, objectBounds, objectMatrix, textStyle } from './editor/objects';
+import {
+  effectiveBackground,
+  groundOf,
+  inkColor,
+  paperRgb,
+  strokeInk,
+  zoneAt,
+  zoneUnder,
+  type GroundZone,
+  type InkGround,
+  type Rgb,
+} from './ink-ground';
+import { drawItems, objectBounds, objectCentre, objectMatrix, textStyle } from './editor/objects';
 import { parsePath, tracePath, type PathStep } from './text';
 import { HANDLE_SIZE_PX, corners, selectionFrame, transformRect, type PageTransform } from './selection-grab';
 
@@ -129,15 +141,15 @@ const ERASER_RING_DARK = 'rgba(143, 184, 255, 0.9)';
 const NO_STROKES: readonly Stroke[] = [];
 const NO_OBJECTS: readonly PageObject[] = [];
 
-/** The selection's colours on a light ground and on a dark one (the editor's accent, then a lighter blue). */
+/** The selection's colours where the page is light and where it is dark (the editor's accent, then a lighter blue). */
 export const SELECTION_COLORS = {
   light: { line: '#2f6fdf', halo: '#4f87e6', box: 'rgba(47, 111, 223, 0.08)' },
   dark: { line: '#8fb8ff', halo: '#8fb8ff', box: 'rgba(143, 184, 255, 0.12)' },
 } as const;
 /**
  * The ring around the chosen strokes: the same strokes, wider than the ink by these many CSS pixels (half
- * on each side). The halo's colour (opaque: rings that overlap do not add up), then a band of the ground's colour
- * between it and the ink, which keeps blue ink apart from the blue halo.
+ * on each side). The halo's colour (opaque: rings that overlap do not add up), then a band of the colour under the
+ * stroke between it and the ink, which keeps blue ink apart from the blue halo.
  */
 const SELECTION_HALO_PX = 7;
 const SELECTION_GAP_PX = 3;
@@ -192,7 +204,7 @@ export interface Scene {
   background: Background;
   /** The rendered paper, drawn over the paper colour once loaded. */
   backgroundImage: CanvasImageSource | null;
-  /** What lies under the ink: the paper's colour, or the tone of the rendered paper once an image shows on it. */
+  /** What lies under the ink: the page's image where it is, the paper elsewhere. */
   ground: InkGround;
   layers: readonly Layer[];
   /** Finished strokes; `generation` changes when they are replaced or edited rather than appended to. */
@@ -262,8 +274,12 @@ export interface SceneOptions {
   /** Shape (width / height) of the projected area, for the preview. */
   aspect: number;
   backgroundImage: CanvasImageSource | null;
-  /** The mean colour of `backgroundImage` when the page's image is on it (`meanColor`); absent: the paper's colour. */
-  backgroundTone?: Rgb | null;
+  /**
+   * Where `backgroundImage` shows the page's image, and its mean colour there (`meanColor`): the ground of the ink in that
+   * rectangle. Without either, the paper everywhere.
+   */
+  imageRect?: ImageRect | null;
+  imageTone?: Rgb | null;
   /** Presentation: temporary marks (page units) and the one being written. */
   marks?: readonly Stroke[];
   markCurrent?: Stroke | null;
@@ -282,8 +298,8 @@ export interface SceneOptions {
   eraser?: Vec | null;
 }
 
-function selectionColors(scene: Scene): (typeof SELECTION_COLORS)['light' | 'dark'] {
-  return isDarkGround(scene.ground) ? SELECTION_COLORS.dark : SELECTION_COLORS.light;
+function selectionColors(under: GroundZone): (typeof SELECTION_COLORS)['light' | 'dark'] {
+  return under.dark ? SELECTION_COLORS.dark : SELECTION_COLORS.light;
 }
 
 export function sceneTransform(live: Pick<LiveSource, 'pageSize' | 'view'>, options: Pick<SceneOptions, 'mode' | 'viewport'>): Transform {
@@ -301,7 +317,7 @@ export function buildScene(live: LiveSource, options: SceneOptions): Scene {
     page,
     background,
     backgroundImage: options.backgroundImage,
-    ground: groundOf(background.paper, options.backgroundImage ? options.backgroundTone : null),
+    ground: groundOf(background.paper, options.imageRect, options.imageTone),
     layers: live.layers,
     strokes: live.strokes,
     generation: live.generation,
@@ -383,6 +399,12 @@ interface Rings {
   halo: Float32Array[];
   gap: Float32Array[];
   hole: Float32Array[];
+}
+
+/** The highlight of a chosen stroke, and what is under the stroke. */
+interface Ringed {
+  ring: Rings;
+  under: GroundZone;
 }
 
 function contoursBounds(contours: readonly Float32Array[]): Rect | null {
@@ -501,9 +523,10 @@ export class LiveRenderer {
 
   private drawStroke(ctx: Ctx2D, stroke: Stroke, contours: readonly Float32Array[], ground: InkGround): void {
     if (contours.length === 0) return;
-    const { r, g, b, a } = inkColor(ground, stroke.tool, stroke.color);
+    const { r, g, b, a } = strokeInk(ground, stroke);
     ctx.globalAlpha = Math.min(1, Math.max(0, (a / 255) * toolOpacity(stroke.tool)));
-    ctx.globalCompositeOperation = stroke.tool === 'highlighter' ? (isDarkGround(ground) ? 'screen' : 'multiply') : 'source-over';
+    const blend = zoneAt(ground, stroke.points[0]).dark ? 'screen' : 'multiply';
+    ctx.globalCompositeOperation = stroke.tool === 'highlighter' ? blend : 'source-over';
     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
     fillContours(ctx, contours);
     ctx.globalAlpha = 1;
@@ -531,7 +554,7 @@ export class LiveRenderer {
     const m = objectMatrix(object);
     const s = t.scale * k;
     ctx.setTransform(s * m.a, s * m.b, s * m.c, s * m.d, s * m.e + t.x * k, s * m.f + t.y * k);
-    const { r, g, b, a } = inkColor(scene.ground, null, object.color);
+    const { r, g, b, a } = inkColor(scene.ground, null, object.color, objectCentre(object));
     ctx.globalAlpha = Math.min(1, Math.max(0, a / 255));
     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
     ctx.beginPath();
@@ -742,7 +765,7 @@ export class LiveRenderer {
       scene.page.width,
       scene.page.height,
       JSON.stringify(scene.background),
-      JSON.stringify(scene.ground),
+      scene.ground.key,
       JSON.stringify(scene.layers),
       scene.surround,
     ].join('|');
@@ -948,30 +971,34 @@ export class LiveRenderer {
     indices: readonly number[],
     { hole, box: framed }: { hole: boolean; box: boolean },
   ): void {
-    const colors = selectionColors(scene);
     const scale = scene.transform.scale || 1;
     const box = selectionFrame(scene.strokes, scene.layers, indices);
-    const rings: Rings[] = [];
+    const rings: Ringed[] = [];
     for (const i of indices) {
       const stroke = scene.strokes[i];
       if (!stroke || !this.visible(stroke, scene.layers)) continue;
       const ring = this.rings(stroke, scale);
-      if (ring) rings.push(ring);
+      if (ring) rings.push({ ring, under: zoneAt(scene.ground, stroke.points[0]) });
     }
     if (!box) return;
+    const colors = selectionColors(zoneUnder(scene.ground, box));
     if (framed) {
       ctx.fillStyle = colors.box;
       ctx.fillRect(box.x, box.y, box.width, box.height);
     }
-    ctx.fillStyle = colors.halo;
-    for (const ring of rings) fillContours(ctx, ring.halo);
-    const [r, g, b] = scene.ground.tone;
-    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-    for (const ring of rings) fillContours(ctx, ring.gap);
+    for (const { ring, under } of rings) {
+      ctx.fillStyle = selectionColors(under).halo;
+      fillContours(ctx, ring.halo);
+    }
+    for (const { ring, under } of rings) {
+      const [r, g, b] = under.rgb;
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      fillContours(ctx, ring.gap);
+    }
     if (hole) {
       ctx.globalCompositeOperation = 'destination-out';
       ctx.fillStyle = '#000';
-      for (const ring of rings) fillContours(ctx, ring.hole);
+      for (const { ring } of rings) fillContours(ctx, ring.hole);
       ctx.globalCompositeOperation = 'source-over';
     }
     if (!framed) return;
@@ -1053,8 +1080,9 @@ export class LiveRenderer {
 
   /** The four handles of the selection's frame `box` (page units): squares of `HANDLE_SIZE_PX` screen pixels. */
   private drawHandles(ctx: Ctx2D, scene: Scene, box: Rect): void {
-    const colors = selectionColors(scene);
-    ctx.fillStyle = isDarkGround(scene.ground) ? '#1b2120' : '#ffffff';
+    const under = zoneUnder(scene.ground, box);
+    const colors = selectionColors(under);
+    ctx.fillStyle = under.dark ? '#1b2120' : '#ffffff';
     ctx.strokeStyle = colors.line;
     ctx.lineWidth = 1.5;
     for (const corner of corners(box)) {
@@ -1072,7 +1100,7 @@ export class LiveRenderer {
     const lifted = lift !== null && this.excluded.size > 0;
     const shown = lifted ? transformRect(box, lift) : box;
     if (lifted) {
-      const colors = selectionColors(scene);
+      const colors = selectionColors(zoneUnder(scene.ground, shown));
       const a = pageToScreen(scene.transform, { x: shown.x, y: shown.y });
       const w = shown.width * scene.transform.scale;
       const h = shown.height * scene.transform.scale;
@@ -1089,7 +1117,7 @@ export class LiveRenderer {
 
   /** The lasso being drawn, in screen pixels. */
   private drawLasso(ctx: Ctx2D, scene: Scene, lasso: readonly Vec[]): void {
-    const colors = selectionColors(scene);
+    const colors = selectionColors(zoneAt(scene.ground, lasso[0]));
     ctx.beginPath();
     lasso.forEach((p, i) => {
       const at = pageToScreen(scene.transform, p);
@@ -1132,7 +1160,7 @@ export class LiveRenderer {
     }
     if (scene.eraser) {
       const at = pageToScreen(scene.transform, scene.eraser);
-      ctx.strokeStyle = isDarkGround(scene.ground) ? ERASER_RING_DARK : ERASER_RING;
+      ctx.strokeStyle = zoneAt(scene.ground, scene.eraser).dark ? ERASER_RING_DARK : ERASER_RING;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(at.x, at.y, ERASER_RING_PX, 0, Math.PI * 2);

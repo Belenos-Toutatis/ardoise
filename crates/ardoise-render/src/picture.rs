@@ -235,25 +235,16 @@ impl<'a> NoteView<'a> {
         PlacedPicture::of(image, self.picture?)
     }
 
-    /// What lies under the ink when the note is drawn on its paper: the paper, or the mean
-    /// colour of what its image makes of the page (the part of the page it covers, its opacity,
-    /// its own mean colour).
+    /// What lies under the ink when the note is drawn with its background: the paper and, where the
+    /// image is drawn, the mean colour of what it makes of the paper (its opacity, its own mean
+    /// colour). For a note drawn without it, [`Ground::without_background`] of the same.
     pub fn ground(&self) -> Ground {
         let paper = self.note.background.paper;
         let ground = Ground::paper(paper);
         let Some(placed) = self.placed() else {
             return ground;
         };
-        let page = self.note.page;
-        let (page_w, page_h) = (page.width as f32, page.height as f32);
-        let r = placed.rect;
-        let across = (r.x + r.width).min(page_w) - r.x.max(0.0);
-        let down = (r.y + r.height).min(page_h) - r.y.max(0.0);
-        let area = page_w * page_h;
-        if area <= 0.0 || across <= 0.0 || down <= 0.0 {
-            return ground;
-        }
-        let share = (across * down / area).min(1.0) * placed.opacity;
+        let share = placed.opacity;
         let Mean {
             premultiplied,
             alpha,
@@ -264,7 +255,10 @@ impl<'a> NoteView<'a> {
             (f32::from(paper) * (1.0 - share * alpha) + share * picture + 0.5) as u8
         };
         let [red, green, blue] = premultiplied;
-        ground.with_tone([mix(under.r, red), mix(under.g, green), mix(under.b, blue)])
+        ground.with_image(
+            placed.rect,
+            [mix(under.r, red), mix(under.g, green), mix(under.b, blue)],
+        )
     }
 }
 

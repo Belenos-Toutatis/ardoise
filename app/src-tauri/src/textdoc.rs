@@ -142,8 +142,9 @@ fn drawing_dpi(page: PageSize) -> u32 {
 }
 
 /// The images of `areas`, cropped from one rendering of the note that holds only their strokes
-/// (the text next to a drawing does not creep into it). Ink on white, except on a dark page (a
-/// dark paper, a dark photo), which stays so that coloured chalk can be read on it.
+/// (the text next to a drawing does not creep into it). Ink on white, except where the page is dark
+/// in the middle of the drawing (a dark paper, a dark photo): the background then stays, so that
+/// coloured chalk can be read on it.
 fn render_drawings(source: &LoadedSource, areas: &[&DrawingArea]) -> CommandResult<Vec<Drawing>> {
     if areas.is_empty() {
         return Ok(Vec::new());
@@ -158,16 +159,40 @@ fn render_drawings(source: &LoadedSource, areas: &[&DrawingArea]) -> CommandResu
     let dpi = drawing_dpi(note.page);
     let picture = source.decoded_picture();
     let view = NoteView::new(&note, picture.as_deref());
-    let options = RenderOptions::at_dpi(dpi, view.ground().is_dark());
-    let image = render_note(view, &options).map_err(render_error)?;
-    let scale = scale_for_dpi(dpi);
-    areas
+    let ground = view.ground();
+    let on_dark: Vec<bool> = areas
         .iter()
         .map(|area| {
             let b = &area.bounds;
+            ground.is_dark_at([(b.x + b.right()) / 2.0, (b.y + b.bottom()) / 2.0])
+        })
+        .collect();
+    // One rendering of each kind that a drawing wants: nearly always one in all.
+    let rendered = |background: bool| {
+        on_dark
+            .contains(&background)
+            .then(|| render_note(view, &RenderOptions::at_dpi(dpi, background)))
+            .transpose()
+            .map_err(render_error)
+    };
+    let (on_white, on_page) = (rendered(false)?, rendered(true)?);
+    let scale = scale_for_dpi(dpi);
+    areas
+        .iter()
+        .zip(&on_dark)
+        .filter_map(|(area, dark)| {
+            let image = if *dark {
+                on_page.as_ref()
+            } else {
+                on_white.as_ref()
+            };
+            Some((area, image?))
+        })
+        .map(|(area, image)| {
+            let b = &area.bounds;
             let pixel = |units: f32| (units * scale).max(0.0);
             let cropped = crop(
-                &image,
+                image,
                 pixel(b.x - DRAWING_MARGIN).floor() as u32,
                 pixel(b.y - DRAWING_MARGIN).floor() as u32,
                 pixel(b.right() + DRAWING_MARGIN).ceil() as u32,
@@ -891,8 +916,8 @@ mod tests {
         );
     }
 
-    /// A drawing in white chalk on slate keeps its slate; once a light worksheet covers that slate, it is ink on
-    /// white like any other, black as on the page (`docs/questions.md` Q29).
+    /// A drawing in white chalk on slate keeps its slate; once a light worksheet covers that slate where it is, it
+    /// is ink on white like any other, black as on the page (`docs/questions.md` Q29).
     #[test]
     fn a_chalk_drawing_keeps_a_dark_page_and_is_black_without_one() {
         use crate::export::StoredPicture;
@@ -922,21 +947,34 @@ mod tests {
         let (paper, ink) = corner_and_ink(&chalk);
         assert!(paper < 80 && ink > 200, "{paper} {ink}");
 
-        for (grey, dark) in [(250, false), (40, true)] {
+        let page = chalk.note.page;
+        let (page_w, page_h) = (page.width as f32, page.height as f32);
+        // Over the whole page; then as a worksheet beside the drawing, which stays on slate; then
+        // under the drawing alone.
+        let bounds = [6000.0, 4000.0];
+        for (grey, [x, y, width, height], page_kept) in [
+            (250, [0.0, 0.0, page_w, page_h], None),
+            (40, [0.0, 0.0, page_w, page_h], Some(40)),
+            (250, [page_w / 2.0, 0.0, page_w / 2.0, page_h], Some(48)),
+            (
+                170,
+                [bounds[0] - 1000.0, bounds[1] - 1000.0, 4000.0, 4000.0],
+                None,
+            ),
+        ] {
             let image = Image {
                 width: 4,
                 height: 2,
                 pixels: [grey, grey, grey, 255].repeat(4 * 2),
             };
-            let page = chalk.note.page;
             chalk.note.background_image = Some(BackgroundImage {
                 name: "fiche.png".into(),
                 pdf_page: None,
                 rect: ImageRect {
-                    x: 0.0,
-                    y: 0.0,
-                    width: page.width as f32,
-                    height: page.height as f32,
+                    x,
+                    y,
+                    width,
+                    height,
                 },
                 quarter_turns: 0,
                 opacity: 1.0,
@@ -946,8 +984,8 @@ mod tests {
                 bytes: ardoise_render::encode_png(&image).unwrap(),
             }));
             let (paper, ink) = corner_and_ink(&chalk);
-            if dark {
-                assert!(paper == grey && ink > 200, "{paper} {ink}");
+            if let Some(kept) = page_kept {
+                assert!(paper.abs_diff(kept) < 6 && ink > 200, "{paper} {ink}");
             } else {
                 assert!(paper == 255 && ink < 60, "{paper} {ink}");
             }

@@ -183,7 +183,7 @@
   import { EditorProjection } from '../../lib/editor/projection.svelte';
   import { STROKE_ROOM_MS, WritingClock, lastTimeWithRoom, nextStrokeBase, noteSoundEnd, writingOrigin } from '../../lib/editor/writing-clock';
   import { largestFittingDpi } from '../../lib/export-options';
-  import { inkColor, isDarkGround, type InkGround } from '../../lib/ink-ground';
+  import { inkColor, zoneAt, type InkGround } from '../../lib/ink-ground';
   import { currentLocale, t } from '../../lib/i18n.svelte';
   import { share } from '../../lib/share-state.svelte';
   import { layerWarnings } from '../../lib/layers-zone';
@@ -517,12 +517,16 @@
     const objects = objectsOf(doc.note);
     return objectSelection(doc).filter((i) => isEquationObject(objects[i])).length;
   });
-  /** The colour the equation of the panel has, or will have: the one rewritten keeps its own, a new one takes the tool's. */
-  const equationColor = $derived.by((): Rgba => {
+  /** The equation of the page that the panel rewrites; null for a new one. */
+  const equationObject = $derived.by(() => {
     const id = equationEdit?.id;
     const object = id && doc ? objectsOf(doc.note).find((o) => o.id === id) : undefined;
-    return object && isEquationObject(object) ? object.color : tools.color;
+    return object && isEquationObject(object) ? object : null;
   });
+  /** The colour the equation of the panel has, or will have: the one rewritten keeps its own, a new one takes the tool's. */
+  const equationColor = $derived<Rgba>(equationObject?.color ?? tools.color);
+  /** The point whose background the page draws that equation for: the centre of its box, or where a new one is put. */
+  const equationPoint = $derived(equationObject ? objectCentre(equationObject) : equationEdit?.at);
   /** The split panel is open or a replay runs: the tabs that edit the note are disabled. */
   const locked = $derived(split !== null || replaying);
   /** The rail's badges (docs/design/side-panel.md, §4): layers, a layer in use hidden, recording (or its microphone giving no sound), a share running. */
@@ -3291,14 +3295,15 @@
     </div>
     {#snippet equationPanel(place: { left: number; top: number; width: number; maxHeight: number }, ground: InkGround)}
       {#if equationEdit}
+        {@const under = zoneAt(ground, equationPoint)}
         {#key equationEdit.session}
           <EquationPanel
             bind:this={equationView}
             latex={equationEdit.latex}
             editing={equationEdit.id !== null}
-            color={inkColor(ground, null, equationColor)}
-            paper="rgb({ground.tone.join(', ')})"
-            darkPaper={isDarkGround(ground)}
+            color={inkColor(ground, null, equationColor, equationPoint)}
+            paper="rgb({under.rgb.join(', ')})"
+            darkPaper={under.dark}
             left={place.left}
             top={place.top}
             width={place.width}

@@ -16,6 +16,11 @@
   }: { initial: Doc; tools: ToolSettings; ink: Ink; onchange: (doc: Doc) => void } = $props();
 
   let doc = $state.raw(untrack(() => initial));
+
+  /** Another state of the document comes from outside the canvas (a panel, an undo). */
+  export function show(next: Doc): void {
+    doc = next;
+  }
 </script>
 
 <Canvas

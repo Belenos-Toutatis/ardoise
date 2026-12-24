@@ -7,6 +7,7 @@ import { FakeContext, FakeSurface } from './live-fake-canvas';
 import {
   LiveRenderer,
   PREVIEW_MARGIN,
+  SELECTION_COLORS,
   buildScene,
   drawingOrder,
   type LiveSource,
@@ -66,7 +67,7 @@ function setup() {
     surfaces.push(s);
     return s;
   }, ink);
-  return { renderer, target: new FakeContext(), cache: () => surfaces[0] };
+  return { renderer, target: new FakeContext(), surfaces, cache: () => surfaces[0] };
 }
 
 describe('live drawing', () => {
@@ -258,27 +259,64 @@ describe('live drawing', () => {
     expect(live.strokes[0].color).toBe(white);
   });
 
-  it('goes by the tone of the rendered paper when an image is on it, never under a paper that is not drawn yet', () => {
+  it('goes by the image where it is, by the paper around it: the ink, the highlighter, the selection', () => {
     const { renderer, target, cache } = setup();
     const white = { r: 255, g: 255, b: 255, a: 255 };
     const marker = stroke(1000, { tool: 'highlighter', width: 500, color: { r: 255, g: 230, b: 0, a: 128 } });
-    const live = source({ background: { ...WHITE, paper: 'slate' }, strokes: [stroke(1000, { color: white }), marker] });
-    const image = { fake: 'worksheet' } as unknown as CanvasImageSource;
-    const options = { mode: 'preview' as const, viewport: { width: 800, height: 560 }, pixelRatio: 1, aspect: 1.6, selection: [0] };
-    const looks = (backgroundImage: CanvasImageSource | null, backgroundTone: readonly [number, number, number] | null) => {
+    const chalk = stroke(1000, { tool: 'chalk', color: white });
+    // Each in the margin, then on an A4 portrait worksheet as the import places it.
+    const twice = (one: Stroke): Stroke[] => [one, { ...one, points: one.points.map((p) => ({ ...p, x: p.x + 11000 })) }];
+    const strokes = [...twice(chalk), ...twice(marker)];
+    const live = source({ background: { ...WHITE, paper: 'slate' }, strokes });
+    const backgroundImage = { fake: 'worksheet' } as unknown as CanvasImageSource;
+    const imageRect = { x: 7213, y: 0, width: 15274, height: 21600 };
+    const options = { mode: 'preview' as const, viewport: { width: 800, height: 560 }, pixelRatio: 1, aspect: 1.6, backgroundImage, imageRect };
+    const looks = (imageTone: readonly [number, number, number] | null, from: LiveSource = live) => {
       cache()?.ctx.reset();
-      const report = renderer.paint(target, buildScene(live, { ...options, backgroundImage, backgroundTone }));
+      const report = renderer.paint(target, buildScene(from, { ...options, imageTone }));
       expect(report.full).toBe(true);
-      expect(report.selectionDrawn).toBe(true);
-      return cache().ctx.ops('fill').map((c) => [c.fillStyle, c.composite]);
+      return cache().ctx.ops('fill').map((c) => (c.fillStyle === 'rgb(255, 230, 0)' ? c.composite : c.fillStyle));
     };
-    const onSlate = [['rgb(255, 255, 255)', 'source-over'], ['rgb(255, 230, 0)', 'screen']];
-    const onSheet = [['rgb(0, 0, 0)', 'source-over'], ['rgb(255, 230, 0)', 'multiply']];
-    expect(looks(null, null)).toEqual(onSlate);
-    expect(looks(image, [250, 250, 250])).toEqual(onSheet);
-    expect(looks(null, [250, 250, 250])).toEqual(onSlate);
-    // A dark photo.
-    expect(looks(image, [60, 50, 70])).toEqual(onSlate);
+    const [WHITE_INK, BLACK_INK] = ['rgb(255, 255, 255)', 'rgb(0, 0, 0)'];
+    expect(looks(null)).toEqual([WHITE_INK, WHITE_INK, 'screen', 'screen']);
+    expect(looks([250, 250, 250])).toEqual([WHITE_INK, BLACK_INK, 'screen', 'multiply']);
+    // A dark photo, on slate and on a white page.
+    expect(looks([60, 50, 70])).toEqual([WHITE_INK, WHITE_INK, 'screen', 'screen']);
+    const onWhite = { ...live, background: WHITE };
+    expect(looks([60, 50, 70], onWhite)).toEqual([BLACK_INK, WHITE_INK, 'multiply', 'screen']);
+
+    // The stroke being written from the margin across the sheet keeps the colour it has once finished.
+    const across = { ...chalk, points: Array.from({ length: 12 }, (_, i) => ({ x: 1500 + 1000 * i, y: 5000, pressure: 0.6, t: 5 * i })) };
+    const inks = (current: Stroke | null, finished: Stroke[]) => {
+      target.reset();
+      cache().ctx.reset();
+      renderer.paint(target, buildScene({ ...live, strokes: finished, current }, { ...options, imageTone: [250, 250, 250] }));
+      return [target, cache().ctx].flatMap((ctx) => ctx.ops('fill').map((c) => c.fillStyle));
+    };
+    for (const count of [2, 7, 12]) expect(inks({ ...across, points: across.points.slice(0, count) }, [])).toEqual([WHITE_INK]);
+    expect(inks(null, [across])).toEqual([WHITE_INK]);
+    const back = { ...across, points: [...across.points].reverse() };
+    for (const count of [2, 7, 12]) expect(inks({ ...back, points: back.points.slice(0, count) }, [])).toEqual([BLACK_INK]);
+    expect(inks(null, [back])).toEqual([BLACK_INK]);
+  });
+
+  it('rings a chosen stroke and frames the selection with the colours of the place where they are', () => {
+    const { renderer, target, surfaces } = setup();
+    const ink = { tool: 'ballpoint' as const, color: { r: 200, g: 0, b: 0, a: 255 } };
+    const live = source({ background: { ...WHITE, paper: 'slate' }, strokes: [stroke(1000, ink), stroke(14000, ink)] });
+    const imageRect = { x: 7213, y: 0, width: 15274, height: 21600 };
+    const options = { mode: 'preview' as const, viewport: { width: 800, height: 560 }, pixelRatio: 1, aspect: 1.6, backgroundImage: null, imageRect, imageTone: [250, 250, 250] as const };
+    const look = (selection: number[]) => {
+      surfaces[1]?.ctx.reset();
+      expect(renderer.paint(target, buildScene(live, { ...options, selection })).selectionDrawn).toBe(true);
+      const fills = surfaces[1].ctx.ops('fill').map((c) => c.fillStyle);
+      return { halos: fills.slice(0, selection.length), gaps: fills.slice(selection.length, 2 * selection.length), frame: surfaces[1].ctx.ops('strokeRect')[0].strokeStyle };
+    };
+    const { light, dark } = SELECTION_COLORS;
+    expect(look([0])).toEqual({ halos: [dark.halo], gaps: ['rgb(42, 50, 48)'], frame: dark.line });
+    expect(look([1])).toEqual({ halos: [light.halo], gaps: ['rgb(250, 250, 250)'], frame: light.line });
+    // Both: each its own ring, the frame by its centre.
+    expect(look([0, 1])).toEqual({ halos: [dark.halo, light.halo], gaps: ['rgb(42, 50, 48)', 'rgb(250, 250, 250)'], frame: light.line });
   });
 
   it('draws the paper image over the paper colour once it is loaded', () => {

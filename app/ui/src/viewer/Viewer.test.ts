@@ -545,22 +545,28 @@ describe('viewer page: the shared page', () => {
       const contexts = recordContexts();
       const view = render();
       await join(view);
-      const chalk: Stroke = { ...stroke(1000), tool: 'chalk', color: { r: 255, g: 255, b: 255, a: 255 } };
-      const sheet = liveSnapshot([chalk]);
+      const chalk = (x: number): Stroke => ({ ...stroke(x), tool: 'chalk', color: { r: 255, g: 255, b: 255, a: 255 } });
+      // In the margin, then on the image.
+      const sheet = liveSnapshot([chalk(1000), chalk(12000)]);
       sheet.page.background = { paper: 'slate', template: 'seyes', texture: false };
-      /** The colour of the stroke once the picture of the paper is drawn. */
+      const { width, height } = sheet.page.page;
+      const paperImage = { x: width / 4, y: 0, width: width / 2, height };
+      /** The colours of the strokes once the picture of the paper is drawn. */
       const ink = async (snapshot: LiveSnapshot) => {
         for (const ctx of contexts) ctx.reset();
         pc.send(live(snapshot));
         pc.send({ type: 'livePaper', key: snapshot.paperKey!, version: 'v1' });
         await vi.waitFor(() => expect(papersDrawn(contexts).at(-1)?.inkAfter.length).toBeGreaterThan(0));
-        return contexts.flatMap((ctx) => ctx.ops('fill').map((c) => c.fillStyle)).at(-1);
+        return contexts.flatMap((ctx) => ctx.ops('fill').map((c) => c.fillStyle)).slice(-2);
       };
+      const [white, black] = ['rgb(255, 255, 255)', 'rgb(0, 0, 0)'];
       try {
         FakeContext.pixel = [248, 248, 248];
         // The slate's own picture (its ruling) is never measured.
-        expect(await ink({ ...sheet, paperKey: 'k1' })).toBe('rgb(255, 255, 255)');
-        expect(await ink({ ...sheet, paperKey: 'k2', paperImage: true })).toBe('rgb(0, 0, 0)');
+        expect(await ink({ ...sheet, paperKey: 'k1' })).toEqual([white, white]);
+        expect(await ink({ ...sheet, paperKey: 'k2', paperImage })).toEqual([white, black]);
+        // The image moved: the ink goes by its new place.
+        expect(await ink({ ...sheet, paperKey: 'k3', paperImage: { ...paperImage, x: 0 } })).toEqual([black, black]);
       } finally {
         FakeContext.pixel = null;
       }

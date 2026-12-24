@@ -8,7 +8,7 @@
  *   `ShareMessage`s of the event stream `/events`. It never imports `api.ts` nor Tauri.
  */
 import type { LiveBatch } from './live';
-import type { Background, Layer, Note, PageObject, PageSize, Stroke } from './note';
+import type { Background, ImageRect, Layer, Note, PageObject, PageSize, Stroke } from './note';
 
 // --- App side --------------------------------------------------------------------------------
 
@@ -94,8 +94,8 @@ export interface SharedPage {
   strokes: Stroke[];
   /** The text frames of the layers that show (`share/page.rs`); absent: none. */
   objects?: PageObject[];
-  /** The picture of the paper (`background` of the message) holds an image; absent: it does not. */
-  paperImage?: boolean;
+  /** Where the picture of the paper (`background` of the message) holds an image; absent: nowhere. */
+  paperImage?: ImageRect;
 }
 
 /** One message of `/events` (the `data:` of one Server-Sent Event, JSON). */

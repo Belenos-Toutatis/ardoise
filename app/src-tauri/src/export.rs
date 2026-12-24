@@ -573,8 +573,8 @@ pub fn image_bytes<'a>(
         }
         ExportFormat::Png => {
             // No paper, no background image: the strokes alone.
-            let image = render_note_transparent(view.note, scale_for_dpi(options.dpi))
-                .map_err(render_error)?;
+            let image =
+                render_note_transparent(view, scale_for_dpi(options.dpi)).map_err(render_error)?;
             encode_png_at(&image, dpi).map_err(render_error)
         }
         ExportFormat::Jpg => {
@@ -591,7 +591,7 @@ pub fn image_bytes<'a>(
             let image = if options.background {
                 render_note(view, &RenderOptions::at_dpi(options.dpi, true))
             } else {
-                render_note_transparent(view.note, scale_for_dpi(options.dpi))
+                render_note_transparent(view, scale_for_dpi(options.dpi))
             }
             .map_err(render_error)?;
             encode_webp(&image).map_err(render_error)
