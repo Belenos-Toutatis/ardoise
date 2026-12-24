@@ -15,6 +15,8 @@ use ardoise_core::note::{ObjectBody, PageObject};
 use ardoise_ink::Rgba;
 use ardoise_text::{LINE_HEIGHT, Layout, Path, outline};
 
+use crate::look::Ground;
+
 /// Whether this version draws `object` (a text frame or an equation it can read).
 pub(crate) fn is_drawn(object: &PageObject) -> bool {
     object.body.is_drawn()
@@ -47,9 +49,9 @@ pub(crate) struct TextFill {
 }
 
 impl TextFill {
-    /// The object as the vector formats draw it; `None` for a kind this version does not draw, or
-    /// an object without any outline (blank text).
-    pub(crate) fn of(object: &PageObject) -> Option<TextFill> {
+    /// The object as the vector formats draw it over `ground`; `None` for a kind this version does
+    /// not draw, or an object without any outline (blank text).
+    pub(crate) fn of(object: &PageObject, ground: Ground) -> Option<TextFill> {
         let (text, layout, outline, color) = match &object.body {
             ObjectBody::Text(body) => {
                 let layout = body.layout();
@@ -64,6 +66,7 @@ impl TextFill {
         if path.is_empty() {
             return None;
         }
+        let color = ground.object_ink(object, color);
         let [e, f] = object.page_point([0.0, 0.0]);
         let [ux, uy] = object.page_point([1.0, 0.0]);
         let [vx, vy] = object.page_point([0.0, 1.0]);
@@ -95,8 +98,13 @@ impl TextFill {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ardoise_core::note::Paper;
     use ardoise_core::note::{EquationBody, TextBody};
     use ardoise_text::FontFamily;
+
+    fn white() -> Ground {
+        Ground::paper(Paper::White)
+    }
 
     fn frame(quarter_turns: u8, scale: f32) -> PageObject {
         let mut object = PageObject::text(
@@ -126,7 +134,7 @@ mod tests {
     fn the_placement_is_the_objects() {
         for turns in 0..4 {
             let object = frame(turns, 1.5);
-            let fill = TextFill::of(&object).unwrap();
+            let fill = TextFill::of(&object, white()).unwrap();
             for p in [[0.0, 0.0], [10.0, 0.0], [0.0, 7.0], [123.0, -45.0]] {
                 let [x, y] = fill.page_point(p);
                 let [ex, ey] = object.page_point(p);
@@ -159,7 +167,7 @@ mod tests {
             },
         );
         object.quarter_turns = 1;
-        let fill = TextFill::of(&object).unwrap();
+        let fill = TextFill::of(&object, white()).unwrap();
         assert_eq!(fill.text, r"\ce{H2O}");
         assert!(fill.layout.is_none() && fill.size() == 0.0);
         assert_eq!(fill.rgb, [200, 0, 0]);
@@ -177,13 +185,13 @@ mod tests {
             fields: Default::default(),
         };
         assert!(!is_drawn(&object));
-        assert!(page_outline(&object).is_none() && TextFill::of(&object).is_none());
+        assert!(page_outline(&object).is_none() && TextFill::of(&object, white()).is_none());
         let mut blank = frame(0, 1.0);
         if let ObjectBody::Text(body) = &mut blank.body {
             body.text = "  \n\t".into();
         }
         assert!(is_drawn(&blank));
-        assert!(TextFill::of(&blank).is_none());
+        assert!(TextFill::of(&blank, white()).is_none());
         assert!(page_outline(&blank).unwrap().0.is_empty());
     }
 }

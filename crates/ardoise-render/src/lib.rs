@@ -44,7 +44,7 @@ pub use background::{Lattice, Ruling, SnapGrid, is_dark, paper_color, ruling, sn
 pub use canvas::{Backdrop, PageCanvas, PixelRect, PreparedObject, PreparedStroke, image_size};
 pub use clipboard::{ClipboardImage, clipboard_image, clipboard_image_at};
 pub use labels::{LABEL_HEIGHT_PX, LabelSpot, draw_labels};
-pub use look::{Blend, Fill, Grain, Look};
+pub use look::{Blend, Fill, Grain, Ground, Look};
 pub use pdf::{
     OutlineEntry, PdfOptions, PdfPage, bookmark_outline, notes_to_pdf, notes_to_pdf_page_by_page,
     notes_to_pdf_with_outline, notes_to_pdf_with_summary,
@@ -158,9 +158,13 @@ pub fn render_note<'a>(
 }
 
 /// Renders `note` like [`render_note`] without any paper: the strokes on a transparent page,
-/// alpha kept (PNG with a transparent background).
-pub fn render_note_transparent(note: &Note, scale: f32) -> Result<Image, RenderError> {
-    render(note.into(), scale, Backdrop::Transparent)
+/// alpha kept (PNG with a transparent background). The pixels of a background image are not drawn
+/// but count: they tell what the note's white ink was written on ([`Ground`]).
+pub fn render_note_transparent<'a>(
+    view: impl Into<NoteView<'a>>,
+    scale: f32,
+) -> Result<Image, RenderError> {
+    render(view.into(), scale, Backdrop::Transparent)
 }
 
 fn render(view: NoteView<'_>, scale: f32, backdrop: Backdrop) -> Result<Image, RenderError> {
@@ -908,7 +912,7 @@ pub(crate) mod tests {
             height: 10_000,
         };
         let seyes = background::vector_background(&bg(Paper::White, Template::Seyes, false), page);
-        assert!(!seyes.dark && seyes.texture.is_none());
+        assert!(seyes.texture.is_none());
         // The red margin: 0.25 mm wide, centred 32 mm from the left, full height.
         let margin = seyes.marks.iter().find(|m| m.rgb == [220, 40, 70]).unwrap();
         assert_eq!(
@@ -933,7 +937,6 @@ pub(crate) mod tests {
         assert_eq!(horizontal, 43);
 
         let dots = background::vector_background(&bg(Paper::Slate, Template::Dotted, true), page);
-        assert!(dots.dark);
         // Every 5 mm from 0 to 100 mm, both edges included (as in the raster).
         assert_eq!(dots.marks.len(), 21 * 21);
         assert!(dots.marks.iter().all(

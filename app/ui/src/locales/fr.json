@@ -30,6 +30,35 @@
     "emptyHint": "Les pages de votre tablette apparaîtront ici après la première synchronisation."
   },
   "library": {
+    "keys": {
+      "button": "Raccourcis",
+      "tooltip": "Raccourcis clavier de la bibliothèque (touche « ? »)",
+      "title": "Raccourcis de la bibliothèque",
+      "typing": "Dans un champ de texte, les touches écrivent ; agissent encore : Ctrl + F, Ctrl + N, Ctrl + P, F1, Ctrl + Q et les touches qui ferment le panneau (dans la recherche, Échap l'efface d'abord).",
+      "list": {
+        "find": "Aller dans le champ de recherche",
+        "clearSearch": "Dans le champ de recherche : l'effacer",
+        "newNote": "Nouvelle note",
+        "open": "Ouvrir la note de la carte",
+        "print": "Imprimer les notes sélectionnées ; sans sélection, le classeur affiché",
+        "navigate": "Passer d'une carte à l'autre",
+        "toggle": "Sélectionner ou désélectionner la carte",
+        "range": "Sélectionner une plage de notes, jusqu'à la carte",
+        "extend": "Étendre la sélection en changeant de carte",
+        "clicks": "Ajouter ou retirer une note ; sélectionner une plage",
+        "selectAll": "Sélectionner toutes les notes",
+        "deselect": "Tout désélectionner",
+        "rename": "Renommer la note (Entrée valide, Échap abandonne)",
+        "trash": "Mettre la note, ou la sélection, à la corbeille",
+        "move": "Classeur trié par « Ordre du classeur » : déplacer la carte, ou la sélection",
+        "undo": "Annuler la dernière action",
+        "cardMenu": "Ouvrir le menu de la carte",
+        "help": "Afficher cette liste",
+        "close": "Fermer la fenêtre ouverte, ou le panneau Réglages, Tablette ou Diagnostic (pas pendant un test de la tablette)",
+        "guide": "Ouvrir le guide d'utilisation",
+        "quit": "Quitter Ardoise"
+      }
+    },
     "quitBusy": {
       "title": "Une tâche est en cours",
       "message": "Si vous quittez Ardoise maintenant, elle s'arrête avant la fin.",
@@ -1562,6 +1591,22 @@
       "titleZone": "{title} (extrait)",
       "dirtyHint": "Vos modifications non enregistrées seront enregistrées avec la découpe.",
       "narration": "La narration reste ici en entier : la nouvelle note n'en aura pas.",
+      "sound": {
+        "label": "Que devient le son",
+        "whole": "Laisser le son entier ici",
+        "cut": "Couper aussi le son",
+        "overlap": "Paroles gardées de chaque côté de la coupure",
+        "overlapNone": "Aucune : le son est coupé net",
+        "seconds": {
+          "one": "{count} seconde",
+          "other": "{count} secondes"
+        },
+        "parts": "Cette note gardera {kept} de son et la nouvelle en aura {moved}, dont {shared} en commun autour de la coupure.",
+        "partsApart": "Cette note gardera {kept} de son et la nouvelle en aura {moved}.",
+        "allHere": "Le son finit avant la coupure : il reste ici en entier, la nouvelle note n'en aura pas.",
+        "allMoved": "Le son commence après la coupure : il part en entier dans la nouvelle note, il n'en reste pas ici.",
+        "waits": "Enregistrez d'abord la note : son nouveau son n'y est pas encore."
+      },
       "error": "Impossible de découper la note : {message}",
       "confirm": "Découper",
       "running": "Découpe…",
@@ -1675,6 +1720,10 @@
       "live": "Raccourcis du mode direct",
       "replay": "Pendant une relecture",
       "presentation": "Dans la fenêtre projetée",
+      "open": "Ouvrir et créer",
+      "select": "Sélectionner",
+      "organise": "Organiser",
+      "windows": "Fenêtres",
       "typingEditor": "Ils n'agissent pas pendant que vous tapez dans un champ de texte, sauf F1, Ctrl + S, Ctrl + W, Ctrl + F4 et Ctrl + Q.",
       "typingLive": "Ils n'agissent pas pendant que vous tapez dans un champ de texte, sauf F1, Ctrl + W, Ctrl + F4 et Ctrl + Q. Espace tourne la page même quand un bouton a le focus."
     }
@@ -1694,7 +1743,13 @@
       "ctrl": "Ctrl",
       "shift": "Maj",
       "alt": "Alt",
-      "shiftArrows": "Maj + flèches"
+      "shiftArrows": "Maj + flèches",
+      "enter": "Entrée",
+      "home": "Début",
+      "end": "Fin",
+      "shiftArrowsEnds": "Maj + flèches, Maj + Début ou Fin",
+      "clicks": "Ctrl + clic, Maj + clic",
+      "menuKey": "Touche Menu, Maj + F10"
     }
   },
   "layers": {
@@ -1954,9 +2009,9 @@
       "svg": "Décoché : seul le tracé est exporté, sans papier.",
       "pdf": "Décoché : seul le tracé est exporté, sans papier."
     },
-    "lightInk": {
-      "one": "L'encre claire d'une note au papier sombre ne se verra pas sur un fond blanc. Cochez « Inclure le fond » pour la garder visible.",
-      "other": "L'encre claire de {count} notes au papier sombre ne se verra pas sur un fond blanc. Cochez « Inclure le fond » pour la garder visible."
+    "whiteInk": {
+      "one": "Sans le fond, l'encre blanche d'une note sortira en noir. La note elle-même ne change pas.",
+      "other": "Sans le fond, l'encre blanche de {count} notes sortira en noir. Les notes elles-mêmes ne changent pas."
     },
     "layers": {
       "legend": "Calques",
@@ -1997,9 +2052,9 @@
     "options": "Réglages",
     "background": "Imprimer le fond (papier, lignes, texture, image de fond)",
     "backgroundHint": "Décoché : seule l'écriture est imprimée, sur papier blanc.",
-    "lightInk": {
-      "one": "L'encre claire d'une note au papier sombre ne se verra pas sur la feuille blanche. Cochez « Imprimer le fond » pour la garder visible.",
-      "other": "L'encre claire de {count} notes au papier sombre ne se verra pas sur la feuille blanche. Cochez « Imprimer le fond » pour la garder visible."
+    "whiteInk": {
+      "one": "Sans le fond, l'encre blanche d'une note s'imprime en noir. La note elle-même ne change pas.",
+      "other": "Sans le fond, l'encre blanche de {count} notes s'imprime en noir. Les notes elles-mêmes ne changent pas."
     },
     "fit": "Taille sur la feuille",
     "fitActual": "Taille réelle (réduite seulement si la note dépasse la feuille)",
@@ -2445,7 +2500,8 @@
       "back": "Pour revenir en arrière, rechoisissez l'ancien réglage : Ctrl+Z n'annule que ce qu'écrit l'ordinateur."
     },
     "background": {
-      "help": "Sous l'écriture de la page en cours : une fiche ou un document à compléter devant la classe. La page suivante n'a pas d'image."
+      "help": "Sous l'écriture de la page en cours : une fiche ou un document à compléter devant la classe. La page suivante n'a pas d'image.",
+      "board": "Tableau noir : l'image est cachée et reviendra quand il sera éteint (B). Elle peut déjà être changée."
     },
     "xiaomi": {
       "label": "Position de la tablette Xiaomi",

@@ -6,7 +6,7 @@
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n.svelte';
-import { paperRgb } from '../../lib/live-render';
+import { paperRgb } from '../../lib/ink-ground';
 import type { Background } from '../../lib/note';
 import PaperBlock from './PaperBlock.svelte';
 

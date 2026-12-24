@@ -7,13 +7,13 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use ardoise_core::note::{Background, Origin, PageObject, PageSize, Timing};
+use ardoise_core::note::{Background, ImageRect, Origin, PageObject, PageSize, Timing};
 use ardoise_core::settings::Orientation;
 use ardoise_ink::{Rgba, Stroke, Tool};
 use ardoise_share::{LiveFeed, LiveViewer};
 use serde::Serialize;
 
-use super::live_paper::{LivePapers, paper_key};
+use super::live_paper::{LivePapers, paper_image, paper_key};
 use super::page::{is_drawn, shared_objects};
 use crate::live::LiveHub;
 use crate::live::hub::BatchSink;
@@ -172,7 +172,7 @@ struct SharedBatch<'a> {
 )]
 enum SharedEvent<'a> {
     Snapshot {
-        snapshot: SharedSnapshot<'a>,
+        snapshot: Box<SharedSnapshot<'a>>,
     },
     StrokeStart {
         page_index: usize,
@@ -229,7 +229,7 @@ impl<'a> SharedEvent<'a> {
     fn of(event: &'a LiveEvent) -> Option<SharedEvent<'a>> {
         Some(match event {
             LiveEvent::Snapshot { snapshot } => SharedEvent::Snapshot {
-                snapshot: SharedSnapshot::of(snapshot),
+                snapshot: Box::new(SharedSnapshot::of(snapshot)),
             },
             LiveEvent::StrokeStart {
                 page_index,
@@ -395,6 +395,10 @@ struct SharedSnapshot<'a> {
     /// absent on plain paper.
     #[serde(skip_serializing_if = "Option::is_none")]
     paper_key: Option<String>,
+    /// Where that picture holds an image ([`paper_image`]), of which nothing else is told: absent
+    /// when it does not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    paper_image: Option<ImageRect>,
     page_index: usize,
     page_count: usize,
     orientation: Orientation,
@@ -414,6 +418,7 @@ impl<'a> SharedSnapshot<'a> {
             state: snapshot.state,
             page: SharedLivePage::of(snapshot),
             paper_key: paper_key(snapshot),
+            paper_image: paper_image(snapshot),
             page_index: snapshot.page_index,
             page_count: snapshot.page_count,
             orientation: snapshot.orientation,

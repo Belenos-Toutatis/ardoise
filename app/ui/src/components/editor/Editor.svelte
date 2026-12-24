@@ -110,7 +110,6 @@
   } from '../../lib/editor/objects';
   import type { Vec } from '../../lib/editor/geometry';
   import type { EquationDrawing } from '../../lib/equation';
-  import { isDarkPaper, paperRgb } from '../../lib/live-render';
   import { LINE_HEIGHT, registerTextFonts } from '../../lib/text';
   import type { PixelsRef } from '../../lib/background';
   import { pixelsOf, removeBackgroundImage, setBackgroundImage, setImageFit, setImageOpacity } from '../../lib/editor/image';
@@ -179,10 +178,12 @@
     timeRange,
     type SplitMode,
   } from '../../lib/editor/split';
+  import { SOUND_OVERLAP, soundInstant, soundTimeline, splitSound } from '../../lib/editor/split-sound';
   import { defaultWindowClose, type WindowClose } from '../../lib/editor/window-close';
   import { EditorProjection } from '../../lib/editor/projection.svelte';
   import { STROKE_ROOM_MS, WritingClock, lastTimeWithRoom, nextStrokeBase, noteSoundEnd, writingOrigin } from '../../lib/editor/writing-clock';
   import { largestFittingDpi } from '../../lib/export-options';
+  import { inkColor, zoneAt, type InkGround } from '../../lib/ink-ground';
   import { currentLocale, t } from '../../lib/i18n.svelte';
   import { share } from '../../lib/share-state.svelte';
   import { layerWarnings } from '../../lib/layers-zone';
@@ -318,6 +319,9 @@
     title: string;
     /** The user typed the title: it no longer follows the mode. */
     titleEdited: boolean;
+    /** At an instant, for a note with a narration: cut the sound too, `overlapMs` of it on each side being in both notes. */
+    cutSound: boolean;
+    overlapMs: number;
     busy: boolean;
     error: string | null;
   }
@@ -513,19 +517,16 @@
     const objects = objectsOf(doc.note);
     return objectSelection(doc).filter((i) => isEquationObject(objects[i])).length;
   });
-  /** The colour the equation of the panel has, or will have: the one rewritten keeps its own, a new one takes the tool's. */
-  const equationColor = $derived.by((): Rgba => {
+  /** The equation of the page that the panel rewrites; null for a new one. */
+  const equationObject = $derived.by(() => {
     const id = equationEdit?.id;
     const object = id && doc ? objectsOf(doc.note).find((o) => o.id === id) : undefined;
-    return object && isEquationObject(object) ? object.color : tools.color;
+    return object && isEquationObject(object) ? object : null;
   });
-  /** The note's paper, under the panel's preview. */
-  const paperCss = $derived.by(() => {
-    const [r, g, b] = doc ? paperRgb(doc.note.background.paper) : [255, 255, 255];
-    return `rgb(${r}, ${g}, ${b})`;
-  });
-  /** The note's paper is dark: what the panel writes over it is light. */
-  const paperDark = $derived(doc ? isDarkPaper(doc.note.background.paper) : false);
+  /** The colour the equation of the panel has, or will have: the one rewritten keeps its own, a new one takes the tool's. */
+  const equationColor = $derived<Rgba>(equationObject?.color ?? tools.color);
+  /** The point whose background the page draws that equation for: the centre of its box, or where a new one is put. */
+  const equationPoint = $derived(equationObject ? objectCentre(equationObject) : equationEdit?.at);
   /** The split panel is open or a replay runs: the tabs that edit the note are disabled. */
   const locked = $derived(split !== null || replaying);
   /** The rail's badges (docs/design/side-panel.md, §4): layers, a layer in use hidden, recording (or its microphone giving no sound), a share running. */
@@ -566,6 +567,16 @@
     return split.zone ? { kind: 'zone', polygon: split.zone.map(([x, y]): [number, number] => [x, y]) } : null;
   });
   const preview = $derived(doc && splitSpec ? previewSplit(doc.note, splitSpec) : EMPTY_PREVIEW);
+  /** « Couper aussi le son » (Q29): the stored narration is cut with the note. Not one still waiting to be saved with it. */
+  const cutsSound = $derived(split?.mode === 'time' && split.cutSound && narration !== null && stagedNarration === null);
+  /** The replay the narration was recorded in, for the instant of the cut in its sound (one for all of the slider's moves). */
+  const splitTimeline = $derived(cutsSound && doc && narration ? soundTimeline(doc.note, narration) : null);
+  /** How much of the sound each note will hold. */
+  const splitSounds = $derived(
+    cutsSound && split && narration
+      ? splitSound(narration, soundInstant(narration, split.at, splitTimeline), split.overlapMs)
+      : null,
+  );
   /** The page as drawn at the playhead: nothing selected, nothing to edit. */
   const replayDoc = $derived.by((): Doc | null => {
     const shown = player.shown;
@@ -2367,6 +2378,8 @@
       zone: null,
       title: defaultSplitTitle('time'),
       titleEdited: false,
+      cutSound: false,
+      overlapMs: SOUND_OVERLAP.initial,
       busy: false,
       error: null,
     };
@@ -2387,11 +2400,13 @@
   /**
    * Splits the note: the new note is created in the same binder and the kept part is saved over
    * this one (unsaved changes included). The editor then shows the kept part, saved, with a fresh
-   * undo history.
+   * undo history. « Couper aussi le son »: Rust gives each note its part of the narration, in the same writes.
    */
   function confirmSplit() {
     const state = split;
-    const spec = splitSpec;
+    const cuts = cutsSound;
+    const spec: SplitSpec | null =
+      splitSpec?.kind === 'time' && state && cuts ? { ...splitSpec, soundOverlapMs: state.overlapMs } : splitSpec;
     if (!state || !spec || state.busy || !canSplit(preview)) return;
     state.busy = true;
     state.error = null;
@@ -2437,6 +2452,8 @@
         showNotice(t('editor.split.done', { title: result.created.title }));
         notifySaved(target);
         void refreshOriginal();
+        // Its sound is shorter now, or gone.
+        if (cuts) void loadNarration();
       } catch (error) {
         if (gen === generation) state.error = errorMessage(error);
       } finally {
@@ -3276,16 +3293,17 @@
         </SidePanel>
       </aside>
     </div>
-    {#snippet equationPanel(place: { left: number; top: number; width: number; maxHeight: number })}
+    {#snippet equationPanel(place: { left: number; top: number; width: number; maxHeight: number }, ground: InkGround)}
       {#if equationEdit}
+        {@const under = zoneAt(ground, equationPoint)}
         {#key equationEdit.session}
           <EquationPanel
             bind:this={equationView}
             latex={equationEdit.latex}
             editing={equationEdit.id !== null}
-            color={equationColor}
-            paper={paperCss}
-            darkPaper={paperDark}
+            color={inkColor(ground, null, equationColor, equationPoint)}
+            paper="rgb({under.rgb.join(', ')})"
+            darkPaper={under.dark}
             left={place.left}
             top={place.top}
             width={place.width}
@@ -3307,11 +3325,21 @@
           bind:title={split.title}
           dirty={dirty}
           narrated={strokeNarration !== null}
+          soundWaits={stagedNarration !== null}
+          cutSound={split.cutSound}
+          overlapMs={split.overlapMs}
+          sounds={splitSounds}
           busy={split.busy}
           error={split.error}
           onmode={setSplitMode}
           onat={(value) => {
             if (split) split.at = value;
+          }}
+          oncutsound={(cut) => {
+            if (split) split.cutSound = cut;
+          }}
+          onoverlap={(ms) => {
+            if (split) split.overlapMs = ms;
           }}
           onedittitle={() => {
             if (split) split.titleEdited = true;

@@ -3,7 +3,8 @@
   import { tick, untrack } from 'svelte';
   import { startDragOut, type DragOutPhase } from '../../lib/drag-out';
   import { currentLocale, t } from '../../lib/i18n.svelte';
-  import { displayTitle, formatDate, type MoveStep } from '../../lib/library-logic';
+  import { boxKey, cardKey, CARD_MOVES } from '../../lib/library-keys';
+  import { displayTitle, formatDate } from '../../lib/library-logic';
   import type { LibraryState } from '../../lib/library-state.svelte';
   import { pointOf, type Point } from '../../lib/context-menu';
   import { whenNearViewport } from '../../lib/near-viewport';
@@ -40,9 +41,6 @@
     /** The card was moved by the keyboard (Alt + arrows): the grid gives the focus back to it. */
     onmoved?: (path: string) => void;
   } = $props();
-
-  /** Alt + these keys move the card in the free order of a binder. */
-  const MOVES: Record<string, MoveStep> = { ArrowLeft: 'earlier', ArrowRight: 'later', Home: 'start', End: 'end' };
 
   let src = $state<string | null>(null);
   let host = $state<HTMLElement | null>(null);
@@ -102,8 +100,8 @@
     }
   });
 
-  /** Click or Enter: Shift selects a range, Ctrl toggles, otherwise the note opens. */
-  function activate(event: MouseEvent | KeyboardEvent) {
+  /** Click: Shift selects a range, Ctrl toggles, otherwise the note opens (Enter likewise, `cardKey`). */
+  function activate(event: MouseEvent) {
     if (event.shiftKey) lib.selectRange(note.path);
     else if (event.ctrlKey || event.metaKey) lib.toggle(note.path);
     else onopen(note);
@@ -117,49 +115,56 @@
     else lib.toggle(note.path);
   }
 
-  /**
-   * The keys of the card's box, which keeps the focus once ticked with the mouse: Delete puts the ticked notes in the trash
-   * (never this one alone when it is not ticked), F2 renames this note. Ctrl+A and Escape are `Home`'s.
-   */
+  /** The keys of the card's box (`boxKey`). */
   function boxKeydown(event: KeyboardEvent) {
-    if (event.key === 'Delete') {
-      event.preventDefault();
-      if (!event.repeat && lib.selected.length > 0) void lib.trashNotes([...lib.selected]);
-    } else if (event.key === 'F2') {
-      event.preventDefault();
-      startRename();
-    }
+    const command = boxKey(event, lib.selected.length > 0);
+    if (command === null) return;
+    event.preventDefault();
+    if (command === 'trash') void lib.trashNotes([...lib.selected]);
+    else if (command === 'rename') startRename();
   }
 
+  /** The keys of the card (`cardKey`). */
   function keydown(event: KeyboardEvent) {
-    const key = event.key;
-    if (key === 'Enter') {
-      event.preventDefault();
-      activate(event);
-    } else if (key === ' ') {
-      event.preventDefault();
-      if (event.shiftKey) lib.selectRange(note.path);
-      else lib.toggle(note.path);
-    } else if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'a') {
-      event.preventDefault();
-      lib.selectAll();
-    } else if (key === 'Escape') {
-      // A selection takes the key: the side panel, if one is open, closes at the next press.
-      if (lib.selected.length > 0) event.preventDefault();
-      lib.clearSelection();
-    } else if (key === 'Delete') {
-      event.preventDefault();
-      // Held down, the key would go on to the cards that take the place of this one.
-      if (!event.repeat) void lib.trashNotes(lib.isSelected(note.path) ? [...lib.selected] : [note.path]);
-    } else if (key === 'F2') {
-      event.preventDefault();
-      startRename();
-    } else if (event.altKey && !event.ctrlKey && !event.metaKey && lib.canReorder && key in MOVES) {
-      // The keyboard's way to reorder the free order of a binder (the drag's alternative).
-      event.preventDefault();
-      void lib.moveCards(note.path, MOVES[key], event.repeat).then((moved) => moved && onmoved?.(note.path));
-    } else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(key)) {
-      onnavigate(event, index);
+    switch (cardKey(event, lib.canReorder)) {
+      case 'open':
+        event.preventDefault();
+        onopen(note);
+        break;
+      case 'toggle':
+        event.preventDefault();
+        lib.toggle(note.path);
+        break;
+      case 'range':
+        event.preventDefault();
+        lib.selectRange(note.path);
+        break;
+      case 'selectAll':
+        event.preventDefault();
+        lib.selectAll();
+        break;
+      case 'clearSelection':
+        // A selection takes the key: the side panel, if one is open, closes at the next press.
+        if (lib.selected.length > 0) event.preventDefault();
+        lib.clearSelection();
+        break;
+      case 'trash':
+        event.preventDefault();
+        // Held down, the key would go on to the cards that take the place of this one.
+        if (!event.repeat) void lib.trashNotes(lib.isSelected(note.path) ? [...lib.selected] : [note.path]);
+        break;
+      case 'rename':
+        event.preventDefault();
+        startRename();
+        break;
+      case 'move':
+        event.preventDefault();
+        void lib.moveCards(note.path, CARD_MOVES[event.key], event.repeat).then((moved) => moved && onmoved?.(note.path));
+        break;
+      case 'navigate':
+      case 'extend':
+        onnavigate(event, index);
+        break;
     }
   }
 

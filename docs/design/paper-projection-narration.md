@@ -99,7 +99,8 @@ pub struct PageImage {
 - `Resumed` (session.rs:63–82) gets `paper_edited: bool` and `image_edited: bool`, set by the operations below (a
   deliberate change of the sheet, as `layers_edited` in M14); `SheetChanges` carries both and the page's own paper.
 - **Own paper**: `Page::own_paper(board: bool) -> Paper` = `paper_before_board.unwrap_or(White)` while the board is on,
-  else `note.background.paper`.
+  else `note.background.paper`. Since Q29 a page with an image keeps that paper as `note.background.paper` too while the
+  board is on (`Page::paper_on_board`): the file has it, and the windows draw slate by the view (`effectiveBackground`).
 - `LiveSnapshot` (`live/model.rs:257–294`) gets two fields, **not** in the share's allow list (`SharedSnapshot`,
   `share/feed.rs:385–425`, lists its fields one by one):
 
@@ -175,7 +176,8 @@ pub enum LivePageImageOp {
 - `page_file` (hub.rs:511–531): a page of the session now writes `file.background = image.member.clone()` (outside the
   lock, a few MB at most, at most every `save_wait`); a resumed sheet keeps the base's member unless `image_edited`,
   then the page's (or none after `Remove`).
-- `written_sheet`: the paper becomes, in order: slate when ink was added under the board (today's rule); else the own
+- `written_sheet`: the paper becomes, in order: slate when ink was added under the board (today's rule; the own paper with
+  an image, Q29); else the own
   paper when `paper_edited`; else the paper read. Template, texture and image stay as the page has them (they change
   only on purpose now).
 - `page_thumbnail`: with the page's picture whenever it has an image (`thumbnail_view(NoteView::new(note, picture))`).
@@ -762,6 +764,7 @@ New (French in the user's tone: short, plain, « » and plain spaces):
 | `live.page.slate` | Pour écrire à la craie, allumez plutôt le tableau noir (B). | To write in chalk, turn the blackboard on instead (B). |
 | `live.page.back` | Pour revenir en arrière, rechoisissez l'ancien réglage : Ctrl+Z n'annule que ce qu'écrit l'ordinateur. | To go back, choose the previous setting again: Ctrl+Z only undoes what the computer writes. |
 | `live.background.help` | Sous l'écriture de la page en cours : une fiche ou un document à compléter devant la classe. La page suivante n'a pas d'image. | Under the writing of the current page: a worksheet or a document to fill in front of the class. The next page has no image. |
+| `live.background.board` | Tableau noir : l'image est cachée et reviendra quand il sera éteint (B). Elle peut déjà être changée. | Blackboard on: the image is hidden and comes back when it is turned off (B). It can already be changed. |
 | `live.failed.paper` | Le papier de la page n'a pas pu être changé. | The page's paper could not be changed. |
 | `live.failed.image` | L'image de fond n'a pas pu être changée. | The background image could not be changed. |
 | `live.failed.pageStale` | La page a changé entre-temps : refaites le choix. | The page changed in the meantime: choose again. |

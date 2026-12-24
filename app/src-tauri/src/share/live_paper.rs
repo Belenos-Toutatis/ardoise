@@ -2,7 +2,8 @@
 //! of a live page"): a page may have a template, a texture, a background image or a page of a PDF
 //! (a resumed sheet's, or chosen in the live window's Page and Fond tabs: M17), which a browser
 //! cannot draw by itself. Plain paper (a white page of the session, any colour without template,
-//! texture or image) gets no key, no picture and no thread.
+//! texture or image) gets no key, no picture and no thread. The blackboard hides the page's image
+//! (`docs/questions.md` Q29): its paper is slate with the page's template and texture.
 //!
 //! - **The snapshots** sent to the viewers name the paper the page wants ([`paper_key`]), so a page
 //!   change shows or hides a picture at once, whatever the order in which things arrive.
@@ -18,11 +19,11 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use ardoise_core::note::{Background, BackgroundImage, PageSize, Paper as PaperColour};
+use ardoise_core::note::{Background, BackgroundImage, ImageRect, PageSize, Paper as PaperColour};
 use ardoise_share::LivePaper;
 
+use super::draw_paper;
 use super::page::{Paper, is_plain_paper};
-use super::render_paper_png;
 use crate::live::LiveHub;
 use crate::live::model::LiveSnapshot;
 
@@ -45,6 +46,23 @@ fn effective_background(background: Background, board: bool) -> Background {
     }
 }
 
+/// The image drawn, with the key of its pixels: the page's, none while the blackboard is on
+/// (`effectiveImage` in `live-render.ts`).
+fn effective_image(snapshot: &LiveSnapshot) -> Option<(&BackgroundImage, Option<&str>)> {
+    if snapshot.view.board {
+        return None;
+    }
+    let image = snapshot.page.background_image.as_ref()?;
+    Some((image, pixels_key(snapshot)))
+}
+
+/// Where the picture of the paper ([`paper_key`]) holds an image, if it does: there, the viewers
+/// draw the ink for what it shows (`tone` of that picture), not for the paper's colour, unless the
+/// picture says that the image does not count (`lib/ink-ground.ts`).
+pub fn paper_image(snapshot: &LiveSnapshot) -> Option<ImageRect> {
+    effective_image(snapshot).map(|(image, _)| image.rect)
+}
+
 /// What the live page of `snapshot` wants drawn under its strokes, without the title, tags or
 /// anything else of the note: an opaque name, `None` on plain paper. It changes with the note, the
 /// page size, the paper, the template, the texture, the image (its file's name goes only into
@@ -54,16 +72,12 @@ fn effective_background(background: Background, board: bool) -> Background {
 pub fn paper_key(snapshot: &LiveSnapshot) -> Option<String> {
     let note = &snapshot.page;
     let background = effective_background(note.background, snapshot.view.board);
-    if is_plain_paper(background, note.background_image.is_some()) {
+    let image = effective_image(snapshot);
+    if is_plain_paper(background, image.is_some()) {
         return None;
     }
-    key_for(
-        &note.id,
-        note.page,
-        background,
-        note.background_image.as_ref(),
-        pixels_key(snapshot),
-    )
+    let (image, pixels) = image.unzip();
+    key_for(&note.id, note.page, background, image, pixels.flatten())
 }
 
 /// The key of the pixels of the snapshot's image.
@@ -97,6 +111,8 @@ struct Sheet {
     /// The image and the key of its pixels, as the snapshot has them: what the hub has when the
     /// picture is made may be newer (a snapshot on its way), and is then left to that snapshot.
     image: Option<(BackgroundImage, Option<String>)>,
+    /// The blackboard is on: the image the page may have is not drawn.
+    board: bool,
 }
 
 impl Sheet {
@@ -107,11 +123,9 @@ impl Sheet {
             page_index: snapshot.page_index,
             page: snapshot.page.page,
             background: effective_background(snapshot.page.background, snapshot.view.board),
-            image: snapshot
-                .page
-                .background_image
-                .clone()
-                .map(|image| (image, pixels_key(snapshot).map(str::to_owned))),
+            image: effective_image(snapshot)
+                .map(|(image, pixels)| (image.clone(), pixels.map(str::to_owned))),
+            board: snapshot.view.board,
         })
     }
 }
@@ -135,13 +149,22 @@ struct Work {
     working: bool,
 }
 
+/// A picture made.
+#[derive(Clone)]
+struct Kept {
+    /// The PNG file. Shared with the share, which holds the one in use.
+    png: Arc<[u8]>,
+    /// What its image makes of the ink (`LivePaper::tone`).
+    tone: Option<[u8; 3]>,
+}
+
 /// The paper the viewers need, watched from the batches and made apart from them.
 pub struct LivePapers {
     hub: Arc<LiveHub>,
     /// Never held while rendering.
     work: Mutex<Work>,
-    /// PNG files. Only the thread takes it. Shared with the share, which holds the one in use.
-    pictures: Mutex<Vec<(Paper, Arc<[u8]>)>>,
+    /// Only the thread takes it.
+    pictures: Mutex<Vec<(Paper, Kept)>>,
     deliver: OnceLock<Deliver>,
     #[cfg(test)]
     renders: std::sync::atomic::AtomicUsize,
@@ -239,7 +262,11 @@ impl LivePapers {
 
     /// The picture for `sheet`, rendered unless it is among those kept ([`Made`]).
     fn picture(&self, sheet: &Sheet) -> Made {
-        let source = self.hub.page_image(sheet.page_index);
+        let source = if sheet.board {
+            None
+        } else {
+            self.hub.page_image(sheet.page_index)
+        };
         // The image described without pixels (a member that cannot be read) draws nothing either
         // way; any other difference is a change on its way to the viewers.
         let wanted = sheet.image.as_ref().and_then(|(_, key)| key.as_deref());
@@ -270,18 +297,21 @@ impl LivePapers {
                 self.renders
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let pixels = source.as_ref().and_then(|(_, pixels)| pixels.picture());
-                let Some(png) = render_paper_png(&paper, pixels.as_deref()) else {
+                let Some(drawn) = draw_paper(&paper, pixels.as_deref()) else {
                     return Made::Picture(None);
                 };
-                (paper, Arc::from(png))
+                let png = Arc::from(drawn.png);
+                let tone = drawn.tone;
+                (paper, Kept { png, tone })
             }
         };
-        let png = Arc::clone(&entry.1);
+        let Kept { png, tone } = entry.1.clone();
         pictures.insert(0, entry);
         pictures.truncate(PICTURES_KEPT);
         Made::Picture(Some(LivePaper {
             key: sheet.key.clone(),
             png,
+            tone,
         }))
     }
 

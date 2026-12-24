@@ -629,7 +629,9 @@ faut aussi ne choisir qu'une seule note.
   n'est pas touché.
 - **Le tableau noir** ne fait pas perdre le fond de la feuille : en le quittant, vous retrouvez son papier et son image.
   Si vous terminez sans l'avoir quitté, la feuille garde son papier tant que vous n'avez rien écrit ; si vous y avez
-  écrit à la craie, elle est enregistrée en ardoise pour que la craie reste lisible.
+  écrit à la craie, elle est enregistrée en ardoise pour que la craie blanche reste lisible. Une feuille qui a une image
+  en fond (une fiche) garde toujours son papier et son image : la craie blanche s'y voit en noir là où le papier ou l'image
+  est clair, en blanc ailleurs. Reprise en direct, elle s'ouvre avec le tableau noir éteint, qui cacherait la fiche.
 - **Le format** : si la feuille n'a pas le format de la tablette, ce que vous écrivez est réduit ou agrandi pour tenir
   en entier dans la feuille, au milieu, sans déformation. L'épaisseur du trait ne change pas.
 - **L'orientation** (Bamboo Slate) : la feuille n'est jamais tournée. Si elle est en paysage et que la tablette est
@@ -700,7 +702,10 @@ pendant le direct**, plus bas).
   de commande** plus bas et **Corriger pendant le direct**). **Effacer la page** (ou `Ctrl + Suppr`) efface la page en cours
   seulement ; un message « Page effacée. » propose pendant 8 secondes **Annuler l'effacement**, qui rend l'encre (`Ctrl + Z` la rend aussi, sans limite de temps : voir **Retoucher pendant le direct**). Si la
   page a changé entre-temps, Ardoise dit que l'effacement ne peut plus être annulé.
-- **Tableau noir** : fond ardoise et craie blanche. **Pointeur laser** : le stylet en survol, sans toucher la tablette,
+- **Tableau noir** : fond ardoise et craie blanche ; l'image ou le PDF de la page est caché tant qu'il est allumé. Une
+  fois le tableau noir éteint, la craie blanche déjà écrite est montrée *en noir* sur le papier clair, et de nouveau en
+  blanc quand vous le rallumez. Pour écrire sur le tableau noir, gardez la **Craie** : le **Blanc craie** d'un autre outil
+  (crayon, stylo, feutre) reste blanc sur le papier clair, comme un correcteur, et ne s'y voit pas. **Pointeur laser** : le stylet en survol, sans toucher la tablette,
   montre un point rouge à l'écran *sans rien écrire* ; en touchant la tablette on écrit de nouveau. Les deux se
   règlent aussi par des interrupteurs, dans l'onglet **Projection** (bloc **Zone projetée**) ; les boutons de la barre
   d'outils restent, pour les avoir sous la main.
@@ -948,6 +953,12 @@ cours, **Entière** (toute visible, sans déformation) ; **Placement** (**Entiè
 **Opacité**, **Tourner l'image seule**, **Remplacer…** et **Retirer l'image** la règlent ensuite, comme dans l'éditeur
 (chapitre 8). L'import d'une page de PDF peut prendre quelques secondes : la tablette continue d'écrire pendant ce temps.
 
+- **Le tableau noir cache l'image** : tant qu'il est allumé (`B`), la page est une ardoise vide où la craie blanche se
+  lit partout, et l'onglet **Fond** dit que l'image reviendra quand il sera éteint. Vous pouvez déjà l'ajouter ou la changer.
+  Tableau noir éteint, la fiche revient, et la craie blanche écrite entre-temps est montrée en noir sur la fiche (en blanc
+  si l'image est sombre) ; dans les marges, ou sur une image réglée très pâle (opacité sous 50 %), elle suit la couleur du
+  papier. Chaque trait suit l'endroit où il commence. Une craie d'une autre couleur garde la sienne.
+  Si vous terminez sans éteindre le tableau noir, la note garde la fiche et son papier.
 - **Une nouvelle page n'a pas d'image.** Revenir à la page d'avant retrouve la sienne : la fiche peut être sur la page 2 et
   une photo sur la page 3.
 - **L'image est enregistrée avec la page**, comme image de fond de la note. Une page qui n'a que l'image, sans rien
@@ -1160,7 +1171,9 @@ défilement ou un changement de fenêtre le ferment. Dans un champ de texte, le 
 copier, coller). Ailleurs, il ne se passe rien.
 
 Les miniatures sont gardées dans un cache propre à chaque PC. Quand une note change sur un autre ordinateur
-(synchronisation Nextcloud), la bibliothèque se met à jour toute seule.
+(synchronisation Nextcloud), la bibliothèque se met à jour toute seule. Une miniature est redessinée quand sa note est
+enregistrée : celle d'une note enregistrée avec une version plus ancienne d'Ardoise garde son aspect d'alors (la craie
+blanche restée en blanc sur une fiche, par exemple) jusqu'au prochain enregistrement de la note.
 
 Des messages peuvent s'afficher au-dessus des notes : **Fichiers illisibles : N** (voir plus bas) et, après un arrêt
 brutal d'Ardoise, la liste des modifications non enregistrées que l'on peut récupérer (chapitre 8).
@@ -1862,7 +1875,20 @@ ce que vous écrivez au stylet, à la souris ou au doigt apparaît pendant que v
 
 Ardoise indique combien d'éléments (traits, textes, équations) restent et combien partent, et vous laisse changer le
 **Titre de la nouvelle note**. Chaque note doit garder au moins un trait, un texte ou une équation ; un signet va avec son
-côté mais ne suffit pas. Si la note a une narration, elle y reste en entier : la nouvelle note n'en a pas.
+côté mais ne suffit pas.
+
+**Si la note a une narration**, une découpe **À un instant** laisse le choix :
+
+- **Laisser le son entier ici** (au départ) : la note d'origine garde toute la narration, la nouvelle note n'en a pas.
+- **Couper aussi le son** : chaque note reçoit sa partie du son. Le curseur **Paroles gardées de chaque côté de la
+  coupure** (de 0 à 10 secondes, 2 au départ) évite de couper une phrase : le premier son finit plus tard, le second
+  commence plus tôt, et ce passage est dans les deux notes. Exemple : vous découpez à 6:00 avec 2 secondes ; le premier
+  son va jusqu'à 6:02, le second commence à 5:58. Ardoise annonce la durée des deux sons, ou dit qu'une des deux notes
+  n'en aura pas quand la coupure tombe avant ou après le son.
+
+Une fois le son coupé, Ardoise ne sait pas le recoller : dans le doute, laissez-le entier. Un son qui attend d'être
+enregistré avec la note ne se coupe pas : enregistrez d'abord (`Ctrl + S`). Avec une découpe **Selon une zone**, la
+narration reste toujours entière dans la note d'origine : ce que contient une zone a pu être écrit à n'importe quel moment.
 
 ### Revenir à l'original
 
@@ -1972,6 +1998,7 @@ l'enregistrement**. **Réessayer** l'ajoute à la note *ouverte à ce moment-là
 demande d'abord s'il faut la remplacer.
 
 Dans les deux modes, **Lire avec la narration** rejoue tracé et son ensemble, et **Supprimer la narration** l'enlève.
+Pour partager une longue narration entre deux notes, voyez **Couper aussi le son** dans « Découper une note » (chapitre 8).
 
 Si Windows bloque le micro, vous obtenez du silence et Ardoise le détecte : ouvrez *Paramètres > Confidentialité et
 sécurité > Microphone* et activez *Autoriser les applications de bureau à accéder à votre microphone* (un interrupteur
@@ -2053,9 +2080,10 @@ PDF** (**Taille réelle de la page** ou **A4 (note ajustée et centrée)**), **I
 exporté). Ardoise vous demande ensuite le fichier à créer (ou le dossier, pour un export à un fichier par note : aucun
 fichier existant n'est alors écrasé). Les résolutions qui donneraient une image de plus de 16 384 pixels de côté ne
 sont pas proposées ; utilisez alors le PDF ou le SVG. Le SVG garde l'épaisseur du trait selon la pression. Tous les
-formats dessinent les traits exactement comme l'écran. Une encre claire écrite sur un papier sombre (la craie du tableau noir)
-ne se voit pas sans son papier : quand **Inclure le fond** est décoché, la fenêtre vous en avertit et dit combien de notes sont
-concernées. Pour les calques de la note, voir juste en dessous.
+formats dessinent les traits exactement comme l'écran. L'encre blanche écrite sur un papier sombre (la craie blanche du tableau noir),
+sur du kraft ou sur une photo sombre ne se verrait pas sans eux : quand **Inclure le fond** est décoché, elle *sort en noir*,
+la fenêtre le dit et compte les notes concernées. La note elle-même garde son encre blanche, et les autres couleurs ne
+changent pas. L'encre blanche posée sur du papier blanc ou sur une fiche, comme un correcteur, reste blanche. Pour les calques de la note, voir juste en dessous.
 
 ### Les calques à l'export
 
@@ -2116,8 +2144,8 @@ moins juste. *Relisez toujours le texte* : la reconnaissance peut se tromper.
   être déformée (deux notes en hauteur côte à côte sur une feuille en largeur, deux notes en largeur l'une sous l'autre ;
   quatre notes en deux fois deux) ; ce réglage est celui d'Ardoise, pas celui du pilote de l'imprimante (qui n'agirait que
   sur des feuilles déjà faites). Dans la fenêtre de Windows, les *pages* sont alors les feuilles : cinq notes à deux par feuille
-  font trois pages. Comme à l'export, la fenêtre vous avertit quand **Imprimer le fond** est décoché et qu'une note au papier
-  sombre a une encre claire, qui ne se verrait pas sur la feuille blanche.
+  font trois pages. Comme à l'export, quand **Imprimer le fond** est décoché, l'encre blanche écrite sur un papier
+  sombre *s'imprime en noir*, et la fenêtre le dit ; la note elle-même ne change pas.
 
   ![La fenêtre Imprimer d'Ardoise : Imprimer le fond, Taille sur la feuille (Taille réelle ou Ajustée à la feuille) et Notes par feuille (1, 2 par feuille ou 4 par feuille)](images/fr/imprimer.webp)
 
@@ -2389,9 +2417,10 @@ permet de comprendre ce qui s'est passé.
 
 ## 17. Raccourcis clavier
 
-`F1` ouvre ce guide, partout dans la fenêtre principale. Ces raccourcis n'agissent pas quand vous tapez dans un champ de texte, sauf `F1` et ceux de **Fermer et quitter**. L'éditeur et le mode
-direct montrent aussi leur liste dans l'onglet **Aide** de leur panneau de côté : c'est la même liste, que les tests de l'application
-comparent aux touches que la fenêtre traite vraiment.
+`F1` ouvre ce guide, partout dans la fenêtre principale. Ces raccourcis n'agissent pas quand vous tapez dans un champ de texte, sauf `F1`, ceux de **Fermer et quitter** et, dans la bibliothèque, `Ctrl + F`, `Ctrl + N` et `Ctrl + P`. Ardoise montre aussi ses listes là où elles servent :
+la bibliothèque dans une petite fenêtre (le bouton **Raccourcis** en haut, à côté de **Guide**, ou la touche `?` ; `Échap` la ferme),
+l'éditeur et le mode direct dans l'onglet **Aide** de leur panneau de côté. Les tests de l'application
+comparent ces listes aux touches que chaque fenêtre traite vraiment.
 
 ### Les touches d'un navigateur
 
@@ -2418,13 +2447,15 @@ l'impression d'Ardoise (jamais l'impression de la fenêtre comme une page web). 
 | `Ctrl + N` | Nouvelle note |
 | `Ctrl + P` (ou `Ctrl + Maj + P`) | **Imprimer…** les notes sélectionnées ; sans sélection, **Imprimer le classeur…** du classeur affiché ; sinon un message vous dit de sélectionner des notes (Ardoise n'imprime pas toute une vue sur une supposition). Rien sous une boîte de dialogue |
 | Flèches, `Début`, `Fin` | Passer d'une carte à l'autre (avec `Maj` : étendre la sélection) |
-| `Entrée` | Ouvrir la note |
+| `Entrée` | Ouvrir la note (avec `Maj` : sélectionner une plage ; avec `Ctrl` : sélectionner la carte) |
 | `Espace` | Sélectionner la carte (avec `Maj` : une plage) |
 | `Ctrl + clic`, `Maj + clic` | Ajouter ou retirer une note, sélectionner une plage |
 | `Ctrl + A` | Sélectionner toutes les notes |
 | `Échap` | Désélectionner |
 | `F2` | Renommer la note |
 | `Suppr` | Mettre la note (ou la sélection) à la corbeille |
+| Touche `Menu`, `Maj + F10` | Ouvrir le menu de la carte |
+| `?` (au clavier AZERTY : `Maj + ,`) | Afficher la liste de ces raccourcis (pas depuis un champ de texte, un menu ou une boîte de dialogue) |
 | `Ctrl + Z` | Annuler la dernière action : mise à la corbeille, **Dupliquer**, **Changer la date…**, **Tourner**, suppression d'un classeur, rangement des cartes d'un classeur (plusieurs rangements, un par un), déplacement de notes vers un autre classeur, dépôt sur **Favoris** ou sur une étiquette ; un message dit ce qui a été annulé |
 | `Alt + ←`, `Alt + →`, `Alt + Début`, `Alt + Fin` | Dans un classeur trié par **Ordre du classeur** : déplacer la carte (ou la sélection) d'une place, ou au début, ou à la fin |
 

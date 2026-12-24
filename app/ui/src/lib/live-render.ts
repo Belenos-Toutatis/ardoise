@@ -3,7 +3,7 @@
  * `LiveCanvas`), kept free of the DOM so that it runs on a fake context in the tests.
  *
  * - The page background (paper colour, then the image `render_background` made of the paper,
- *   template and texture; slate paper while the blackboard is on) and the finished strokes are
+ *   template and texture; slate paper while the blackboard is on, which hides the page's image) and the finished strokes are
  *   drawn once on an offscreen surface, the cache. New finished strokes are added to it; it is
  *   redrawn only when the strokes are replaced (page change), when the view, the size or the
  *   background changes.
@@ -40,8 +40,10 @@
  *   redraws it too.
  *
  * Strokes are filled with the non-zero rule. Looks follow `ardoise-render/src/look.rs` where a
- * flat fill can: felt-tip core at 0.9, chalk at 0.95, highlighter multiplied on light paper and
- * screened on dark paper; the pencil and chalk grains are not drawn on screen (as in the editor).
+ * flat fill can: felt-tip core at 0.9, chalk at 0.95, highlighter multiplied where the page is light and
+ * screened on a dark one; the pencil and chalk grains are not drawn on screen (as in the editor).
+ * The ground (`Scene.ground`, `lib/ink-ground.ts`) is what lies under each stroke, the page's image where it is, the
+ * paper around it: it also says when white ink is drawn black.
  */
 import { type Rect, type Vec } from './editor/geometry';
 import { backgroundWidth } from './editor/view';
@@ -63,14 +65,25 @@ import {
   isEquationObject,
   isTextObject,
   type Background,
+  type ImageRect,
   type Layer,
   type PageObject,
   type PageSize,
-  type Paper,
-  type Rgba,
   type Stroke,
 } from './note';
-import { drawItems, objectBounds, objectMatrix, textStyle } from './editor/objects';
+import {
+  effectiveBackground,
+  groundOf,
+  inkColor,
+  paperRgb,
+  strokeInk,
+  zoneAt,
+  zoneUnder,
+  type GroundZone,
+  type InkGround,
+  type Rgb,
+} from './ink-ground';
+import { drawItems, objectBounds, objectCentre, objectMatrix, textStyle } from './editor/objects';
 import { parsePath, tracePath, type PathStep } from './text';
 import { HANDLE_SIZE_PX, corners, selectionFrame, transformRect, type PageTransform } from './selection-grab';
 
@@ -128,15 +141,15 @@ const ERASER_RING_DARK = 'rgba(143, 184, 255, 0.9)';
 const NO_STROKES: readonly Stroke[] = [];
 const NO_OBJECTS: readonly PageObject[] = [];
 
-/** The selection's colours on light paper and on dark paper (the editor's accent, then a lighter blue). */
+/** The selection's colours where the page is light and where it is dark (the editor's accent, then a lighter blue). */
 export const SELECTION_COLORS = {
   light: { line: '#2f6fdf', halo: '#4f87e6', box: 'rgba(47, 111, 223, 0.08)' },
   dark: { line: '#8fb8ff', halo: '#8fb8ff', box: 'rgba(143, 184, 255, 0.12)' },
 } as const;
 /**
  * The ring around the chosen strokes: the same strokes, wider than the ink by these many CSS pixels (half
- * on each side). The halo's colour (opaque: rings that overlap do not add up), then a band of paper colour
- * between it and the ink, which keeps blue ink apart from the blue halo.
+ * on each side). The halo's colour (opaque: rings that overlap do not add up), then a band of the colour under the
+ * stroke between it and the ink, which keeps blue ink apart from the blue halo.
  */
 const SELECTION_HALO_PX = 7;
 const SELECTION_GAP_PX = 3;
@@ -155,33 +168,6 @@ const REPAINT_MAX_AREA = 0.6;
 const REPAINT_MAX_STROKES = 0.6;
 /** So few strokes cost nothing, whatever their share of the page. */
 const REPAINT_FEW_STROKES = 16;
-
-/** Paper colours of `ardoise-render/src/background.rs`. */
-const PAPERS: Record<Exclude<Paper, { custom: Rgba }>, [number, number, number]> = {
-  white: [255, 255, 255],
-  cream: [250, 244, 226],
-  kraft: [206, 174, 128],
-  slate: [42, 50, 48],
-};
-
-/** Opaque colour of `paper` (a custom colour with alpha over white), as in the renderer. */
-export function paperRgb(paper: Paper): [number, number, number] {
-  if (typeof paper === 'string') return PAPERS[paper] ?? PAPERS.white;
-  const c = paper.custom;
-  const over = (v: number) => Math.round((v * c.a + 255 * (255 - c.a)) / 255);
-  return [over(c.r), over(c.g), over(c.b)];
-}
-
-/** Dark paper (slate, dark custom colours): light ink and a screened highlighter. */
-export function isDarkPaper(paper: Paper): boolean {
-  const [r, g, b] = paperRgb(paper);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 110;
-}
-
-/** The background drawn: the page's own, or slate paper while the blackboard is on. */
-export function effectiveBackground(background: Background, board: boolean): Background {
-  return board && background.paper !== 'slate' ? { ...background, paper: 'slate' } : background;
-}
 
 /** Opacity of a tool's flat fill (look.rs), before the colour's alpha. */
 export function toolOpacity(tool: Tool): number {
@@ -218,6 +204,8 @@ export interface Scene {
   background: Background;
   /** The rendered paper, drawn over the paper colour once loaded. */
   backgroundImage: CanvasImageSource | null;
+  /** What lies under the ink: the page's image where it is, the paper elsewhere. */
+  ground: InkGround;
   layers: readonly Layer[];
   /** Finished strokes; `generation` changes when they are replaced or edited rather than appended to. */
   strokes: readonly Stroke[];
@@ -286,6 +274,12 @@ export interface SceneOptions {
   /** Shape (width / height) of the projected area, for the preview. */
   aspect: number;
   backgroundImage: CanvasImageSource | null;
+  /**
+   * Where `backgroundImage` shows the page's image, and its mean colour there (`PaperPicture.tone`): the ground of the ink
+   * in that rectangle. Without either, the paper everywhere.
+   */
+  imageRect?: ImageRect | null;
+  imageTone?: Rgb | null;
   /** Presentation: temporary marks (page units) and the one being written. */
   marks?: readonly Stroke[];
   markCurrent?: Stroke | null;
@@ -304,6 +298,10 @@ export interface SceneOptions {
   eraser?: Vec | null;
 }
 
+function selectionColors(under: GroundZone): (typeof SELECTION_COLORS)['light' | 'dark'] {
+  return under.dark ? SELECTION_COLORS.dark : SELECTION_COLORS.light;
+}
+
 export function sceneTransform(live: Pick<LiveSource, 'pageSize' | 'view'>, options: Pick<SceneOptions, 'mode' | 'viewport'>): Transform {
   return options.mode === 'presentation'
     ? presentationTransform(live.pageSize, options.viewport, live.view)
@@ -314,10 +312,12 @@ export function buildScene(live: LiveSource, options: SceneOptions): Scene {
   const preview = options.mode === 'preview';
   const page = live.pageSize;
   const sheet = { x: 0, y: 0, width: page.width, height: page.height };
+  const background = effectiveBackground(live.background, live.view.board);
   return {
     page,
-    background: effectiveBackground(live.background, live.view.board),
+    background,
     backgroundImage: options.backgroundImage,
+    ground: groundOf(background.paper, options.imageRect, options.imageTone),
     layers: live.layers,
     strokes: live.strokes,
     generation: live.generation,
@@ -399,6 +399,12 @@ interface Rings {
   halo: Float32Array[];
   gap: Float32Array[];
   hole: Float32Array[];
+}
+
+/** The highlight of a chosen stroke, and what is under the stroke. */
+interface Ringed {
+  ring: Rings;
+  under: GroundZone;
 }
 
 function contoursBounds(contours: readonly Float32Array[]): Rect | null {
@@ -508,18 +514,19 @@ export class LiveRenderer {
   }
 
   /** Draws a finished stroke on the cache. */
-  private drawOnCache(ctx: Ctx2D, stroke: Stroke, dark: boolean): void {
+  private drawOnCache(ctx: Ctx2D, stroke: Stroke, ground: InkGround): void {
     const outline = this.outline(stroke);
     if (!outline) return;
     outline.onCache = this.cacheRedraw;
-    this.drawStroke(ctx, stroke, outline.contours, dark);
+    this.drawStroke(ctx, stroke, outline.contours, ground);
   }
 
-  private drawStroke(ctx: Ctx2D, stroke: Stroke, contours: readonly Float32Array[], dark: boolean): void {
+  private drawStroke(ctx: Ctx2D, stroke: Stroke, contours: readonly Float32Array[], ground: InkGround): void {
     if (contours.length === 0) return;
-    const { r, g, b, a } = stroke.color;
+    const { r, g, b, a } = strokeInk(ground, stroke);
     ctx.globalAlpha = Math.min(1, Math.max(0, (a / 255) * toolOpacity(stroke.tool)));
-    ctx.globalCompositeOperation = stroke.tool === 'highlighter' ? (dark ? 'screen' : 'multiply') : 'source-over';
+    const blend = zoneAt(ground, stroke.points[0]).dark ? 'screen' : 'multiply';
+    ctx.globalCompositeOperation = stroke.tool === 'highlighter' ? blend : 'source-over';
     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
     fillContours(ctx, contours);
     ctx.globalAlpha = 1;
@@ -547,7 +554,7 @@ export class LiveRenderer {
     const m = objectMatrix(object);
     const s = t.scale * k;
     ctx.setTransform(s * m.a, s * m.b, s * m.c, s * m.d, s * m.e + t.x * k, s * m.f + t.y * k);
-    const { r, g, b, a } = object.color;
+    const { r, g, b, a } = inkColor(scene.ground, null, object.color, objectCentre(object));
     ctx.globalAlpha = Math.min(1, Math.max(0, a / 255));
     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
     ctx.beginPath();
@@ -607,10 +614,10 @@ export class LiveRenderer {
   private redraw(ctx: Ctx2D, scene: Scene, width: number, height: number): void {
     this.cacheRedraw += 1;
     this.drawBackground(ctx, scene, width, height);
-    const dark = isDarkPaper(scene.background.paper);
+    const { ground } = scene;
     if (scene.objects.length === 0) {
       for (const stroke of drawingOrder(scene.strokes, scene.layers)) {
-        if (!this.excluded.has(stroke)) this.drawOnCache(ctx, stroke, dark);
+        if (!this.excluded.has(stroke)) this.drawOnCache(ctx, stroke, ground);
       }
     } else {
       // Each layer's strokes, then its objects (`drawItems`, the exports' order).
@@ -621,7 +628,7 @@ export class LiveRenderer {
         if (item.kind === 'object') this.drawObject(ctx, scene, scene.objects[item.index]);
         else {
           const stroke = scene.strokes[item.index];
-          if (stroke && !this.excluded.has(stroke)) this.drawOnCache(ctx, stroke, dark);
+          if (stroke && !this.excluded.has(stroke)) this.drawOnCache(ctx, stroke, ground);
         }
       }
     }
@@ -733,14 +740,13 @@ export class LiveRenderer {
 
   /** The area of the cache, drawn by the same code as a full redraw, with what crosses it. */
   private repaintArea(ctx: Ctx2D, scene: Scene, width: number, height: number, area: PixelBox, crossing: readonly Stroke[]): void {
-    const dark = isDarkPaper(scene.background.paper);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.beginPath();
     ctx.rect(area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0);
     ctx.clip();
     this.drawBackground(ctx, scene, width, height);
-    for (const stroke of crossing) this.drawOnCache(ctx, stroke, dark);
+    for (const stroke of crossing) this.drawOnCache(ctx, stroke, scene.ground);
     ctx.restore();
   }
 
@@ -759,11 +765,12 @@ export class LiveRenderer {
       scene.page.width,
       scene.page.height,
       JSON.stringify(scene.background),
+      scene.ground.key,
       JSON.stringify(scene.layers),
       scene.surround,
     ].join('|');
     const report: PaintReport = { full: false, appended: 0, currentPoints: 0, computerPoints: 0 };
-    const dark = isDarkPaper(scene.background.paper);
+    const { ground } = scene;
 
     if (!this.cache) this.cache = this.createSurface();
     const cache = this.cache;
@@ -781,7 +788,7 @@ export class LiveRenderer {
     if (repaint) {
       if (repaint.area) this.repaintArea(surface, scene, width, height, repaint.area, repaint.crossing);
       if (repaint.added.length > 0) this.pageTransform(surface, scene);
-      for (const s of repaint.added) this.drawOnCache(surface, s, dark);
+      for (const s of repaint.added) this.drawOnCache(surface, s, ground);
       this.cacheExcluded = this.excluded;
       this.noteDrawn(scene);
       report.repainted = repaint.area ? repaint.crossing.length : 0;
@@ -806,7 +813,7 @@ export class LiveRenderer {
       } else {
         this.pageTransform(surface, scene);
         for (const s of added) {
-          if (this.visible(s, scene.layers) && !this.excluded.has(s)) this.drawOnCache(surface, s, dark);
+          if (this.visible(s, scene.layers) && !this.excluded.has(s)) this.drawOnCache(surface, s, ground);
           this.topRank = Math.max(this.topRank, this.rank(s, scene.layers));
         }
         this.drawn = scene.strokes.length;
@@ -821,13 +828,13 @@ export class LiveRenderer {
     }
     if (scene.lift && this.excluded.size > 0) this.paintLift(target, scene, `${key}|${scene.generation}`, report);
     else this.paintSelection(target, scene, `${key}|${scene.generation}`, report);
-    this.paintInProgress(target, scene, dark, report);
+    this.paintInProgress(target, scene, report);
     if (scene.marks.length > 0 || scene.markCurrent) {
       this.pageTransform(target, scene);
-      for (const mark of scene.marks) this.drawStroke(target, mark, this.contours(mark), dark);
+      for (const mark of scene.marks) this.drawStroke(target, mark, this.contours(mark), ground);
       // The mark being written grows: its outline is recomputed each frame.
       if (scene.markCurrent && scene.markCurrent.points.length > 0 && this.ink) {
-        this.drawStroke(target, scene.markCurrent, this.ink.contours(scene.markCurrent), dark);
+        this.drawStroke(target, scene.markCurrent, this.ink.contours(scene.markCurrent), ground);
       }
     }
     this.overlay(target, scene);
@@ -874,7 +881,7 @@ export class LiveRenderer {
    * only finished strokes): the tablet's and the computer's in their layers' order, the lower first, the
    * tablet's first on one layer (stable sort), each only while its layer shows.
    */
-  private paintInProgress(target: Ctx2D, scene: Scene, dark: boolean, report: PaintReport): void {
+  private paintInProgress(target: Ctx2D, scene: Scene, report: PaintReport): void {
     const ink = this.ink;
     if (!ink) return;
     const drawn: { stroke: Stroke; computer: boolean }[] = [];
@@ -887,7 +894,7 @@ export class LiveRenderer {
     drawn.sort((a, b) => this.rank(a.stroke, scene.layers) - this.rank(b.stroke, scene.layers));
     this.pageTransform(target, scene);
     for (const { stroke, computer } of drawn) {
-      this.drawStroke(target, stroke, ink.contours(stroke), dark);
+      this.drawStroke(target, stroke, ink.contours(stroke), scene.ground);
       if (computer) report.computerPoints += stroke.points.length;
       else report.currentPoints = stroke.points.length;
     }
@@ -906,22 +913,20 @@ export class LiveRenderer {
     this.liftKey = '';
     const width = Math.max(1, Math.round(scene.viewport.width * scene.pixelRatio));
     const height = Math.max(1, Math.round(scene.viewport.height * scene.pixelRatio));
-    const dark = isDarkPaper(scene.background.paper);
     if (!this.selectionLayer) this.selectionLayer = this.createSurface();
     const layer = this.selectionLayer;
-    const wanted = `${key}|${dark}`;
     if (!layer) {
       // No surface (a stand-in): drawn on the frame itself, where no hole can be made: the ink goes back over the ring.
       this.pageTransform(target, scene);
-      this.drawSelection(target, scene, dark, scene.selection, { hole: false, box: true });
+      this.drawSelection(target, scene, scene.selection, { hole: false, box: true });
       for (const i of scene.selection) {
         const stroke = scene.strokes[i];
-        if (stroke && this.visible(stroke, scene.layers)) this.drawStroke(target, stroke, this.contours(stroke), dark);
+        if (stroke && this.visible(stroke, scene.layers)) this.drawStroke(target, stroke, this.contours(stroke), scene.ground);
       }
       report.selectionDrawn = true;
       return;
     }
-    if (wanted !== this.selectionKey || scene.selection !== this.selectionFor) {
+    if (key !== this.selectionKey || scene.selection !== this.selectionFor) {
       if (this.selectionSize !== `${width}x${height}`) {
         layer.resize(width, height);
         this.selectionSize = `${width}x${height}`;
@@ -929,8 +934,8 @@ export class LiveRenderer {
       layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
       layer.ctx.clearRect(0, 0, width, height);
       this.pageTransform(layer.ctx, scene);
-      this.drawSelection(layer.ctx, scene, dark, scene.selection, { hole: true, box: true });
-      this.selectionKey = wanted;
+      this.drawSelection(layer.ctx, scene, scene.selection, { hole: true, box: true });
+      this.selectionKey = key;
       this.selectionFor = scene.selection;
       report.selectionDrawn = true;
     }
@@ -963,34 +968,37 @@ export class LiveRenderer {
   private drawSelection(
     ctx: Ctx2D,
     scene: Scene,
-    dark: boolean,
     indices: readonly number[],
     { hole, box: framed }: { hole: boolean; box: boolean },
   ): void {
-    const colors = dark ? SELECTION_COLORS.dark : SELECTION_COLORS.light;
     const scale = scene.transform.scale || 1;
     const box = selectionFrame(scene.strokes, scene.layers, indices);
-    const rings: Rings[] = [];
+    const rings: Ringed[] = [];
     for (const i of indices) {
       const stroke = scene.strokes[i];
       if (!stroke || !this.visible(stroke, scene.layers)) continue;
       const ring = this.rings(stroke, scale);
-      if (ring) rings.push(ring);
+      if (ring) rings.push({ ring, under: zoneAt(scene.ground, stroke.points[0]) });
     }
     if (!box) return;
+    const colors = selectionColors(zoneUnder(scene.ground, box));
     if (framed) {
       ctx.fillStyle = colors.box;
       ctx.fillRect(box.x, box.y, box.width, box.height);
     }
-    ctx.fillStyle = colors.halo;
-    for (const ring of rings) fillContours(ctx, ring.halo);
-    const [r, g, b] = paperRgb(scene.background.paper);
-    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-    for (const ring of rings) fillContours(ctx, ring.gap);
+    for (const { ring, under } of rings) {
+      ctx.fillStyle = selectionColors(under).halo;
+      fillContours(ctx, ring.halo);
+    }
+    for (const { ring, under } of rings) {
+      const [r, g, b] = under.rgb;
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      fillContours(ctx, ring.gap);
+    }
     if (hole) {
       ctx.globalCompositeOperation = 'destination-out';
       ctx.fillStyle = '#000';
-      for (const ring of rings) fillContours(ctx, ring.hole);
+      for (const { ring } of rings) fillContours(ctx, ring.hole);
       ctx.globalCompositeOperation = 'source-over';
     }
     if (!framed) return;
@@ -1012,7 +1020,6 @@ export class LiveRenderer {
     const box = this.selectionBox(scene);
     if (!lift || !box) return;
     this.selectionFor = null;
-    const dark = isDarkPaper(scene.background.paper);
     const k = scene.pixelRatio;
     const t = scene.transform;
     const unit = t.scale * k;
@@ -1022,8 +1029,8 @@ export class LiveRenderer {
     if (!layer) {
       // No surface (a stand-in): the strokes themselves, where the drag has them (the page units go to device pixels).
       target.setTransform(unit * lift.scale, 0, 0, unit * lift.scale, unit * lift.x + originX, unit * lift.y + originY);
-      this.drawSelection(target, scene, dark, lift.indices, { hole: false, box: false });
-      this.drawLifted(target, scene, lift.indices, dark);
+      this.drawSelection(target, scene, lift.indices, { hole: false, box: false });
+      this.drawLifted(target, scene, lift.indices);
       report.liftDrawn = true;
       return;
     }
@@ -1036,14 +1043,14 @@ export class LiveRenderer {
     const x1 = Math.min(width, Math.ceil((box.x + box.width) * unit + originX) + reach);
     const y1 = Math.min(height, Math.ceil((box.y + box.height) * unit + originY) + reach);
     if (x1 <= x0 || y1 <= y0) return;
-    const wanted = `${key}|${dark}|${x0},${y0},${x1},${y1}|${lift.indices.length}`;
+    const wanted = `${key}|${x0},${y0},${x1},${y1}|${lift.indices.length}`;
     if (wanted !== this.liftKey || this.liftFor !== lift.indices) {
       layer.resize(x1 - x0, y1 - y0);
       layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
       layer.ctx.clearRect(0, 0, x1 - x0, y1 - y0);
       layer.ctx.setTransform(unit, 0, 0, unit, originX - x0, originY - y0);
-      this.drawSelection(layer.ctx, scene, dark, lift.indices, { hole: false, box: false });
-      this.drawLifted(layer.ctx, scene, lift.indices, dark);
+      this.drawSelection(layer.ctx, scene, lift.indices, { hole: false, box: false });
+      this.drawLifted(layer.ctx, scene, lift.indices);
       this.liftKey = wanted;
       this.liftFor = lift.indices;
       this.liftBox = { x0, y0, x1, y1 };
@@ -1064,18 +1071,18 @@ export class LiveRenderer {
   }
 
   /** The lifted strokes' ink, in index order, over their ring. */
-  private drawLifted(ctx: Ctx2D, scene: Scene, indices: readonly number[], dark: boolean): void {
+  private drawLifted(ctx: Ctx2D, scene: Scene, indices: readonly number[]): void {
     for (const i of indices) {
       const stroke = scene.strokes[i];
-      if (stroke && this.visible(stroke, scene.layers)) this.drawStroke(ctx, stroke, this.contours(stroke), dark);
+      if (stroke && this.visible(stroke, scene.layers)) this.drawStroke(ctx, stroke, this.contours(stroke), scene.ground);
     }
   }
 
   /** The four handles of the selection's frame `box` (page units): squares of `HANDLE_SIZE_PX` screen pixels. */
   private drawHandles(ctx: Ctx2D, scene: Scene, box: Rect): void {
-    const dark = isDarkPaper(scene.background.paper);
-    const colors = dark ? SELECTION_COLORS.dark : SELECTION_COLORS.light;
-    ctx.fillStyle = dark ? '#1b2120' : '#ffffff';
+    const under = zoneUnder(scene.ground, box);
+    const colors = selectionColors(under);
+    ctx.fillStyle = under.dark ? '#1b2120' : '#ffffff';
     ctx.strokeStyle = colors.line;
     ctx.lineWidth = 1.5;
     for (const corner of corners(box)) {
@@ -1093,7 +1100,7 @@ export class LiveRenderer {
     const lifted = lift !== null && this.excluded.size > 0;
     const shown = lifted ? transformRect(box, lift) : box;
     if (lifted) {
-      const colors = isDarkPaper(scene.background.paper) ? SELECTION_COLORS.dark : SELECTION_COLORS.light;
+      const colors = selectionColors(zoneUnder(scene.ground, shown));
       const a = pageToScreen(scene.transform, { x: shown.x, y: shown.y });
       const w = shown.width * scene.transform.scale;
       const h = shown.height * scene.transform.scale;
@@ -1110,7 +1117,7 @@ export class LiveRenderer {
 
   /** The lasso being drawn, in screen pixels. */
   private drawLasso(ctx: Ctx2D, scene: Scene, lasso: readonly Vec[]): void {
-    const colors = isDarkPaper(scene.background.paper) ? SELECTION_COLORS.dark : SELECTION_COLORS.light;
+    const colors = selectionColors(zoneAt(scene.ground, lasso[0]));
     ctx.beginPath();
     lasso.forEach((p, i) => {
       const at = pageToScreen(scene.transform, p);
@@ -1153,7 +1160,7 @@ export class LiveRenderer {
     }
     if (scene.eraser) {
       const at = pageToScreen(scene.transform, scene.eraser);
-      ctx.strokeStyle = isDarkPaper(scene.background.paper) ? ERASER_RING_DARK : ERASER_RING;
+      ctx.strokeStyle = zoneAt(scene.ground, scene.eraser).dark ? ERASER_RING_DARK : ERASER_RING;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(at.x, at.y, ERASER_RING_PX, 0, Math.PI * 2);

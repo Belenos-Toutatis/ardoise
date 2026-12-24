@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { PaperPicture } from './ink-ground';
 import { UNHANDLED, freshStamp, mockLibrary, mockOnLibraryChanged, resetMockLibrary, sameStamp } from './mock-data';
 import { mockNarrationInvoke, mockNarrationOf, resetMockNarration, setMockNarration } from './mock-narration';
 import { backgroundDataUrl, mockNotesInvoke } from './mock-notes';
@@ -60,11 +61,12 @@ describe('editor commands in the browser stand-in', () => {
 
   it('renders backgrounds as SVG data URLs with the paper and template', () => {
     const page = { width: 29700, height: 21600 };
-    const url = mockNotesInvoke('render_background', {
+    const { url, tone } = mockNotesInvoke('render_background', {
       page,
       background: { paper: 'cream', template: 'seyes', texture: false },
       widthPx: 1024,
-    }) as string;
+    }) as PaperPicture;
+    expect(tone).toBeNull();
     expect(url.startsWith('data:image/svg+xml')).toBe(true);
     const svg = decode(url);
     expect(svg).toContain('width="1024"');

@@ -15,13 +15,14 @@
    * `data-page` (`n/N`), `data-full-redraws` and `data-partial-redraws` (`lib/perf.ts`) and, since M17, the ones the
    * journeys read in the projected windows: `data-drawn` (strokes drawn: visible layers only, the one in progress
    * included), `data-paper` (`white|cream|kraft|slate|custom`: the effective paper, slate under the blackboard),
-   * `data-template`, `data-image` (the page's image name, empty without one), `data-paper-ready` (`true` once the
+   * `data-template`, `data-image` (the name of the image shown, empty without one and under the blackboard, which hides it), `data-paper-ready` (`true` once the
    * picture of the current paper is drawn), `data-zoom` (the view's zoom).
    *
-   * The paper (M17): keyed on the page, the effective background, the image's placement and the key of its pixels
+   * The paper (M17): keyed on the page, the effective background, the placement of the image shown and the key of its pixels
    * (`LiveState.imagePixels`), so that another file placed alike is drawn again; rendered by `paper` when the window
    * has its own way (the editor's projection window renders its staged pixels), else by `live_page_background` for a
-   * page with an image and `render_background` for the others. `interactive` false (the editor's projection window)
+   * page with an image and `render_background` for the others, the page's under the blackboard included. With an image,
+   * the mean colour of the picture where the image is, is the ground of the ink written there (`lib/ink-ground.ts`). `interactive` false (the editor's projection window)
    * shows the page and nothing else: no marks, no pinch, no wheel; the pointer only wakes the window's cursor.
    *
    * Pen and touch (docs/design/tablet-live-classroom.md, "M8: pen and touch"). `preview`: a
@@ -66,6 +67,7 @@
   import { onLayer } from '../../lib/editor/hit';
   import { PenPresence, TouchGestures, inkPressure, pointerKind, type PointerKind, type TouchAction } from '../../lib/gestures';
   import type { Ink, InkPoint } from '../../lib/ink';
+  import { effectiveBackground, effectiveImage, groundOf, zoneAt, type PaperPicture, type Rgb } from '../../lib/ink-ground';
   import { wallClock, type LatencyRecorder, type PendingSample } from '../../lib/latency';
   import type { ComputerSample, LiveViewState } from '../../lib/live';
   import type { LiveComputer } from '../../lib/live-computer';
@@ -73,8 +75,6 @@
     LiveRenderer,
     backgroundPixels,
     buildScene,
-    effectiveBackground,
-    isDarkPaper,
     sceneTransform,
     type Ctx2D,
     type Surface,
@@ -178,11 +178,11 @@
      */
     interactive?: boolean;
     /**
-     * Renders the paper (PNG data URL) of `page` with `background`, `widthPx` wide. Default: `live_page_background`
+     * Renders the paper of `page` with `background`, `widthPx` wide. Default: `live_page_background`
      * for a page with an image, else `render_background`. The editor's projection window passes
      * `api.renderBackground` with the editor's staged pixels.
      */
-    paper?: (page: PageSize, background: Background, widthPx: number) => Promise<string>;
+    paper?: (page: PageSize, background: Background, widthPx: number) => Promise<PaperPicture>;
   } = $props();
 
   /** jsdom (tests) has no layout: a nominal size. */
@@ -198,6 +198,13 @@
   let dragging = $state(false);
   /** The rendered paper once loaded, and what it was rendered for. */
   let backgroundImage: HTMLImageElement | null = null;
+  /**
+   * The mean colour of the paper's picture where the page's image is, and which image it is of (the note and the key of
+   * its pixels); null: the ink goes by the paper's colour everywhere. The same image drawn again (moved, another
+   * opacity, shown again after the blackboard) keeps it until its new picture is there.
+   */
+  let imageTone: Rgb | null = null;
+  let imageToneFor = '';
   let backgroundFor = '';
   /** The picture of the current paper is drawn (`data-paper-ready`); false from a change of paper until its picture shows. */
   let paperReady = $state(false);
@@ -254,8 +261,9 @@
   /** The preview of a move is kept at most this long (ms) once the call is answered, waiting for the page's event. */
   const HELD_MS = 2000;
 
-  /** The paper shown: the page's own, slate under the blackboard. */
+  /** The paper shown: the page's own, slate under the blackboard, which hides the page's image. */
   const shown = $derived(effectiveBackground(live.background, live.view.board));
+  const shownImage = $derived(effectiveImage(live.pageImage, live.view.board));
   const paperName = $derived(typeof shown.paper === 'string' ? shown.paper : 'custom');
   /** Strokes drawn: those of visible layers, the ones in progress included (`data-drawn`). */
   const drawn = $derived.by(() => {
@@ -330,6 +338,8 @@
         pixelRatio,
         aspect,
         backgroundImage,
+        imageRect: shownImage?.rect,
+        imageTone,
         marks,
         markCurrent,
         selection,
@@ -468,11 +478,12 @@
 
   // The paper, rendered by Rust at the width the zoom needs (re-rendered when it doubles). The
   // picture covers the whole page and goes under the strokes in page coordinates: the image of a
-  // resumed sheet, placed by Rust as in the editor, is aligned with them at every zoom.
+  // resumed sheet, placed by Rust as in the editor, is aligned with them at every zoom. The blackboard hides that image
+  // (`docs/questions.md` Q29): the picture is then the slate's.
   $effect(() => {
     const page = live.pageSize;
-    const background = effectiveBackground(live.background, live.view.board);
-    const sheetImage = live.pageImage;
+    const background = shown;
+    const sheetImage = shownImage;
     const pixelsKey = live.imagePixels?.key ?? '';
     const render = paper;
     const transform = sceneTransform({ pageSize: page, view: live.view }, { mode, viewport: size });
@@ -485,6 +496,11 @@
     // Another paper: the old image must not show meanwhile (the paper colour does).
     if (!backgroundFor.startsWith(paperKey + '@')) {
       backgroundImage = null;
+      const imageKey = `${live.noteId}|${pixelsKey}`;
+      if (sheetImage && imageKey !== imageToneFor) {
+        imageTone = null;
+        imageToneFor = imageKey;
+      }
       paperReady = false;
       schedule();
     }
@@ -497,12 +513,14 @@
         ? api.livePageBackground(live.pageIndex, page, background, widthPx)
         : api.renderBackground(page, background, widthPx);
     rendered
-      .then((url) => {
+      .then(({ url, tone }) => {
         if (!current() || typeof Image === 'undefined') return;
         const image = new Image();
         const show = () => {
           if (!current()) return;
           backgroundImage = image;
+          // The slate of the blackboard leaves the tone of the image it hides, which shows again after it.
+          if (sheetImage) imageTone = tone;
           paperReady = true;
           schedule();
         };
@@ -515,7 +533,10 @@
         image.src = url;
       })
       .catch(() => {
-        // The paper colour stays; writing still shows.
+        // The paper colour stays, and the ink goes by it; writing still shows.
+        if (!current() || !sheetImage || backgroundImage) return;
+        imageTone = null;
+        schedule();
       });
   });
 
@@ -619,7 +640,7 @@
       setMarks(eraseMarks(marks, [p], MARK_ERASER_PX / scale));
       return;
     }
-    const dark = isDarkPaper(effectiveBackground(live.background, live.view.board).paper);
+    const { dark } = zoneAt(groundOf(shown.paper, shownImage?.rect, imageTone), p);
     markDrag = { id, kind: 'write', t0: e.timeStamp };
     markCurrent = newMark(markStyle(dark), sample(e, kind, p, e.timeStamp), scale);
     onmarkschange?.(marks, markCurrent);
@@ -1077,7 +1098,7 @@
     data-drawn={drawn}
     data-paper={paperName}
     data-template={shown.template}
-    data-image={live.pageImage?.name ?? ''}
+    data-image={shownImage?.name ?? ''}
     data-paper-ready={paperReady}
     data-zoom={live.view.zoom}
     {onpointerdown}

@@ -20,6 +20,7 @@
   import { resolveLocale } from '../../lib/i18n-core';
   import { setLocale, t } from '../../lib/i18n.svelte';
   import { loadInk, type Ink } from '../../lib/ink';
+  import type { PaperPicture } from '../../lib/ink-ground';
   import { LatencyRecorder, exposeLatency } from '../../lib/latency';
   import { LiveState, subscribeLive } from '../../lib/live-state.svelte';
   import type { Background, PageSize } from '../../lib/note';
@@ -67,7 +68,7 @@
   });
 
   /** The paper of the editor's page: its staged pixels when it has an image and they are staged (read in the canvas's effect). */
-  function paper(page: PageSize, background: Background, widthPx: number): Promise<string> {
+  function paper(page: PageSize, background: Background, widthPx: number): Promise<PaperPicture> {
     const image = live.pageImage;
     const pixels = live.imagePixels;
     return api.renderBackground(page, background, widthPx, image && pixels ? { image, key: pixels.key } : undefined);

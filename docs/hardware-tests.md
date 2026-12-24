@@ -883,6 +883,8 @@ Ces corrections n'ont été vérifiées qu'avec des simulateurs et des tests aut
 8. **Stylet, paume et bouton du stylet** (PC tactile). Poser la paume puis écrire : le trait part. Tracer un lasso avec le bouton du stylet, lever la pointe avant de lâcher le bouton : la sélection reste.
 9. **Téléphone de la classe.** Partager, ouvrir la page sur un téléphone, le mettre en veille une minute, changer de page sur le PC, réveiller le téléphone : la page à jour arrive en quelques secondes. Changer le PC de réseau : le panneau de partage affiche la nouvelle adresse.
 10. **Petit écran** (ou échelle à 150 %) : la fenêtre d'Ardoise s'ouvre entière, sans passer sous la barre des tâches.
+11. **Fiche, tableau noir et craie au vidéoprojecteur.** Mode direct, mettre une fiche (PDF) en fond, écrire un mot au stylo, presser `B` : l'ardoise est vide de fiche, la craie se lit partout. Écrire à la craie, presser `B` : la fiche revient et la craie est noire. Regarder la projection et un téléphone du partage : même chose. Imprimer la note sans le fond : la craie sort en noir.
+12. **Son coupé avec sa note.** Une leçon d'au moins dix minutes avec une narration : l'ouvrir, **Découper**, **À un instant**, **Couper aussi le son**, 2 secondes. Écouter la fin du premier son et le début du second : aucune parole ne manque, aucun craquement à la coupure, et l'écriture suit la voix dans les deux notes. Exporter la seconde en MP4 avec le son et l'écouter aussi.
 
 À me signaler : le numéro du point, ce qui était attendu et ce qui s'est passé, et le fichier du dossier `_ardoise\diagnostics\` pour les points 5 à 7.
 

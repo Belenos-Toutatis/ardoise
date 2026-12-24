@@ -30,6 +30,35 @@
     "emptyHint": "Pages from your tablet will appear here after the first sync."
   },
   "library": {
+    "keys": {
+      "button": "Shortcuts",
+      "tooltip": "The library's keyboard shortcuts (“?” key)",
+      "title": "Library shortcuts",
+      "typing": "In a text field, keys type; these still act: Ctrl + F, Ctrl + N, Ctrl + P, F1, Ctrl + Q and the keys that close the panel (in the search field, Esc clears it first).",
+      "list": {
+        "find": "Go to the search field",
+        "clearSearch": "In the search field: clear it",
+        "newNote": "New note",
+        "open": "Open the card's note",
+        "print": "Print the selected notes; with no selection, the binder shown",
+        "navigate": "Move from card to card",
+        "toggle": "Select or deselect the card",
+        "range": "Select a range of notes, up to the card",
+        "extend": "Extend the selection while moving",
+        "clicks": "Add or remove a note; select a range",
+        "selectAll": "Select all the notes",
+        "deselect": "Deselect all",
+        "rename": "Rename the note (Enter keeps, Esc drops)",
+        "trash": "Move the note, or the selection, to the trash",
+        "move": "Binder sorted by “Binder order”: move the card, or the selection",
+        "undo": "Undo the last action",
+        "cardMenu": "Open the card's menu",
+        "help": "Show this list",
+        "close": "Close the open window, or the Settings, Tablet or Diagnostic panel (not during a tablet test)",
+        "guide": "Open the user guide",
+        "quit": "Quit Ardoise"
+      }
+    },
     "quitBusy": {
       "title": "A task is under way",
       "message": "If you quit Ardoise now, it stops before the end.",
@@ -1562,6 +1591,22 @@
       "titleZone": "{title} (excerpt)",
       "dirtyHint": "Your unsaved changes will be saved along with the split.",
       "narration": "The narration stays here in full: the new note will have none.",
+      "sound": {
+        "label": "What happens to the sound",
+        "whole": "Leave the sound whole here",
+        "cut": "Cut the sound too",
+        "overlap": "Words kept on each side of the cut",
+        "overlapNone": "None: the sound is cut clean",
+        "seconds": {
+          "one": "{count} second",
+          "other": "{count} seconds"
+        },
+        "parts": "This note will keep {kept} of sound and the new one will have {moved}, including {shared} in both around the cut.",
+        "partsApart": "This note will keep {kept} of sound and the new one will have {moved}.",
+        "allHere": "The sound ends before the cut: it stays here in full, the new note will have none.",
+        "allMoved": "The sound starts after the cut: it goes to the new note in full, none stays here.",
+        "waits": "Save the note first: its new sound is not in it yet."
+      },
       "error": "Couldn't split the note: {message}",
       "confirm": "Split",
       "running": "Splitting…",
@@ -1675,6 +1720,10 @@
       "live": "Live mode shortcuts",
       "replay": "During a replay",
       "presentation": "In the projected window",
+      "open": "Open and create",
+      "select": "Select",
+      "organise": "Organise",
+      "windows": "Windows",
       "typingEditor": "They do nothing while you type in a text field, except F1, Ctrl + S, Ctrl + W, Ctrl + F4 and Ctrl + Q.",
       "typingLive": "They do nothing while you type in a text field, except F1, Ctrl + W, Ctrl + F4 and Ctrl + Q. Space turns the page even when a button has the focus."
     }
@@ -1694,7 +1743,13 @@
       "ctrl": "Ctrl",
       "shift": "Shift",
       "alt": "Alt",
-      "shiftArrows": "Shift + arrows"
+      "shiftArrows": "Shift + arrows",
+      "enter": "Enter",
+      "home": "Home",
+      "end": "End",
+      "shiftArrowsEnds": "Shift + arrows, Shift + Home or End",
+      "clicks": "Ctrl + click, Shift + click",
+      "menuKey": "Menu key, Shift + F10"
     }
   },
   "layers": {
@@ -1954,9 +2009,9 @@
       "svg": "Unchecked: only the ink is exported, without paper.",
       "pdf": "Unchecked: only the ink is exported, without paper."
     },
-    "lightInk": {
-      "one": "The light ink of a note on dark paper will not be visible on a white background. Tick “Include the background” to keep it visible.",
-      "other": "The light ink of {count} notes on dark paper will not be visible on a white background. Tick “Include the background” to keep it visible."
+    "whiteInk": {
+      "one": "Without the background, the white ink of a note comes out in black. The note itself does not change.",
+      "other": "Without the background, the white ink of {count} notes comes out in black. The notes themselves do not change."
     },
     "layers": {
       "legend": "Layers",
@@ -1997,9 +2052,9 @@
     "options": "Settings",
     "background": "Print the background (paper, lines, texture, background image)",
     "backgroundHint": "Unchecked: only the writing is printed, on white paper.",
-    "lightInk": {
-      "one": "The light ink of a note on dark paper will not be visible on the white sheet. Tick “Print the background” to keep it visible.",
-      "other": "The light ink of {count} notes on dark paper will not be visible on the white sheet. Tick “Print the background” to keep it visible."
+    "whiteInk": {
+      "one": "Without the background, the white ink of a note is printed in black. The note itself does not change.",
+      "other": "Without the background, the white ink of {count} notes is printed in black. The notes themselves do not change."
     },
     "fit": "Size on the sheet",
     "fitActual": "Real size (reduced only if the note is larger than the sheet)",
@@ -2445,7 +2500,8 @@
       "back": "To go back, choose the previous setting again: Ctrl+Z only undoes what the computer writes."
     },
     "background": {
-      "help": "Under the writing of the current page: a worksheet or a document to fill in front of the class. The next page has no image."
+      "help": "Under the writing of the current page: a worksheet or a document to fill in front of the class. The next page has no image.",
+      "board": "Blackboard on: the image is hidden and comes back when it is turned off (B). It can already be changed."
     },
     "xiaomi": {
       "label": "Xiaomi tablet position",

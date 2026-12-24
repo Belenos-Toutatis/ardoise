@@ -7,8 +7,9 @@
  * - the viewer, a page opened in a browser on another PC (`viewer.html`), which receives the
  *   `ShareMessage`s of the event stream `/events`. It never imports `api.ts` nor Tauri.
  */
+import type { Rgb } from './ink-ground';
 import type { LiveBatch } from './live';
-import type { Background, Layer, Note, PageObject, PageSize, Stroke } from './note';
+import type { Background, ImageRect, Layer, Note, PageObject, PageSize, Stroke } from './note';
 
 // --- App side --------------------------------------------------------------------------------
 
@@ -94,6 +95,8 @@ export interface SharedPage {
   strokes: Stroke[];
   /** The text frames of the layers that show (`share/page.rs`); absent: none. */
   objects?: PageObject[];
+  /** Where the picture of the paper (`background` of the message) holds an image; absent: nowhere. */
+  paperImage?: ImageRect;
 }
 
 /** One message of `/events` (the `data:` of one Server-Sent Event, JSON). */
@@ -110,15 +113,17 @@ export type ShareMessage =
    * The paper of a live page that is not plain (a resumed sheet) can be fetched at `/paper/<key>`,
    * apart from this stream, for it may weigh megabytes; it is drawn under the strokes while the
    * page's snapshot asks for this `key` (`LiveSnapshot.paperKey`). `version` names its bytes: the
-   * same version is the picture already fetched.
+   * same version is the picture already fetched. `tone`: its mean colour where it holds the page's image
+   * (`PaperPicture.tone`); absent: nowhere, or under an image too faint to count.
    */
-  | { type: 'livePaper'; key: string; version: string }
+  | { type: 'livePaper'; key: string; version: string; tone?: Rgb }
   /**
    * The whole page of the note open in the editor; `background`: PNG data URL of the paper, null
    * for plain paper, absent when the paper is the one already shown (a stroke erased, an undo:
-   * the picture, which may weigh megabytes, is sent only when it changes).
+   * the picture, which may weigh megabytes, is sent only when it changes). `tone` goes with it
+   * (`PaperPicture.tone`).
    */
-  | { type: 'note'; page: SharedPage; background?: string | null }
+  | { type: 'note'; page: SharedPage; background?: string | null; tone?: Rgb | null }
   /** Strokes added at the end of the page last sent. */
   | { type: 'noteStrokes'; strokes: Stroke[] }
   /** The image is frozen (`true`) or follows again (`false`). */

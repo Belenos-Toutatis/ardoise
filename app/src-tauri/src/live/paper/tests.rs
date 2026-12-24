@@ -12,7 +12,9 @@ use ardoise_core::settings::{LiveButton, Orientation};
 use ardoise_device::pages::oriented_size;
 use ardoise_device::transport::TabletKind;
 use ardoise_proto::live::LiveRecord;
-use ardoise_render::{NoteView, Picture, RenderOptions, decode_png, encode_png, render_note};
+use ardoise_render::{
+    Image, NoteView, Picture, RenderOptions, decode_png, encode_png, render_note,
+};
 
 use super::super::hub::{LiveError, LiveHub};
 use super::super::model::{LiveCommandKind, LiveEvent, LiveSessionState, LiveStyle, LiveViewState};
@@ -536,7 +538,9 @@ fn the_snapshot_tells_the_windows_the_own_paper_and_the_pixels_as_live_ts_reads_
     board(&mut session, true);
     let value = serde_json::to_value(session.snapshot()).unwrap();
     assert_eq!(value["pagePaper"], "kraft");
-    assert_eq!(value["page"]["background"]["paper"], "slate");
+    // The windows draw slate for `view.board`, whatever the page's paper.
+    assert_eq!(value["view"]["board"], true);
+    assert_eq!(value["page"]["background"]["paper"], "kraft");
     assert_eq!(
         value["imagePixels"],
         serde_json::json!({ "key": pixels.key, "width": 40, "height": 20 })
@@ -546,6 +550,8 @@ fn the_snapshot_tells_the_windows_the_own_paper_and_the_pixels_as_live_ts_reads_
         .unwrap();
     let value = serde_json::to_value(session.snapshot()).unwrap();
     assert_eq!(value["imagePixels"], serde_json::Value::Null);
+    assert_eq!(value["pagePaper"], "kraft");
+    assert_eq!(value["page"]["background"]["paper"], "slate");
 }
 
 // --- The image of the page on screen --------------------------------------------------------------
@@ -1217,6 +1223,12 @@ fn a_page_that_cannot_be_written_is_backed_up_with_its_image() {
     let image = placed("fiche.png", A5, (40, 20), ImageFit::Contain);
     hub.change_page_image(0, set_op(&key, &image), &staging)
         .unwrap();
+    // Under the blackboard too, the copy is the page: its image on its own paper.
+    let view = LiveViewState {
+        board: true,
+        ..hub.snapshot().view
+    };
+    hub.set_view(view).unwrap();
     assert!(hub.stop().is_err());
     let copies = hub.back_up_unsaved(&dir.path().join("live-backup"));
     break_folder(&hub, &root, false);
@@ -1225,7 +1237,178 @@ fn a_page_that_cannot_be_written_is_backed_up_with_its_image() {
     let file = ardoise_core::format::read_note(path).unwrap();
     assert_eq!(file.background.as_ref(), Some(&member));
     assert_eq!(file.note.background_image.as_ref(), Some(&image));
+    assert_eq!(file.note.background.paper, Paper::White);
     assert!(shows_the_halves(file.thumbnail.as_ref().unwrap()));
+}
+
+/// The member of an A4 portrait page of one `grey`.
+fn worksheet(grey: u8) -> (BackgroundFile, (u32, u32)) {
+    let (width, height) = (50, 71);
+    let image = Image {
+        width,
+        height,
+        pixels: [grey, grey, grey, 255].repeat((width * height) as usize),
+    };
+    let member = BackgroundFile {
+        extension: "png".to_owned(),
+        bytes: encode_png(&image).unwrap(),
+    };
+    (member, (width, height))
+}
+
+/// The darkest and the lightest pixel of `thumbnail` where `stroke(_, x, 100)` wrote on an A5 page.
+fn seen_at(thumbnail: &Image, x: u32) -> (u8, u8) {
+    let px = |units: u32| units * thumbnail.width / A5.width;
+    let greys: Vec<u8> = (px(800)..px(1700))
+        .flat_map(|py| (px(x)..px(x + 1000)).map(move |px| (px, py)))
+        .map(|(px, py)| thumbnail.pixel(px, py).unwrap()[1])
+        .collect();
+    (*greys.iter().min().unwrap(), *greys.iter().max().unwrap())
+}
+
+/// The blackboard over a worksheet placed as the import places it, half of the page left uncovered
+/// (`docs/questions.md` Q29): hidden on screen, the image stays the page's, which is saved with it
+/// and with its own paper, so that the ink written in the margin before stays readable. The chalk is
+/// white in the file, and drawn black wherever the page is light.
+#[test]
+fn a_page_finished_on_the_blackboard_keeps_its_worksheet_and_its_paper() {
+    const MARGIN: u16 = 1500;
+    const SHEET: u16 = 9000;
+    let (_dir, library) = library();
+    let hub = LiveHub::new(config());
+    let staging = Staging::default();
+    let mut sink = start(&hub, options(&library, fixed(LiveButton::NewPage)));
+    let (member, pixels) = worksheet(180);
+    let place = |page: usize| {
+        let key = staging.put(Staged {
+            file: member.clone(),
+            width: pixels.0,
+            height: pixels.1,
+        });
+        let image = placed("fiche.pdf", A5, pixels, ImageFit::Contain);
+        assert!(image.rect.x > 4000.0 && image.rect.contains([9000.0, 1000.0]));
+        hub.change_page_image(page, set_op(&key, &image), &staging)
+            .unwrap();
+        image
+    };
+    let board = |on| {
+        let view = LiveViewState {
+            board: on,
+            ..hub.snapshot().view
+        };
+        hub.set_view(view).unwrap();
+    };
+    // Written in the margin with the usual pen, then the blackboard, then the worksheet, chosen
+    // under it, and chalk everywhere.
+    stroke(&mut sink, 3000, 50);
+    board(true);
+    assert_eq!(hub.snapshot().page.background.paper, Paper::Slate);
+    let image = place(0);
+    let snapshot = hub.snapshot();
+    assert_eq!(snapshot.page.background.paper, Paper::White, "its own");
+    assert_eq!(snapshot.page_paper, Paper::White);
+    stroke(&mut sink, MARGIN, 100);
+    stroke(&mut sink, SHEET, 100);
+    // The next page, made on the blackboard, gets a worksheet too: its own paper is the first one's.
+    hub.command(LiveCommandKind::NextPage).unwrap();
+    assert_eq!(hub.snapshot().page.background.paper, Paper::Slate);
+    place(1);
+    stroke(&mut sink, MARGIN, 100);
+    stroke(&mut sink, SHEET, 100);
+    hub.stop().unwrap();
+
+    let mut files: Vec<_> = notes_in(&library)
+        .iter()
+        .map(|path| library.read(path).unwrap().file)
+        .collect();
+    files.sort_by_key(|file| std::cmp::Reverse(file.note.strokes.len()));
+    let [first, second] = &files[..] else {
+        panic!("{} notes", files.len());
+    };
+    let chalk = LiveStyle::chalk();
+    for (file, own) in [(first, 1), (second, 0)] {
+        assert_eq!(file.note.background.paper, Paper::White);
+        assert_eq!(file.note.background_image.as_ref(), Some(&image));
+        assert_eq!(file.background.as_ref(), Some(&member));
+        assert_eq!(file.note.strokes.len(), own + 2);
+        for stroke in &file.note.strokes[own..] {
+            assert_eq!((stroke.tool, stroke.color), (chalk.tool, chalk.color));
+        }
+        let thumbnail = decode_png(file.thumbnail.as_ref().unwrap()).unwrap();
+        let (darkest, lightest) = seen_at(&thumbnail, SHEET.into());
+        assert!(darkest < 120 && lightest <= 185, "black on the grey sheet");
+        let (darkest, lightest) = seen_at(&thumbnail, MARGIN.into());
+        assert!(darkest < 160 && lightest == 255, "black on white");
+    }
+}
+
+/// What the note's paper is under the blackboard, as its image comes and goes and its paper is chosen.
+#[test]
+fn an_image_keeps_the_pages_own_paper_under_the_blackboard() {
+    let (member, pixels) = worksheet(250);
+    let sheet = Arc::new(PageImage::of_member(&member).unwrap());
+    let image = placed("fiche.pdf", A5, pixels, ImageFit::Contain);
+    let paper = |session: &LiveSession| {
+        let snapshot = session.snapshot();
+        (snapshot.page.background.paper, snapshot.page_paper)
+    };
+    let mut out = Vec::new();
+    let mut session = running();
+    session
+        .set_page_paper(0, seyes(Paper::Cream), &mut out)
+        .unwrap();
+    set_image(&mut session, image.clone(), sheet.clone());
+    let version = session.pages()[0].version;
+    // The blackboard pressed twice in front of it: nothing to write.
+    board(&mut session, true);
+    assert_eq!(paper(&session), (Paper::Cream, Paper::Cream));
+    board(&mut session, false);
+    board(&mut session, true);
+    assert_eq!(session.pages()[0].version, version);
+    // Chalk does not change it; a paper chosen meanwhile does, at once.
+    write_at(&mut session, 1500, 3000, T0);
+    assert_eq!(paper(&session), (Paper::Cream, Paper::Cream));
+    session
+        .set_page_paper(0, seyes(Paper::Kraft), &mut out)
+        .unwrap();
+    assert_eq!(paper(&session), (Paper::Kraft, Paper::Kraft));
+    // Without its image, the chalk needs its slate, until the blackboard is off.
+    session
+        .set_page_image(0, ImageChange::Remove, &mut out)
+        .unwrap();
+    assert_eq!(paper(&session), (Paper::Slate, Paper::Kraft));
+    set_image(&mut session, image.clone(), sheet.clone());
+    assert_eq!(paper(&session), (Paper::Kraft, Paper::Kraft));
+    board(&mut session, false);
+    assert_eq!(paper(&session), (Paper::Kraft, Paper::Kraft));
+
+    // The next page takes that paper, under the blackboard too, and gives it back.
+    board(&mut session, true);
+    command(&mut session, LiveCommandKind::NextPage);
+    assert_eq!(paper(&session), (Paper::Slate, Paper::Kraft));
+    // Made on the blackboard, it keeps its own paper with an image as any page does, written on or
+    // not, and is slate again without it.
+    set_image(&mut session, image.clone(), sheet.clone());
+    assert_eq!(paper(&session), (Paper::Kraft, Paper::Kraft));
+    write_at(&mut session, 1500, 3000, T0 + 1000.0);
+    assert_eq!(paper(&session), (Paper::Kraft, Paper::Kraft));
+    session
+        .set_page_image(1, ImageChange::Remove, &mut out)
+        .unwrap();
+    assert_eq!(paper(&session), (Paper::Slate, Paper::Kraft));
+    set_image(&mut session, image.clone(), sheet.clone());
+    board(&mut session, false);
+    assert_eq!(paper(&session), (Paper::Kraft, Paper::Kraft));
+
+    // The very first page of a session started on the blackboard has white under it.
+    let view = LiveViewState {
+        board: true,
+        ..LiveViewState::whole(A5)
+    };
+    let mut session = LiveSession::new(1, A5, LiveStyle::chalk(), view, true, T0 as i64);
+    assert_eq!(paper(&session), (Paper::Slate, Paper::White));
+    set_image(&mut session, image, sheet);
+    assert_eq!(paper(&session), (Paper::White, Paper::White));
 }
 
 /// The pictures the windows get for the page (`live_page_background`) show its image.
@@ -1239,9 +1422,11 @@ fn the_windows_draw_the_image_of_any_page_that_has_one() {
     let image = placed("fiche.png", A5, (40, 20), ImageFit::Stretch);
     hub.change_page_image(0, set_op(&key, &image), &staging)
         .unwrap();
-    let url = crate::live::page_background_url(hub.page_image(0), A5, Background::default(), 400)
-        .unwrap();
-    let png = crate::thumbnails::tests::png_of(&url);
+    let picture =
+        crate::live::page_background(hub.page_image(0), A5, Background::default(), 400).unwrap();
+    // Half red, half blue.
+    assert_eq!(picture.tone, Some([125, 35, 125]));
+    let png = crate::thumbnails::tests::png_of(&picture.url);
     assert!(shows_the_halves(&png));
     // The same scene as the editor draws it.
     let picture = Picture::decode(member(40, 20).bytes).unwrap();

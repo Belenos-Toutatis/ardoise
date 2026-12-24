@@ -4,12 +4,14 @@ import { api } from './api';
 import { hline, note } from './editor/test-fixtures';
 import { freshStamp, mockLibrary, mockOnLibraryChanged, resetMockLibrary } from './mock-data';
 import { checkAutoExport, exportedPaths, mergeNotesLogic, mockClipboard, mockExport } from './mock-export';
+import { mockNarrationOf, resetMockNarration, setMockNarration } from './mock-narration';
 import type { ExportOptions, Note } from './note';
 
 const OPTIONS: ExportOptions = { dpi: 150, background: true, quality: 90, pdfPage: 'actual' };
 
 beforeEach(() => {
   resetMockLibrary();
+  resetMockNarration();
 });
 
 afterEach(() => {
@@ -186,6 +188,30 @@ describe('mock split', () => {
     expect(result.created.title).toBe('Suite: a/b "c"?');
     expect(mockLibrary().notes.get(result.created.path)!.note.title).toBe('Suite: a/b "c"?');
     expect(result.created.fileName).toBe("2026-10-20 Suite- a-b 'c'.ardoise");
+  });
+
+  it('shares the narration when asked, in the time it was recorded in', async () => {
+    // Two strokes of 60 samples, 5 ms apart, both from 0: cut at 150 ms, the new note begins there.
+    const { path, note, stamp } = await open('Cours de physique');
+    setMockNarration(path, { durationMs: 1000, base: 'note', speed: 1, maxPauseMs: null, startMs: 50 });
+    const inNoteTime = await api.splitNote(path, note, stamp, { kind: 'time', at: 150, soundOverlapMs: 20 }, 'Suite');
+    expect(mockNarrationOf(path)).toMatchObject({ base: 'note', startMs: 50, durationMs: 120 });
+    expect(mockNarrationOf(inNoteTime.created.path)).toMatchObject({ base: 'note', startMs: -20, durationMs: 920 });
+
+    // Twice as fast: note time 150 is replay 75.
+    resetMockLibrary();
+    const again = await open('Cours de physique');
+    setMockNarration(path, { durationMs: 1000, base: 'replay', speed: 2, maxPauseMs: null, startMs: 0 });
+    const inReplay = await api.splitNote(path, again.note, again.stamp, { kind: 'time', at: 150, soundOverlapMs: 20 }, 'Suite');
+    expect(mockNarrationOf(path)).toMatchObject({ base: 'replay', speed: 2, startMs: 0, durationMs: 95 });
+    expect(mockNarrationOf(inReplay.created.path)).toMatchObject({ base: 'replay', speed: 2, startMs: -20, durationMs: 945 });
+  });
+
+  it('refuses to cut the sound of a note without one', async () => {
+    const { path, note, stamp } = await open('Cours de physique');
+    const before = mockLibrary().notes.size;
+    expect(await code(api.splitNote(path, note, stamp, { kind: 'time', at: 150, soundOverlapMs: 0 }, 'X'))).toBe('noNarration');
+    expect(mockLibrary().notes.size).toBe(before);
   });
 
   it('splits the editor note, not the stored one: unsaved changes are saved with the cut', async () => {

@@ -69,8 +69,7 @@ pub use pen::ComputerPenInput;
 
 use self::paper::PageImage;
 use crate::narration::{self, FinishedLive, NarrationRuntime, NarrationSaved};
-use crate::notes::background_png;
-use crate::thumbnails::png_data_url;
+use crate::notes::{PaperPicture, draw_background};
 
 /// The live session of the running app.
 pub struct LiveRuntime {
@@ -759,7 +758,8 @@ pub async fn live_command(
 /// page's (`paper::PageImage`), not in the editor's staging area, which the editor empties when it
 /// closes. The page's strokes and the tablet's input never wait for it: the hub's lock is held only
 /// to find the pixels, and the windows load the picture apart from the strokes (they ask again when
-/// the snapshot's `imagePixels.key` changes).
+/// the snapshot's `imagePixels.key` changes). Not asked while the blackboard is on, which hides the
+/// image (`docs/questions.md` Q29): the windows then draw slate with `render_background`.
 #[tauri::command]
 pub async fn live_page_background(
     runtime: State<'_, LiveRuntime>,
@@ -767,28 +767,28 @@ pub async fn live_page_background(
     page: PageSize,
     background: Background,
     width_px: u32,
-) -> CommandResult<String> {
+) -> CommandResult<PaperPicture> {
     let source = runtime.hub.page_image(page_index);
     tauri::async_runtime::spawn_blocking(move || {
-        page_background_url(source, page, background, width_px)
+        page_background(source, page, background, width_px)
     })
     .await
     .map_err(|error| CommandError::new("render", error))?
 }
 
-/// The paper as a PNG data URL, with the image of `source` ([`LiveHub::page_image`]). Slow: decoding
-/// the image, when it is not among the pictures kept decoded.
-pub(crate) fn page_background_url(
+/// The paper with the image of `source` ([`LiveHub::page_image`]). Slow: decoding the image, when it is
+/// not among the pictures kept decoded.
+pub(crate) fn page_background(
     source: Option<(BackgroundImage, Arc<PageImage>)>,
     page: PageSize,
     background: Background,
     width_px: u32,
-) -> CommandResult<String> {
+) -> CommandResult<PaperPicture> {
     let image = source.and_then(|(image, pixels)| Some((image, pixels.picture()?)));
     let image = image
         .as_ref()
         .map(|(image, picture)| (image.clone(), picture.as_ref()));
-    background_png(page, background, width_px, image).map(|png| png_data_url(&png))
+    draw_background(page, background, width_px, image).map(PaperPicture::from)
 }
 
 /// « Undo the clearing » after « Clear the page »: true when the ink came back.

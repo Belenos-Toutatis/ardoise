@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 use super::assets::{AssetSource, ViewerAssetsError, content_type, viewer_assets};
 use super::feed::{Memo, batch_json, subscriber_label};
 use super::live_paper::{LivePapers, paper_key};
-use super::page::{NoteSharer, PAPER_PX, Paper as SharedPaper};
+use super::page::{NoteSharer, PAPER_PX, Paper as SharedPaper, SharedPage};
 use super::{ShareContent, ShareRuntime, render_paper};
 use crate::background::tests::halves;
 use crate::library::blank_note;
@@ -44,7 +44,7 @@ use crate::live::model::{
     LiveViewState, MarkPoint, PlacedStroke, RecolouredStrokes, ViewerIndices,
 };
 use crate::live::tests::text_frame;
-use crate::notes::background_png;
+use crate::notes::{PaperPicture, draw_background};
 use crate::presentation::MonitorInfo;
 use crate::thumbnails::tests::png_of;
 
@@ -665,6 +665,41 @@ fn a_viewer_gets_only_the_fields_the_viewer_draws() {
     assert_eq!(page["layers"][0]["name"], "");
 }
 
+/// Of the image under a page, the viewers are told where it is on the page, for the ink over it, and
+/// where to fetch the picture of the paper; nothing under the blackboard, which hides it.
+#[test]
+fn a_viewer_knows_where_the_paper_holds_an_image_and_nothing_more_of_it() {
+    let shared = |snapshot: LiveSnapshot| {
+        let batch = LiveBatch {
+            events: vec![LiveEvent::Snapshot {
+                snapshot: Arc::new(snapshot),
+            }],
+            sent_at: 1.0,
+        };
+        let text = batch_json(&batch).unwrap();
+        assert!(!text.contains("photo de la classe"));
+        let value: Value = serde_json::from_str(&text).unwrap();
+        value["events"][0]["snapshot"].clone()
+    };
+    let placed = note_of_the_class().background_image.unwrap();
+    let rect = serde_json::to_value(placed.rect).unwrap();
+    assert_eq!(rect.as_object().unwrap().len(), 4);
+    let sheet = snapshot_of(note_of_the_class());
+    let mut board = sheet.clone();
+    board.view.board = true;
+    let shown = shared(sheet);
+    assert_eq!(shown["paperImage"], rect);
+    assert!(shown["paperKey"].is_string());
+    assert!(shown["page"].get("backgroundImage").is_none());
+    assert!(shared(board).get("paperImage").is_none());
+
+    let note = serde_json::to_value(SharedPage::of(note_of_the_class())).unwrap();
+    assert_eq!(note["paperImage"], rect);
+    assert!(note.get("backgroundImage").is_none());
+    let plain = serde_json::to_value(SharedPage::of(note_with(Vec::new()))).unwrap();
+    assert!(plain.get("paperImage").is_none());
+}
+
 /// A red mark of two points.
 fn red_mark() -> LiveMark {
     LiveMark {
@@ -997,13 +1032,60 @@ fn changed(update: &NoteUpdate) -> Value {
     parse(update.change.as_ref().unwrap().message())
 }
 
+/// A picture of a paper, without an image that counts.
+fn paper_picture(url: &str) -> PaperPicture {
+    PaperPicture {
+        url: url.to_owned(),
+        tone: None,
+    }
+}
+
+/// What the image of the paper makes of the ink goes with the paper's picture, and only with it.
+#[test]
+fn the_tone_of_the_image_goes_with_the_papers_picture() {
+    let mut note = note_with(vec![pen_stroke(1000.0, 3)]);
+    note.background_image = Some(BackgroundImage {
+        name: "fiche.png".into(),
+        pdf_page: None,
+        rect: IMAGE_RECT,
+        quarter_turns: 0,
+        opacity: 1.0,
+    });
+    let render = |_: &SharedPaper| {
+        Some(PaperPicture {
+            url: "data:image/png;base64,AAAA".into(),
+            tone: Some([12, 34, 56]),
+        })
+    };
+    let mut sharer = NoteSharer::default();
+    let key = || Some("k1".to_owned());
+    let first = sharer.update(note.clone(), key(), render).unwrap();
+    let full = parse(&first.full);
+    assert_eq!(full["background"], "data:image/png;base64,AAAA");
+    assert_eq!(full["tone"], json!([12, 34, 56]));
+    assert_eq!(full["page"]["paperImage"]["x"], IMAGE_RECT.x);
+    // An erased stroke: neither is sent again to the viewers that have them.
+    note.strokes.clear();
+    let erased = sharer.update(note.clone(), key(), render).unwrap();
+    assert!(changed(&erased).get("background").is_none());
+    assert!(changed(&erased).get("tone").is_none());
+    assert_eq!(parse(&erased.full)["tone"], json!([12, 34, 56]));
+    // Without the image, plain paper.
+    note.background_image = None;
+    let plain = parse(&sharer.update(note, None, render).unwrap().full);
+    assert_eq!(
+        (&plain["background"], &plain["tone"]),
+        (&Value::Null, &Value::Null)
+    );
+}
+
 #[test]
 fn a_note_goes_whole_then_as_the_strokes_added() {
     let mut sharer = NoteSharer::default();
     let renders = AtomicUsize::new(0);
     let render = |_: &SharedPaper| {
         renders.fetch_add(1, Ordering::SeqCst);
-        Some("data:image/png;base64,AAAA".to_owned())
+        Some(paper_picture("data:image/png;base64,AAAA"))
     };
 
     // Plain paper: nothing rendered, background null.
@@ -1126,7 +1208,7 @@ fn a_paper_that_could_not_be_made_is_made_the_next_time() {
     // Opened again after another view.
     sharer.reset();
     let again = sharer
-        .update(lined.clone(), None, |_| Some(PICTURE.to_owned()))
+        .update(lined.clone(), None, |_| Some(paper_picture(PICTURE)))
         .unwrap();
     assert_eq!(parse(&again.full)["background"], PICTURE);
 
@@ -1135,7 +1217,7 @@ fn a_paper_that_could_not_be_made_is_made_the_next_time() {
     sharer.update(lined.clone(), None, |_| None).unwrap();
     lined.strokes.push(pen_stroke(4000.0, 3));
     let next = sharer
-        .update(lined.clone(), None, |_| Some(PICTURE.to_owned()))
+        .update(lined.clone(), None, |_| Some(paper_picture(PICTURE)))
         .unwrap();
     assert_eq!(next.change, None);
     assert_eq!(parse(&next.full)["background"], PICTURE);
@@ -1238,8 +1320,9 @@ fn the_paper_is_rendered_at_2560_pixels_on_its_longer_side() {
     });
     assert_eq!(portrait.width_px(), 2560 * 21_600 / 29_700);
     assert!(!portrait.is_plain());
-    let png = render_paper(&portrait).unwrap();
-    assert!(png.starts_with("data:image/png;base64,"), "{}", &png[..40]);
+    let PaperPicture { url, tone } = render_paper(&portrait).unwrap();
+    assert!(url.starts_with("data:image/png;base64,"), "{}", &url[..40]);
+    assert_eq!(tone, None);
 
     let mut plain = paper(A4_LANDSCAPE);
     plain.background.template = Template::Blank;
@@ -2325,8 +2408,10 @@ fn a_resumed_sheet_lets_each_viewer_fetch_its_paper() {
         json!([{"name": "", "visible": false}, {"name": "", "visible": true}])
     );
     let paper = a.until("the paper", RENDERING, |m| m["type"] == "livePaper");
-    // Only that: the stream carries no picture, and nothing else of the note can travel with it.
-    assert_eq!(keys(&paper), ["key", "type", "version"]);
+    // Only that, and one colour of its image: the stream carries no picture, and nothing else of the
+    // note can travel with it.
+    assert_eq!(keys(&paper), ["key", "tone", "type", "version"]);
+    assert_eq!(paper["tone"].as_array().unwrap().len(), 3);
     assert_eq!(paper["key"], key.as_str());
     assert!(paper.to_string().len() < 100, "{paper}");
     // The picture is one request away, for those who joined, under this key alone.
@@ -2464,7 +2549,7 @@ fn a_resumed_sheet_lets_each_viewer_fetch_its_paper() {
     assert_eq!(b.next().unwrap().0["reset"], true);
     assert_eq!(b.next().unwrap().0["type"], "livePaper");
 
-    // The blackboard: the same sheet on slate paper, as the editor would show it, a new picture.
+    // The blackboard: slate with the sheet's template, without its image, a new picture.
     hub.set_view(LiveViewState {
         board: true,
         ..LiveViewState::whole(A5)
@@ -2478,10 +2563,15 @@ fn a_resumed_sheet_lets_each_viewer_fetch_its_paper() {
     let drawn = decode_png(&fetch_paper(port, &cookie, &paper)).unwrap();
     assert!(paper_shows(&drawn, SLATE));
     let (x, y) = at(7_000, 4_000);
-    assert!(near(rgb(&drawn, x, y), RED), "{:?}", rgb(&drawn, x, y));
+    // Between the lines of the template.
+    let shown: Vec<[u8; 3]> = (y..y + 40).map(|y| rgb(&drawn, x, y)).collect();
+    assert!(shown.iter().any(|&c| near(c, SLATE)), "{shown:?}");
+    assert!(!shown.iter().any(|&c| near(c, RED)), "{shown:?}");
     hub.set_view(LiveViewState::whole(A5)).unwrap();
     let paper = a.until("the paper again", RENDERING, |m| m["type"] == "livePaper");
     assert_eq!(paper["key"], key.as_str());
+    let drawn = decode_png(&fetch_paper(port, &cookie, &paper)).unwrap();
+    assert!(near(rgb(&drawn, x, y), RED), "the image is back");
     // The previous paper is gone from the server.
     assert_eq!(
         fetch(port, &format!("/paper/{board_key}"), Some(&cookie)).0,
@@ -2779,12 +2869,21 @@ fn the_paper_key_follows_what_the_picture_shows() {
     let mut lined = sheet.clone();
     lined.background.template = Template::Lined;
     assert_ne!(of(lined).as_ref(), Some(&key));
-    // The same with the blackboard as with slate paper: the picture is the same.
+    // The blackboard is slate paper without the image: the picture is the same.
     let mut slate = sheet.clone();
     slate.background.paper = Paper::Slate;
+    slate.background_image = None;
     let mut board = snapshot_of(sheet.clone());
     board.view.board = true;
     assert_eq!(paper_key(&board), of(slate));
+    // Without a template, it is plain slate, whatever the image.
+    let mut worksheet = sheet.clone();
+    worksheet.background.template = Template::Blank;
+    worksheet.background.texture = false;
+    let mut board = snapshot_of(worksheet.clone());
+    board.view.board = true;
+    assert!(of(worksheet).is_some());
+    assert_eq!(paper_key(&board), None);
     // A template or a texture alone is enough.
     let mut textured = note_with(Vec::new());
     textured.background.texture = true;
@@ -2868,10 +2967,9 @@ fn ink_falls_on_the_paper_as_in_the_editor_whatever_the_image_s_place() {
         };
         let background = Background::default();
         // What the live windows and the viewers draw under the strokes.
-        let paper = decode_png(
-            &background_png(page, background, 2_000, Some((image.clone(), &picture))).unwrap(),
-        )
-        .unwrap();
+        let drawn =
+            draw_background(page, background, 2_000, Some((image.clone(), &picture))).unwrap();
+        let paper = decode_png(&drawn.png).unwrap();
         assert!(near(rgb(&paper, case.red.0, case.red.1), RED));
         assert!(near(rgb(&paper, case.blue.0, case.blue.1), BLUE));
 
@@ -2934,9 +3032,10 @@ fn the_windows_get_the_image_of_the_resumed_sheet_and_no_other_page_does() {
         paper: Paper::Slate,
         ..Background::default()
     };
-    let url =
-        crate::live::page_background_url(hub.page_image(0), A5, background, PAPER_PX).unwrap();
-    let drawn = decode_png(&png_of(&url)).unwrap();
+    let picture =
+        crate::live::page_background(hub.page_image(0), A5, background, PAPER_PX).unwrap();
+    assert!(near(picture.tone.unwrap(), HALVES));
+    let drawn = decode_png(&png_of(&picture.url)).unwrap();
     assert_eq!(drawn.width, PAPER_PX);
     let (x, y) = at(7_000, 4_000);
     assert!(near(rgb(&drawn, x, y), RED));
@@ -2947,8 +3046,9 @@ fn the_windows_get_the_image_of_the_resumed_sheet_and_no_other_page_does() {
         .unwrap();
     assert!(hub.page_image(1).is_none());
     assert!(hub.page_image(7).is_none());
-    let url = crate::live::page_background_url(None, A5, background, 512).unwrap();
-    let plain = decode_png(&png_of(&url)).unwrap();
+    let picture = crate::live::page_background(None, A5, background, 512).unwrap();
+    assert_eq!(picture.tone, None);
+    let plain = decode_png(&png_of(&picture.url)).unwrap();
     assert!(near(rgb(&plain, 100, 100), SLATE));
 }
 
@@ -2961,6 +3061,9 @@ fn mirrored_halves(width: u32, height: u32) -> Image {
     }
     image
 }
+
+/// The mean colour of [`halves`].
+const HALVES: [u8; 3] = [125, 35, 125];
 
 fn staged_png(staging: &crate::background::Staging, image: &Image) -> String {
     staging.put(crate::background::Staged {
@@ -3028,6 +3131,7 @@ fn a_page_of_the_session_gets_the_paper_and_the_image_chosen_for_it() {
     settled(&papers);
     let paper = sent.lock().unwrap().last().cloned().flatten().unwrap();
     assert_eq!(paper.key, first_key);
+    assert!(near(paper.tone.unwrap(), HALVES));
     let drawn = decode_png(&paper.png).unwrap();
     let (x, y) = at(7_000, 4_000);
     assert!(near(rgb(&drawn, x, y), RED), "{:?}", rgb(&drawn, x, y));

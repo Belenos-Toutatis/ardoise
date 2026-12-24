@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use ardoise_core::format::NoteFile;
 use ardoise_core::library::{FileStamp, Library, LibraryError};
 use ardoise_core::note::{
     Background, BackgroundImage, Note, ObjectBody, PageSize, Paper, Template,
@@ -14,8 +15,8 @@ use ardoise_device::pages::is_partial_page;
 use ardoise_ink::{Rgba, Tool, outline};
 use ardoise_media::narration_header;
 use ardoise_render::{
-    Lattice, NoteView, Picture, RenderError, RenderOptions, encode_png, is_dark, paper_color,
-    render_note, snap_grid,
+    Ground, Lattice, NoteView, Picture, RenderError, RenderOptions, encode_png, render_note,
+    snap_grid,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -159,13 +160,38 @@ pub fn save_in_with_account(
     save_file(library, path, note, stamp, extras)
 }
 
+/// [`save_in`] that also changes the note's narration, in the same write (a split that cuts it).
+pub(crate) fn save_in_with_audio(
+    library: &Library,
+    path: &Path,
+    note: Note,
+    stamp: &FileStamp,
+    audio: AudioChange,
+) -> Result<FileStamp, LibraryError> {
+    let extras = SaveExtras {
+        audio,
+        ..SaveExtras::default()
+    };
+    save_file(library, path, note, stamp, extras)
+}
+
+/// What a save does with the note's narration, its `audio.opus` member.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) enum AudioChange<'a> {
+    /// The file keeps the one it has, if any.
+    #[default]
+    Keep,
+    /// These bytes, replacing any.
+    Replace(&'a [u8]),
+    Remove,
+}
+
 /// What a save writes besides the note, in the same write.
 #[derive(Debug, Clone, Copy, Default)]
 struct SaveExtras<'a> {
     /// A line for the account of a revision ([`save_in_with_account`]).
     account: Option<&'a str>,
-    /// An `audio.opus` member: the note's narration, replacing any.
-    audio: Option<&'a [u8]>,
+    audio: AudioChange<'a>,
     /// Whether the note holds only part of its tablet page (`original::settle_partial_page`);
     /// `None`: as the file says.
     partial_page: Option<bool>,
@@ -194,8 +220,10 @@ fn save_file(
     if let Some(account) = extras.account {
         file.add_revision_entry(note.modified, account);
     }
-    if let Some(audio) = extras.audio {
-        file.audio = Some(audio.to_vec());
+    match extras.audio {
+        AudioChange::Keep => {}
+        AudioChange::Replace(audio) => file.audio = Some(audio.to_vec()),
+        AudioChange::Remove => file.audio = None,
     }
     if let Some(partial) = extras.partial_page {
         crate::original::settle_partial_page(&mut file, partial);
@@ -208,14 +236,42 @@ fn save_file(
 /// Largest side of a rendered background, in pixels.
 pub const MAX_BACKGROUND_PX: u32 = 4096;
 
-/// PNG of a page background (paper, template, texture, and the background image when its
-/// pixels are given) `width_px` wide, both sides capped at [`MAX_BACKGROUND_PX`].
-pub fn background_png(
+/// A page background, drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnBackground {
+    pub png: Vec<u8>,
+    /// [`NoteView::image_tone`].
+    pub tone: Option<[u8; 3]>,
+}
+
+/// A page background as the windows get it (`PaperPicture` in `lib/ink-ground.ts`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PaperPicture {
+    /// PNG data URL.
+    pub url: String,
+    /// The mean colour of the page where its image is, `null` without an image or under one too faint
+    /// to count: what the ink over it is drawn for, as in the files, which ask the same
+    /// [`NoteView::image_tone`].
+    pub tone: Option<[u8; 3]>,
+}
+
+impl From<DrawnBackground> for PaperPicture {
+    fn from(drawn: DrawnBackground) -> Self {
+        Self {
+            url: png_data_url(&drawn.png),
+            tone: drawn.tone,
+        }
+    }
+}
+
+/// Draws a page background (paper, template, texture, and the background image when its pixels are
+/// given) `width_px` wide, both sides capped at [`MAX_BACKGROUND_PX`].
+pub fn draw_background(
     page: PageSize,
     background: Background,
     width_px: u32,
     image: Option<(BackgroundImage, &Picture)>,
-) -> Result<Vec<u8>, CommandError> {
+) -> Result<DrawnBackground, CommandError> {
     if page.width == 0 || page.height == 0 {
         return Err(CommandError::new(
             "noteInvalid",
@@ -235,15 +291,16 @@ pub fn background_png(
         RenderError::Size { .. } => CommandError::new("noteInvalid", error),
         _ => CommandError::new("render", error),
     };
-    let image = render_note(
-        NoteView::new(&note, picture),
-        &RenderOptions {
-            scale,
-            background: true,
-        },
-    )
-    .map_err(render_error)?;
-    encode_png(&image).map_err(render_error)
+    let view = NoteView::new(&note, picture);
+    let options = RenderOptions {
+        scale,
+        background: true,
+    };
+    let image = render_note(view, &options).map_err(render_error)?;
+    Ok(DrawnBackground {
+        png: encode_png(&image).map_err(render_error)?,
+        tone: view.image_tone(),
+    })
 }
 
 /// Runs `work` on a blocking thread: reading, decoding and writing a note file take time and
@@ -273,58 +330,93 @@ pub struct ExportFacts {
     pub visible_layers: usize,
     /// A hidden layer holds such content: the export leaves it out.
     pub hidden_content: bool,
-    /// The paper is slate or a dark colour.
-    pub dark_paper: bool,
-    /// Something the export draws is so light that it cannot be read on white ([`LIGHT_ON_WHITE`]):
-    /// without its paper, it goes on a white page.
-    pub light_ink: bool,
 }
 
-/// Content whose red, green and blue all reach this value, once over white, is lost on a white page:
-/// white chalk and pale greys, not yellow. `lib/export-options.ts` holds the same value.
-const LIGHT_ON_WHITE: u8 = 200;
+/// What an export draws of a note: a stroke, a text frame or an equation (without a tool).
+struct Drawn {
+    layer: u32,
+    tool: Option<Tool>,
+    color: Rgba,
+    /// The point whose background decides its colour ([`Ground::ink`]).
+    at: [f32; 2],
+}
 
-fn is_light_on_white(color: Rgba) -> bool {
-    let over_white = paper_color(Paper::Custom(color));
-    [over_white.r, over_white.g, over_white.b]
+impl Drawn {
+    /// Whether it is drawn black once `ground` is left out, while it is not on it: white ink that
+    /// can be read on a dark paper, on kraft or on a dark photo.
+    fn turns_black(&self, ground: Ground) -> bool {
+        let changes = |ground: Ground| ground.ink(self.tool, self.color, self.at) != self.color;
+        changes(ground.without_background()) && !changes(ground)
+    }
+}
+
+/// What an export draws of `note`, on the visible layers and on the hidden ones (left out of it).
+fn drawn_of(note: &Note) -> (Vec<Drawn>, Vec<Drawn>) {
+    let strokes = note.strokes.iter().filter_map(|stroke| {
+        let start = stroke.points.first()?;
+        Some(Drawn {
+            layer: stroke.layer,
+            tool: Some(stroke.tool),
+            color: stroke.color,
+            at: [start.x, start.y],
+        })
+    });
+    let objects = note.objects.iter().filter_map(|object| {
+        let color = match &object.body {
+            ObjectBody::Text(body) if !body.text.trim().is_empty() => body.color,
+            ObjectBody::Equation(body) => body.color,
+            _ => return None,
+        };
+        Some(Drawn {
+            layer: object.layer,
+            tool: None,
+            color,
+            at: object.page_centre(),
+        })
+    });
+    strokes.chain(objects).partition(|drawn| {
+        let layer = note.layers.get(drawn.layer as usize);
+        layer.is_none_or(|layer| layer.visible)
+    })
+}
+
+/// Whether some of what an export draws of `note` is white on its page and comes out black without
+/// its background ([`Drawn::turns_black`]; `whiteTurnsBlack` in `lib/export-options.ts` for a note in
+/// memory). The files do not say how light an image is: `picture` gives its pixels, asked for only
+/// when white ink over the image has the answer.
+pub fn white_turns_black(note: &Note, picture: impl FnOnce() -> Option<Picture>) -> bool {
+    let (drawn, _) = drawn_of(note);
+    let paper = Ground::paper(note.background.paper);
+    let image = note.background_image.as_ref().map(|image| image.rect);
+    let (over_image, on_paper): (Vec<&Drawn>, Vec<&Drawn>) = drawn
         .iter()
-        .all(|&channel| channel >= LIGHT_ON_WHITE)
+        .partition(|drawn| image.is_some_and(|rect| rect.contains(drawn.at)));
+    if on_paper.iter().any(|drawn| drawn.turns_black(paper)) {
+        return true;
+    }
+    // On a photo as dark as slate, white ink turns black whatever wrote it: nothing else can.
+    let slate = Ground::paper(Paper::Slate);
+    if !over_image.iter().any(|drawn| drawn.turns_black(slate)) {
+        return false;
+    }
+    let picture = picture();
+    let ground = NoteView::new(note, picture.as_ref()).ground();
+    over_image.iter().any(|drawn| drawn.turns_black(ground))
 }
 
 /// The [`ExportFacts`] of `note` (`exportFacts` in `lib/export-options.ts` for a note in memory).
 pub fn export_facts_of(note: &Note) -> ExportFacts {
-    let strokes = note
-        .strokes
-        .iter()
-        .filter(|stroke| !stroke.points.is_empty())
-        .map(|stroke| (stroke.layer, stroke.color));
-    let objects = note.objects.iter().filter_map(|object| match &object.body {
-        ObjectBody::Text(body) if !body.text.trim().is_empty() => Some((object.layer, body.color)),
-        ObjectBody::Equation(body) => Some((object.layer, body.color)),
-        _ => None,
-    });
-    let mut visible = BTreeSet::new();
-    let mut hidden_content = false;
-    let mut light_ink = false;
-    for (layer, color) in strokes.chain(objects) {
-        if note.layers.get(layer as usize).is_none_or(|l| l.visible) {
-            visible.insert(layer);
-            light_ink |= is_light_on_white(color);
-        } else {
-            hidden_content = true;
-        }
-    }
+    let (shown, hidden) = drawn_of(note);
+    let visible: BTreeSet<u32> = shown.iter().map(|drawn| drawn.layer).collect();
     ExportFacts {
         page: note.page,
         visible_layers: visible.len(),
-        hidden_content,
-        dark_paper: is_dark(note.background.paper),
-        light_ink,
+        hidden_content: !hidden.is_empty(),
     }
 }
 
 /// The [`ExportFacts`] of the notes at `paths`, in that order; `None` for one that cannot be read
-/// (the export says why). One note is in memory at a time.
+/// (the export says why). One note is in memory at a time, and its image is not decoded.
 pub fn export_facts_in(library: &Library, paths: &[String]) -> Vec<Option<ExportFacts>> {
     paths
         .iter()
@@ -335,6 +427,18 @@ pub fn export_facts_in(library: &Library, paths: &[String]) -> Vec<Option<Export
         .collect()
 }
 
+/// [`white_turns_black`] of the note at `path`, its image decoded small, if at all; `false` for a note
+/// that cannot be read (the export says why).
+pub fn white_turns_black_in(library: &Library, path: &str) -> bool {
+    let Ok(loaded) = library.read(Path::new(path)) else {
+        return false;
+    };
+    let NoteFile {
+        note, background, ..
+    } = loaded.file;
+    white_turns_black(&note, || Picture::decode_small(background?.bytes).ok())
+}
+
 #[tauri::command]
 pub async fn note_export_facts(
     context: State<'_, AppContext>,
@@ -342,6 +446,18 @@ pub async fn note_export_facts(
 ) -> CommandResult<Vec<Option<ExportFacts>>> {
     let library = library_of(&context)?;
     blocking(move || Ok(export_facts_in(&library, &paths))).await
+}
+
+/// Whether the note at `path` has white ink that comes out black without its background. Asked for one
+/// note at a time, and only once an export or a print leaves the background out: it may decode a
+/// photo, and the dialogs stop asking when they are closed.
+#[tauri::command]
+pub async fn note_white_turns_black(
+    context: State<'_, AppContext>,
+    path: String,
+) -> CommandResult<bool> {
+    let library = library_of(&context)?;
+    blocking(move || Ok(white_turns_black_in(&library, &path))).await
 }
 
 /// Saves the editor's note. `image_key` names the staged pixels of its background image
@@ -410,7 +526,9 @@ pub fn save_note_in(
         .transpose()?;
     let extras = SaveExtras {
         account: None,
-        audio: audio.as_deref(),
+        audio: audio
+            .as_deref()
+            .map_or(AudioChange::Keep, AudioChange::Replace),
         partial_page: with.partial_page,
     };
     let saved = save_with_keys(library, path, note, stamp, with.image_key, extras)?;
@@ -470,15 +588,16 @@ fn save_with_keys(
         .map_err(library_error)
 }
 
-/// The page background as a PNG data URL; with `image`, the background image staged under its
-/// key is drawn over the paper (an image whose pixels are not staged is left out).
+/// The page background as a PNG data URL, with what its image makes of the ink over it; with `image`,
+/// the background image staged under its key is drawn over the paper (an image whose pixels are not
+/// staged is left out).
 #[tauri::command]
 pub async fn render_background(
     page: PageSize,
     background: Background,
     width_px: u32,
     image: Option<PlacedImage>,
-) -> CommandResult<String> {
+) -> CommandResult<PaperPicture> {
     tauri::async_runtime::spawn_blocking(move || {
         let picture = image
             .as_ref()
@@ -486,7 +605,7 @@ pub async fn render_background(
         let image = image
             .zip(picture.as_deref())
             .map(|(placed, picture)| (placed.image, picture));
-        background_png(page, background, width_px, image).map(|png| png_data_url(&png))
+        draw_background(page, background, width_px, image).map(PaperPicture::from)
     })
     .await
     .map_err(|error| CommandError::new("render", error))?
@@ -552,12 +671,15 @@ mod tests {
     use crate::narration::{BaseName, Source};
     use crate::thumbnails::tests::png_of;
     use ardoise_core::format::{BackgroundFile, Member, NoteFile, write_note};
-    use ardoise_core::note::{A4_LANDSCAPE, Background, Layer, Origin, Timing};
+    use ardoise_core::note::{
+        A4_LANDSCAPE, Background, ImageFit, ImageRect, Layer, Origin, Timing,
+    };
     use ardoise_core::note::{A4_PORTRAIT, Paper, Template};
     use ardoise_ink::{Point, Rgba, Stroke};
     use ardoise_media::microphone::simulated_narration;
     use ardoise_media::replay::ReplayOptions;
     use ardoise_media::{Narration, NarrationBase, encode_narration};
+    use ardoise_render::Image;
 
     fn stroke(layer: u32, color: Rgba) -> Stroke {
         Stroke {
@@ -740,7 +862,10 @@ mod tests {
             template: Template::Seyes,
             texture: true,
         };
-        let url = render_background_url(A4_LANDSCAPE, background, 1200);
+        let PaperPicture { url, tone } =
+            tauri::async_runtime::block_on(render_background(A4_LANDSCAPE, background, 1200, None))
+                .unwrap();
+        assert_eq!(tone, None);
         let image = ardoise_render::decode_png(&png_of(&url)).unwrap();
         assert_eq!(image.width, 1200);
         assert_eq!(
@@ -752,12 +877,12 @@ mod tests {
         assert!(r > b && g > b, "{r} {g} {b}");
 
         // Capped on both sides.
-        let huge = background_png(A4_PORTRAIT, background, 100_000, None).unwrap();
-        let image = ardoise_render::decode_png(&huge).unwrap();
+        let huge = draw_background(A4_PORTRAIT, background, 100_000, None).unwrap();
+        let image = ardoise_render::decode_png(&huge.png).unwrap();
         assert!(image.width <= MAX_BACKGROUND_PX && image.height <= MAX_BACKGROUND_PX);
         assert_eq!(image.height, MAX_BACKGROUND_PX);
 
-        let error = background_png(
+        let error = draw_background(
             PageSize {
                 width: 0,
                 height: 10,
@@ -768,10 +893,6 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.code(), "noteInvalid");
-    }
-
-    fn render_background_url(page: PageSize, background: Background, width: u32) -> String {
-        tauri::async_runtime::block_on(render_background(page, background, width, None)).unwrap()
     }
 
     #[test]
@@ -1018,8 +1139,6 @@ mod tests {
                 page: A4_LANDSCAPE,
                 visible_layers: 1,
                 hidden_content: true,
-                dark_paper: false,
-                light_ink: false,
             }
         );
         // A bookmark and a blank frame are not drawn; a stroke without a point neither.
@@ -1053,29 +1172,101 @@ mod tests {
     }
 
     #[test]
-    fn the_facts_of_an_export_tell_dark_paper_and_ink_lost_on_white() {
-        let facts = |paper, color, visible| {
+    fn white_ink_that_turns_black_without_its_paper_is_told() {
+        let turns_black = |paper, tool, color, visible| {
             let mut note = note();
             note.background.paper = paper;
             note.strokes = vec![stroke(0, Rgba::rgb(0xd8, 0, 0)), stroke(1, color)];
+            note.strokes[1].tool = tool;
             note.layers[1].visible = visible;
-            let facts = export_facts_of(&note);
-            (facts.dark_paper, facts.light_ink)
+            white_turns_black(&note, || panic!("no image to decode"))
         };
-        let yellow = Rgba::rgb(255, 230, 60);
-        assert_eq!(facts(Paper::Slate, Rgba::WHITE, true), (true, true));
-        assert_eq!(facts(Paper::Slate, yellow, true), (true, false));
-        // Not exported: nothing is lost.
-        assert_eq!(facts(Paper::Slate, Rgba::WHITE, false), (true, false));
-        assert_eq!(facts(Paper::Kraft, Rgba::WHITE, true), (false, true));
+        let (pen, chalk) = (Tool::Ballpoint, Tool::Chalk);
+        assert!(turns_black(Paper::Slate, pen, Rgba::WHITE, true));
+        assert!(turns_black(Paper::Slate, chalk, Rgba::WHITE, true));
         let night = Paper::Custom(Rgba::rgb(0x10, 0x20, 0x40));
-        assert_eq!(facts(night, Rgba::BLACK, true), (true, false));
-        // Black so transparent that it is a pale grey on white.
-        let faint = Rgba {
-            a: 40,
-            ..Rgba::BLACK
+        assert!(turns_black(night, pen, Rgba::rgb(210, 215, 220), true));
+        // Coloured chalk keeps its colour, and the highlighter too.
+        let yellow = Rgba::rgb(255, 230, 60);
+        assert!(!turns_black(Paper::Slate, chalk, yellow, true));
+        let marker = Tool::Highlighter;
+        assert!(!turns_black(Paper::Slate, marker, Rgba::WHITE, true));
+        assert!(!turns_black(night, pen, Rgba::BLACK, true));
+        // Not exported: nothing to say.
+        assert!(!turns_black(Paper::Slate, pen, Rgba::WHITE, false));
+        // Chalk seen white on kraft; on white paper, it is black already, and white ballpoint
+        // stays white.
+        assert!(turns_black(Paper::Kraft, chalk, Rgba::WHITE, true));
+        assert!(!turns_black(Paper::White, chalk, Rgba::WHITE, true));
+        assert!(!turns_black(Paper::White, pen, Rgba::WHITE, true));
+    }
+
+    /// Over an image, the sentence of the dialogs is true, and the image is decoded only for the ink
+    /// that depends on it: chalk on a worksheet is black already.
+    #[test]
+    fn the_image_under_white_ink_is_looked_at_only_when_it_has_the_answer() {
+        const MARGIN: [f32; 2] = [1500.0, 5000.0];
+        const SHEET: [f32; 2] = [14_000.0, 5000.0];
+        let (pen, chalk) = (Tool::Ballpoint, Tool::Chalk);
+        // White ink of each `tool` at each place, on an A4 page with a portrait image of one `grey`
+        // placed as the import does. The answer, and whether the image was decoded for it.
+        let facts = |paper, grey: Option<u8>, inks: &[(Tool, [f32; 2])]| {
+            let mut note = note();
+            note.background.paper = paper;
+            note.strokes = inks
+                .iter()
+                .map(|&(tool, [x, y])| {
+                    let mut ink = stroke(0, Rgba::WHITE);
+                    ink.tool = tool;
+                    for point in &mut ink.points {
+                        (point.x, point.y) = (point.x + x, point.y + y);
+                    }
+                    (ink.points[0].x, ink.points[0].y) = (x, y);
+                    ink
+                })
+                .collect();
+            note.background_image = Some(BackgroundImage {
+                name: "fiche.pdf".into(),
+                pdf_page: Some(1),
+                rect: ImageRect::fit(note.page, (210, 297), ImageFit::Contain),
+                quarter_turns: 0,
+                opacity: 1.0,
+            });
+            let decoded = std::cell::Cell::new(false);
+            let black = white_turns_black(&note, || {
+                decoded.set(true);
+                let grey = grey?;
+                let image = Image {
+                    width: 2,
+                    height: 2,
+                    pixels: [grey, grey, grey, 255].repeat(4),
+                };
+                Picture::decode(encode_png(&image).unwrap()).ok()
+            });
+            (black, decoded.get())
         };
-        assert_eq!(facts(Paper::White, faint, true), (false, true));
+        let (sheet, photo) = (Some(245), Some(50));
+        // On a worksheet, chalk is black already and white ballpoint hides: nothing changes.
+        assert_eq!(facts(Paper::White, sheet, &[(chalk, SHEET)]), (false, true));
+        assert_eq!(facts(Paper::Slate, sheet, &[(pen, SHEET)]), (false, true));
+        // On a dark photo, both are white, and black without it.
+        assert_eq!(facts(Paper::White, photo, &[(chalk, SHEET)]), (true, true));
+        assert_eq!(facts(Paper::White, photo, &[(pen, SHEET)]), (true, true));
+        // Beside the image, the paper has the answer.
+        let both = [(chalk, SHEET), (chalk, MARGIN)];
+        assert_eq!(facts(Paper::Slate, sheet, &both), (true, false));
+        assert_eq!(facts(Paper::White, sheet, &both), (false, true));
+        assert_eq!(
+            facts(Paper::White, photo, &[(chalk, MARGIN)]),
+            (false, false)
+        );
+        assert_eq!(facts(Paper::Slate, photo, &[(pen, MARGIN)]), (true, false));
+        // The highlighter never changes.
+        let marker = [(Tool::Highlighter, SHEET)];
+        assert_eq!(facts(Paper::Slate, photo, &marker), (false, false));
+        // An image that cannot be drawn leaves the paper.
+        assert_eq!(facts(Paper::Slate, None, &[(pen, SHEET)]), (true, true));
+        assert_eq!(facts(Paper::White, None, &[(chalk, SHEET)]), (false, true));
     }
 
     #[test]
@@ -1089,6 +1280,44 @@ mod tests {
         assert_eq!(facts[0], None);
         let note = library.read(&one).unwrap().file.note;
         assert_eq!(facts[1], Some(export_facts_of(&note)));
+        assert!(!white_turns_black_in(&library, &paths[0]));
+    }
+
+    /// The facts asked when a dialog opens leave the image alone, damaged or not; the question about
+    /// white ink, asked later, decodes it.
+    #[test]
+    fn only_the_question_about_white_ink_decodes_the_image_of_a_file() {
+        let (_dir, library) = library();
+        let photo = Image {
+            width: 40,
+            height: 40,
+            pixels: [50, 60, 40, 255].repeat(1600),
+        };
+        for (name, bytes, black) in [
+            ("Photo", encode_png(&photo).unwrap(), true),
+            ("Abîmée", b"\x89PNG\r\n\x1a\nnot really".to_vec(), false),
+        ] {
+            let saved = write_sample(&library, "", name);
+            let mut file = library.read(&saved.path).unwrap().file;
+            file.note.background.paper = Paper::White;
+            file.note.background_image = Some(BackgroundImage {
+                name: "photo.png".into(),
+                pdf_page: None,
+                rect: ImageRect::fit(file.note.page, (40, 40), ImageFit::Stretch),
+                quarter_turns: 0,
+                opacity: 1.0,
+            });
+            file.background = Some(ardoise_core::format::BackgroundFile {
+                extension: "png".into(),
+                bytes,
+            });
+            file.note.strokes = vec![stroke(0, Rgba::WHITE)];
+            library.save(&saved.path, &file, &saved.stamp).unwrap();
+            let path = saved.path.to_string_lossy().into_owned();
+            let facts = export_facts_in(&library, std::slice::from_ref(&path));
+            assert_eq!(facts, [Some(export_facts_of(&file.note))], "{name}");
+            assert_eq!(white_turns_black_in(&library, &path), black, "{name}");
+        }
     }
 
     #[test]

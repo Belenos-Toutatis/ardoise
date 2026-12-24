@@ -47,7 +47,11 @@ impl<'a> Scene<'a> {
         let note = view.note;
         let picture = if background { view.placed() } else { None };
         let background = background.then(|| vector_background(&note.background, note.page));
-        let look = Look::vector(background.as_ref().is_some_and(|b| b.dark));
+        let mut ground = view.ground();
+        if background.is_none() {
+            ground = ground.without_background();
+        }
+        let look = Look::vector(ground);
         let mut layers: Vec<LayerFills> = Vec::new();
         // Sorted by layer, strokes before objects within one: each layer's items follow each
         // other.
@@ -68,7 +72,7 @@ impl<'a> Scene<'a> {
                     let Some(object) = note.objects.get(i) else {
                         continue;
                     };
-                    (object.layer, Vec::new(), TextFill::of(object))
+                    (object.layer, Vec::new(), TextFill::of(object, ground))
                 }
             };
             if layers.last().is_none_or(|layer| layer.index != index) {

@@ -1,5 +1,8 @@
 /** The export dialog's choices, remembered on this computer between two exports. */
-import { isDarkPaper } from './live-render';
+import type { Vec } from './editor/geometry';
+import { objectCentre } from './editor/objects';
+import type { Tool } from './ink';
+import { groundOf, inkColor, withoutBackground, type InkGround, type Rgb } from './ink-ground';
 import { isDrawnObject, isTextObject, type ExportFacts, type ExportFormat, type ExportOptions, type Note, type PageSize, type Rgba } from './note';
 
 export const DPI_CHOICES = [96, 150, 300] as const;
@@ -101,26 +104,69 @@ export function saveChoice(choice: ExportChoice): void {
   }
 }
 
-/** Content whose red, green and blue all reach this value, once over white, is lost on a white page (`notes.rs` in Rust). */
-const LIGHT_ON_WHITE = 200;
+/** What an export draws of a note: a stroke, a text frame or an equation (`tool` null), where its colour is decided. */
+interface Drawn {
+  layer: number;
+  tool: Tool | null;
+  color: Rgba;
+  at: Vec;
+}
 
-function isLightOnWhite({ r, g, b, a }: Rgba): boolean {
-  return [r, g, b].every((v) => Math.round((v * a + 255 * (255 - a)) / 255) >= LIGHT_ON_WHITE);
+function drawnOf(note: Note): Drawn[] {
+  return [
+    ...note.strokes
+      .filter((stroke) => stroke.points.length > 0)
+      .map(({ layer, tool, color, points }) => ({ layer, tool, color, at: points[0] })),
+    ...(note.objects ?? [])
+      .filter(isDrawnObject)
+      .filter((object) => !isTextObject(object) || object.text.trim() !== '')
+      .map((object) => ({ layer: object.layer, tool: null, color: object.color, at: objectCentre(object) })),
+  ];
+}
+
+const isShown = (note: Note) => (drawn: Drawn) => note.layers[drawn.layer]?.visible ?? true;
+
+/**
+ * Whether `drawn` comes out black once `ground` is left out, while it is not on it: white ink that can be read on a dark
+ * paper, on kraft or on a dark photo (`Drawn::turns_black` in `notes.rs`).
+ */
+function turnsBlack(ground: InkGround, { tool, color, at }: Drawn): boolean {
+  return inkColor(ground, tool, color, at) === color && inkColor(withoutBackground(ground), tool, color, at) !== color;
+}
+
+/**
+ * Whether the answer of `whiteTurnsBlack` depends on how light the note's image is: some white ink is over the image,
+ * and none beside it has the answer already (`white_turns_black` in `notes.rs`, which decodes the image only then).
+ */
+export function whiteInkNeedsTone(note: Note): boolean {
+  const rect = note.backgroundImage?.rect;
+  if (!rect) return false;
+  const shown = drawnOf(note).filter(isShown(note));
+  // The answers for the darkest image and for the lightest one: the same when nothing depends on it.
+  const says = (tone: Rgb) => shown.some((drawn) => turnsBlack(groundOf(note.background.paper, rect, tone), drawn));
+  return says([0, 0, 0]) && !says([255, 255, 255]);
+}
+
+/**
+ * Whether some of what an export draws of `note` is white on its page and comes out black without its background: what
+ * `api.whiteTurnsBlack` tells of a note of the library. `tone`: the mean colour of the page where its image is
+ * (`PaperPicture.tone`), which `whiteInkNeedsTone` asks for; without it, the image counts for nothing.
+ */
+export function whiteTurnsBlack(note: Note, tone: Rgb | null = null): boolean {
+  const ground = groundOf(note.background.paper, note.backgroundImage?.rect, tone);
+  return drawnOf(note)
+    .filter(isShown(note))
+    .some((one) => turnsBlack(ground, one));
 }
 
 /** What `api.exportFacts` tells of a note of the library, for a note in memory (`export_facts_of` in Rust). */
 export function exportFacts(note: Note): ExportFacts {
-  const drawn: { layer: number; color: Rgba }[] = [
-    ...note.strokes.filter((stroke) => stroke.points.length > 0),
-    ...(note.objects ?? []).filter(isDrawnObject).filter((object) => !isTextObject(object) || object.text.trim() !== ''),
-  ];
-  const shown = drawn.filter(({ layer }) => note.layers[layer]?.visible ?? true);
+  const drawn = drawnOf(note);
+  const shown = drawn.filter(isShown(note));
   return {
     page: note.page,
     visibleLayers: new Set(shown.map(({ layer }) => layer)).size,
     hiddenContent: shown.length < drawn.length,
-    darkPaper: isDarkPaper(note.background.paper),
-    lightInk: shown.some(({ color }) => isLightOnWhite(color)),
   };
 }
 

@@ -4,7 +4,7 @@
  */
 import type { BoardPosition, TabletKind } from './tablet';
 import type { Tool } from './ink';
-import type { BackgroundImage, Note, Paper, Rgba, Stroke } from './note';
+import type { BackgroundImage, ImageRect, Note, Paper, Rgba, Stroke } from './note';
 import type { Orientation } from './orientation';
 
 export interface LiveStyle {
@@ -139,6 +139,11 @@ export interface LiveSnapshot {
    * absent on plain paper (ordinary live pages), where the paper colour is drawn.
    */
   paperKey?: string;
+  /**
+   * The share's viewers only: where that picture holds an image (absent: nowhere), whose colour the ink goes by there
+   * (`lib/ink-ground.ts`) instead of the paper's.
+   */
+  paperImage?: ImageRect;
   pageIndex: number;
   pageCount: number;
   /**

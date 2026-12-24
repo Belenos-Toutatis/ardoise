@@ -164,7 +164,8 @@ pub struct PageCanvas {
 impl PageCanvas {
     /// The background of the note (nothing for [`Backdrop::Transparent`]; with
     /// [`Backdrop::Paper`], its background image over the paper when the view has its pixels)
-    /// on a page of [`image_size`] pixels, at most 16 384 px a side.
+    /// on a page of [`image_size`] pixels, at most 16 384 px a side. The pixels count without the
+    /// background too: white ink is drawn for what it was written on ([`Ground`](crate::Ground)).
     pub fn new<'a>(
         view: impl Into<NoteView<'a>>,
         scale: f32,
@@ -178,21 +179,22 @@ impl PageCanvas {
             return Err(size_error);
         }
         let mut pixmap = Pixmap::new(width, height).ok_or(size_error)?;
-        let dark = match backdrop {
+        let ground = view.ground();
+        let ground = match backdrop {
             Backdrop::Paper => {
                 background::paint(&mut pixmap, &note.background, note.page, scale);
                 if let Some(placed) = view.placed() {
                     picture::paint(&mut pixmap, &placed, scale);
                 }
-                background::is_dark(note.background.paper)
+                ground
             }
             Backdrop::White => {
                 pixmap.fill(Color::WHITE);
-                false
+                ground.without_background()
             }
-            Backdrop::Transparent => false,
+            Backdrop::Transparent => ground.without_background(),
         };
-        let painter = InkPainter::new(&pixmap, scale, dark);
+        let painter = InkPainter::new(&pixmap, scale, ground);
         Ok(Self {
             pixmap,
             painter,
@@ -258,6 +260,7 @@ impl PageCanvas {
     pub fn prepare_object(&self, object: &PageObject) -> PreparedObject {
         let fill = text::page_outline(object).and_then(|(glyphs, color)| {
             let path = self.painter.glyph_path(&glyphs)?;
+            let color = self.painter.look().ground().object_ink(object, color);
             Some((
                 path,
                 [color.r, color.g, color.b],
@@ -314,7 +317,8 @@ impl PageCanvas {
         (!rect.is_empty()).then_some(rect)
     }
 
-    /// True if `other` has the same size, scale and backdrop.
+    /// True if `other` has the same size, scale and backdrop, and what is under its ink is as
+    /// light.
     fn same_kind(&self, other: &PageCanvas) -> bool {
         self.pixmap.width() == other.pixmap.width()
             && self.pixmap.height() == other.pixmap.height()

@@ -3,14 +3,18 @@
 //!
 //! Both operations only ever add a note before they change anything: a split creates the new
 //! note first and moves it to the trash again if the kept part cannot be saved, a merge leaves
-//! its sources alone. Nothing is lost whichever step fails.
+//! its sources alone. Nothing is lost whichever step fails. A split at an instant can cut the note's
+//! narration too (`ardoise_media::split_narration`): the new note then has its part of the sound
+//! before the original gives it up.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use ardoise_core::format::{BackgroundFile, NoteFile};
 use ardoise_core::library::{FileStamp, Library, LibraryError};
 use ardoise_core::note::{ImageRect, Note, PageSize};
 use ardoise_core::ops::{self, NewNote, OpsError};
+use ardoise_media::split_narration;
 use ardoise_render::{NoteView, picture};
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -19,17 +23,40 @@ use crate::AppContext;
 use crate::background::{self, Chosen};
 use crate::commands::{CommandError, CommandResult};
 use crate::library::{NoteSummary, library_error, library_of, now_ms, summary_of};
-use crate::notes::{blocking, save_in};
+use crate::narration::{NO_NARRATION, damaged};
+use crate::notes::{AudioChange, blocking, save_in, save_in_with_audio};
 use crate::thumbnails::{file_thumbnail, thumbnail_view};
 
 /// `SplitSpec` in `note.ts`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum SplitSpec {
     /// Everything written from `at` (ms since `created`) on goes to the new note.
-    Time { at: u32 },
-    /// Strokes with at least half of their samples inside the polygon (page coordinates).
+    Time {
+        at: u32,
+        /// Cuts the note's narration too, this much of the sound (ms) on each side of the cut being
+        /// in both notes; without it, the narration stays whole in the original note.
+        #[serde(default)]
+        sound_overlap_ms: Option<u32>,
+    },
+    /// Strokes with at least half of their samples inside the polygon (page coordinates). The
+    /// narration stays whole: what a zone holds was written at any time.
     Zone { polygon: Vec<[f32; 2]> },
+}
+
+#[cfg(test)]
+impl SplitSpec {
+    /// A split at an instant that leaves the narration whole.
+    pub fn at(at: u32) -> Self {
+        SplitSpec::Time {
+            at,
+            sound_overlap_ms: None,
+        }
+    }
 }
 
 /// `MergeLayout` in `note.ts`.
@@ -94,6 +121,10 @@ fn binder_of(library: &Library, path: &Path) -> Result<PathBuf, LibraryError> {
 /// moved to the trash and the error is returned. Both notes keep the background image, with
 /// the pixels `image` (staged by the editor), else those of the file (which must then show the
 /// image the note describes: `background::check_keyless`).
+///
+/// The narration is that of the file. It stays whole over `path`, unless `split` asks to cut it: the
+/// new note is then created with its part, and only then does the save of the kept part give it up.
+/// A narration that cannot be read is `noteDamaged`, no narration `noNarration`: nothing is written.
 pub fn split_in(
     library: &Library,
     path: &Path,
@@ -115,12 +146,32 @@ pub fn split_in(
 
     let new = new_note(title);
     let parts = match split {
-        SplitSpec::Time { at } => ops::split_at_time(&note, *at, new),
+        SplitSpec::Time { at, .. } => ops::split_at_time(&note, *at, new),
         SplitSpec::Zone { polygon } => ops::split_by_zone(&note, polygon, new),
     }
     .map_err(ops_error)?;
+    let sounds = match split {
+        SplitSpec::Time {
+            at,
+            sound_overlap_ms: Some(overlap),
+        } => {
+            let audio = loaded
+                .file
+                .audio
+                .as_deref()
+                .ok_or_else(|| CommandError::new(NO_NARRATION, "this note has no narration"))?;
+            let overlap = Duration::from_millis(u64::from(*overlap));
+            Some(split_narration(audio, &note, *at, &parts, overlap).map_err(damaged)?)
+        }
+        _ => None,
+    };
+    let (kept_sound, extracted_sound) = match sounds {
+        Some(sounds) => (Some(sounds.kept), sounds.extracted),
+        None => (None, None),
+    };
 
     let mut extracted = NoteFile::new(parts.extracted);
+    extracted.audio = extracted_sound;
     // A page background image or PDF belongs to the page, so it goes with the new note too;
     // a new note without an image (the editor removed it) gets no member.
     extracted.background = match (&extracted.note.background_image, &image) {
@@ -137,17 +188,33 @@ pub fn split_in(
     };
     let created = library.create(&binder, &extracted).map_err(library_error)?;
 
-    let kept = background::with_staged(image, || save_in(library, path, parts.kept, stamp));
-    if let Err(error) = kept {
-        // The new note is not wanted without the other half: take it back (best effort, it is
-        // a complete note either way).
-        let _ = library.trash(&created.path);
-        return Err(library_error(error));
-    }
-    let saved = library.read(path).map_err(library_error)?;
+    let kept_note = parts.kept.clone();
+    let kept = background::with_staged(image, || match &kept_sound {
+        None => save_in(library, path, parts.kept, stamp),
+        Some(sound) => {
+            let audio = sound
+                .as_deref()
+                .map_or(AudioChange::Remove, AudioChange::Replace);
+            save_in_with_audio(library, path, parts.kept, stamp, audio)
+        }
+    });
+    let stamp = match kept {
+        Ok(stamp) => stamp,
+        Err(error) => {
+            // The new note is not wanted without the other half: take it back (best effort, it
+            // is a complete note either way).
+            let _ = library.trash(&created.path);
+            return Err(library_error(error));
+        }
+    };
+    // Both notes are written: a file that another program holds just now is no failed split.
+    let (note, stamp) = match library.read(path) {
+        Ok(saved) => (saved.file.note, saved.stamp),
+        Err(_) => (kept_note, stamp),
+    };
     Ok(SplitResult {
-        note: saved.file.note,
-        stamp: saved.stamp,
+        note,
+        stamp,
         created: summary_of(library, &created.path, &extracted.note, created.stamp),
     })
 }
@@ -267,10 +334,16 @@ mod tests {
     use ardoise_core::library::SavedNote;
     use ardoise_core::note::{A4_LANDSCAPE, Layer, Origin, PageSize};
     use ardoise_ink::{Point, Rgba, Stroke, Tool};
+    use ardoise_media::microphone::simulated_narration;
+    use ardoise_media::replay::ReplayOptions;
+    use ardoise_media::{
+        Narration, NarrationBase, decode_narration, encode_narration, narration_header,
+    };
 
     use super::*;
     use crate::library::tests::{library, sample_note, write_sample};
     use crate::library::{binder_path, list};
+    use crate::notes::open_in;
 
     fn text(path: &Path) -> String {
         path.to_string_lossy().into_owned()
@@ -316,7 +389,7 @@ mod tests {
             &saved.path,
             opened.file.note.clone(),
             &opened.stamp,
-            &SplitSpec::Time { at: 120 },
+            &SplitSpec::at(120),
             " Suite ",
             None,
         )
@@ -370,7 +443,7 @@ mod tests {
             &saved.path,
             note,
             &opened.stamp,
-            &SplitSpec::Time { at: 1500 },
+            &SplitSpec::at(1500),
             "Fin",
             None,
         )
@@ -381,6 +454,219 @@ mod tests {
         let created = read_note(Path::new(&result.created.path)).unwrap();
         assert_eq!(times(&created.note), [vec![0]]);
         assert_eq!(created.note.created, opened.file.note.created + 2000);
+    }
+
+    // --- The narration cut with the note ---
+
+    /// A split at an instant that cuts the narration too.
+    fn cutting(at: u32, overlap_ms: u32) -> SplitSpec {
+        SplitSpec::Time {
+            at,
+            sound_overlap_ms: Some(overlap_ms),
+        }
+    }
+
+    /// An `audio.opus` of `ms` of the simulated voice, in `base` time from `start_ms`.
+    fn sound(ms: u64, base: NarrationBase, options: ReplayOptions, start_ms: i64) -> Vec<u8> {
+        encode_narration(&Narration {
+            clip: simulated_narration(Duration::from_millis(ms), 1),
+            base,
+            options,
+            start_ms,
+        })
+        .unwrap()
+    }
+
+    /// A note with strokes at 0.5, 2, 6 and 8 s, holding `audio`.
+    fn write_narrated(library: &Library, audio: Option<Vec<u8>>) -> SavedNote {
+        let mut note = sample_note("Leçon");
+        note.strokes = [500, 2_000, 6_000, 8_000]
+            .into_iter()
+            .map(|t| stroke_at(0, t as f32, t))
+            .collect();
+        let mut file = NoteFile::new(note);
+        file.audio = audio;
+        library.create(&binder_path("Classe"), &file).unwrap()
+    }
+
+    fn split_saved(
+        library: &Library,
+        saved: &SavedNote,
+        split: &SplitSpec,
+    ) -> CommandResult<SplitResult> {
+        let opened = library.read(&saved.path).unwrap();
+        let note = opened.file.note;
+        split_in(
+            library,
+            &saved.path,
+            note,
+            &opened.stamp,
+            split,
+            "Suite",
+            None,
+        )
+    }
+
+    #[test]
+    fn a_split_can_cut_the_narration_and_both_files_stay_in_step() {
+        let replay = ReplayOptions {
+            speed: 2.0,
+            max_pause: Some(Duration::from_millis(500)),
+        };
+        // In note time from 1 s to 11 s; and in the time of a replay twice as fast with its pauses
+        // cut, in which the strokes are at 250, 500, 750 and 1000 ms.
+        for (audio, kept_ms, moved_ms, moved_start) in [
+            (
+                sound(10_000, NarrationBase::Note, ReplayOptions::default(), 1_000),
+                // 1 s to 5 s, and 3 s to 11 s, the new note beginning at 6 s.
+                5_000 - 1_000,
+                11_000 - 3_000,
+                3_000 - 6_000,
+            ),
+            (
+                sound(3_000, NarrationBase::Replay, replay, -100),
+                // The cut is at replay 750 ms: from -100 to 1750, and all of it.
+                1_850,
+                3_000,
+                -100 - 750,
+            ),
+        ] {
+            let (_dir, library) = library();
+            let saved = write_narrated(&library, Some(audio.clone()));
+            let result = split_saved(&library, &saved, &cutting(4_000, 1_000)).unwrap();
+
+            let whole = narration_header(&audio).unwrap();
+            let kept = open_in(&library, &saved.path).unwrap();
+            let sound = kept.narration.unwrap();
+            assert_eq!(
+                (sound.start_ms, sound.duration_ms),
+                (whole.start_ms, kept_ms)
+            );
+            assert_eq!(times(&kept.note), [vec![500], vec![2_000]]);
+            assert_eq!(kept.stamp, result.stamp);
+
+            let created = open_in(&library, Path::new(&result.created.path)).unwrap();
+            let sound = created.narration.unwrap();
+            assert_eq!((sound.start_ms, sound.duration_ms), (moved_start, moved_ms));
+            assert_eq!(sound.speed, whole.options.speed);
+            assert_eq!(times(&created.note), [vec![0], vec![2_000]]);
+
+            // Both play and export: the sound decodes, with what a video needs of it.
+            for path in [&saved.path, Path::new(&result.created.path)] {
+                let file = read_note(path).unwrap();
+                let narration = decode_narration(file.audio.as_deref().unwrap()).unwrap();
+                assert_eq!(narration.base, whole.base);
+                assert_eq!(narration.options, whole.options);
+                assert!(narration.clip.samples.iter().any(|&s| s.abs() > 500));
+            }
+            assert!(library.trash_items().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_split_leaves_the_narration_whole_unless_asked() {
+        let audio = sound(3_000, NarrationBase::Note, ReplayOptions::default(), 1_000);
+        let around_the_first = SplitSpec::Zone {
+            polygon: vec![[0.0, 0.0], [1_000.0, 0.0], [1_000.0, 500.0], [0.0, 500.0]],
+        };
+        for split in [SplitSpec::at(4_000), around_the_first] {
+            let (_dir, library) = library();
+            let saved = write_narrated(&library, Some(audio.clone()));
+            let result = split_saved(&library, &saved, &split).unwrap();
+            assert_eq!(read_note(&saved.path).unwrap().audio, Some(audio.clone()));
+            let created = read_note(Path::new(&result.created.path)).unwrap();
+            assert_eq!(created.audio, None, "{split:?}");
+        }
+    }
+
+    #[test]
+    fn a_cut_before_or_after_the_sound_gives_it_whole_to_one_note() {
+        // All of it after the cut: it leaves, the original has no narration any more.
+        let late = sound(1_000, NarrationBase::Note, ReplayOptions::default(), 8_000);
+        let (_dir, library) = library();
+        let saved = write_narrated(&library, Some(late));
+        let result = split_saved(&library, &saved, &cutting(4_000, 2_000)).unwrap();
+        assert_eq!(read_note(&saved.path).unwrap().audio, None);
+        let created = open_in(&library, Path::new(&result.created.path)).unwrap();
+        let sound_there = created.narration.unwrap();
+        assert_eq!(
+            (sound_there.start_ms, sound_there.duration_ms),
+            (2_000, 1_000)
+        );
+
+        // All of it before: it stays, byte for byte.
+        let early = sound(1_000, NarrationBase::Note, ReplayOptions::default(), 0);
+        let saved = write_narrated(&library, Some(early.clone()));
+        let result = split_saved(&library, &saved, &cutting(4_000, 2_000)).unwrap();
+        assert_eq!(read_note(&saved.path).unwrap().audio, Some(early));
+        let created = read_note(Path::new(&result.created.path)).unwrap();
+        assert_eq!(created.audio, None);
+    }
+
+    #[test]
+    fn a_failed_split_leaves_the_original_with_its_whole_sound() {
+        let audio = sound(3_000, NarrationBase::Note, ReplayOptions::default(), 1_000);
+        let unchanged = |library: &Library, saved: &SavedNote, before: &[u8]| {
+            assert_eq!(fs::read(&saved.path).unwrap(), before);
+            assert_eq!(list(library).notes.len(), 1);
+        };
+
+        // The kept part cannot be saved (a stroke on a layer that is not there): the new note is
+        // taken back.
+        let (_dir, library) = library();
+        let saved = write_narrated(&library, Some(audio.clone()));
+        let before = fs::read(&saved.path).unwrap();
+        let opened = library.read(&saved.path).unwrap();
+        let mut broken = opened.file.note.clone();
+        broken.strokes[0].layer = 9;
+        let split = cutting(4_000, 1_000);
+        let error = split_in(
+            &library,
+            &saved.path,
+            broken,
+            &opened.stamp,
+            &split,
+            "Suite",
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), "noteInvalid");
+        unchanged(&library, &saved, &before);
+        assert_eq!(library.trash_items().unwrap().len(), 1);
+
+        // Nothing to split, a note changed meanwhile: refused before anything is written.
+        let error = split_saved(&library, &saved, &cutting(100, 1_000)).unwrap_err();
+        assert_eq!(error.code(), "nothingToSplit");
+        unchanged(&library, &saved, &before);
+        let note = opened.file.note.clone();
+        let stale = FileStamp {
+            len: opened.stamp.len + 1,
+            ..opened.stamp
+        };
+        let error =
+            split_in(&library, &saved.path, note, &stale, &split, "Suite", None).unwrap_err();
+        assert_eq!(error.code(), "noteConflict");
+        unchanged(&library, &saved, &before);
+        assert_eq!(library.trash_items().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_narration_that_is_missing_or_damaged_is_not_cut() {
+        for (audio, code) in [
+            (None, "noNarration"),
+            (Some(b"OggS but not really".to_vec()), "noteDamaged"),
+        ] {
+            let (_dir, library) = library();
+            let saved = write_narrated(&library, audio);
+            let before = fs::read(&saved.path).unwrap();
+            let error = split_saved(&library, &saved, &cutting(4_000, 1_000)).unwrap_err();
+            assert_eq!(error.code(), code);
+            assert_eq!(fs::read(&saved.path).unwrap(), before);
+            assert_eq!(list(&library).notes.len(), 1);
+            assert!(library.trash_items().unwrap().is_empty());
+            // Left whole, it does not prevent the split.
+            split_saved(&library, &saved, &SplitSpec::at(4_000)).unwrap();
+        }
     }
 
     #[test]
@@ -424,8 +710,8 @@ mod tests {
         let opened = library.read(&saved.path).unwrap();
         let before = fs::read(&saved.path).unwrap();
         for split in [
-            SplitSpec::Time { at: 0 },
-            SplitSpec::Time { at: 10_000 },
+            SplitSpec::at(0),
+            SplitSpec::at(10_000),
             SplitSpec::Zone {
                 polygon: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
             },
@@ -462,7 +748,7 @@ mod tests {
             &saved.path,
             opened.file.note.clone(),
             &opened.stamp,
-            &SplitSpec::Time { at: 120 },
+            &SplitSpec::at(120),
             "Suite",
             None,
         )
@@ -488,7 +774,7 @@ mod tests {
             &saved.path,
             note,
             &stamp,
-            &SplitSpec::Time { at: 100 },
+            &SplitSpec::at(100),
             "Suite",
             None,
         )
@@ -518,7 +804,7 @@ mod tests {
             &path,
             sample_note("X"),
             &stamp,
-            &SplitSpec::Time { at: 10 },
+            &SplitSpec::at(10),
             "Y",
             None,
         )
@@ -530,7 +816,7 @@ mod tests {
             &missing,
             sample_note("X"),
             &stamp,
-            &SplitSpec::Time { at: 10 },
+            &SplitSpec::at(10),
             "Y",
             None,
         )
@@ -569,7 +855,7 @@ mod tests {
                 &saved.path,
                 opened.file.note.clone(),
                 &opened.stamp,
-                &SplitSpec::Time { at: 120 },
+                &SplitSpec::at(120),
                 "Suite",
                 None,
             )
@@ -615,7 +901,7 @@ mod tests {
             &saved.path,
             before.file.note.clone(),
             &before.stamp,
-            &SplitSpec::Time { at: 120 },
+            &SplitSpec::at(120),
             "Suite",
             None,
         )
@@ -639,7 +925,7 @@ mod tests {
             &saved.path,
             opened.file.note.clone(),
             &opened.stamp,
-            &SplitSpec::Time { at: 120 },
+            &SplitSpec::at(120),
             "Suite",
             None,
         )
@@ -739,7 +1025,7 @@ mod tests {
             &saved.path,
             opened.file.note.clone(),
             &opened.stamp,
-            &SplitSpec::Time { at: 120 },
+            &SplitSpec::at(120),
             "Suite",
             None,
         )
@@ -833,7 +1119,10 @@ mod tests {
     #[test]
     fn arguments_come_in_the_shapes_of_the_interface() {
         let split: SplitSpec = serde_json::from_str(r#"{"kind":"time","at":1500}"#).unwrap();
-        assert_eq!(split, SplitSpec::Time { at: 1500 });
+        assert_eq!(split, SplitSpec::at(1500));
+        let split: SplitSpec =
+            serde_json::from_str(r#"{"kind":"time","at":1500,"soundOverlapMs":2000}"#).unwrap();
+        assert_eq!(split, cutting(1500, 2000));
         let split: SplitSpec =
             serde_json::from_str(r#"{"kind":"zone","polygon":[[0,0],[10.5,0],[10,20]]}"#).unwrap();
         assert_eq!(
@@ -856,7 +1145,7 @@ mod tests {
             &saved.path,
             opened.file.note,
             &opened.stamp,
-            &SplitSpec::Time { at: 120 },
+            &SplitSpec::at(120),
             "Suite",
             None,
         )

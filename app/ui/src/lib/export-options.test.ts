@@ -7,6 +7,8 @@ import {
   MAX_WEBP_SIDE,
   dpiFits,
   exportFacts,
+  whiteInkNeedsTone,
+  whiteTurnsBlack,
   hasLayers,
   imageSide,
   isRaster,
@@ -14,6 +16,7 @@ import {
   loadChoice,
   saveChoice,
 } from './export-options';
+import type { Rgb } from './ink-ground';
 import type { Note, PageObject, Paper, Rgba, Stroke } from './note';
 
 const A4 = { width: 29700, height: 21600 };
@@ -195,17 +198,58 @@ describe('layers of a note at export', () => {
     expect(layerInk(note(two(true), [stroke(0)], blank))).toEqual({ visible: 1, hidden: false });
   });
 
-  it('tells dark paper, and shown ink too light to be read on white', () => {
-    const facts = (paper: Paper, color: Rgba, visible = true) => {
-      const { darkPaper, lightInk } = exportFacts(
-        note([['A', true], ['B', visible]], [stroke(0), { ...stroke(1), color }], [], paper),
-      );
-      return { darkPaper, lightInk };
-    };
-    expect(facts('slate', white)).toEqual({ darkPaper: true, lightInk: true });
-    expect(facts('slate', { r: 255, g: 230, b: 60, a: 255 })).toEqual({ darkPaper: true, lightInk: false });
-    expect(facts('slate', white, false)).toEqual({ darkPaper: true, lightInk: false });
-    expect(facts('white', { ...black, a: 40 })).toEqual({ darkPaper: false, lightInk: true });
-    expect(exportFacts(note([['A', true]], [], [object('text', 0, { ...type, text: 'Titre', color: white })])).lightInk).toBe(true);
+  it('tells white ink that comes out black without its paper, as Rust does (`notes.rs`)', () => {
+    const facts = (paper: Paper, tool: Stroke['tool'], color: Rgba, visible = true) =>
+      whiteTurnsBlack(note([['A', true], ['B', visible]], [stroke(0), { ...stroke(1), tool, color }], [], paper));
+    expect(facts('slate', 'ballpoint', white)).toBe(true);
+    expect(facts('slate', 'chalk', white)).toBe(true);
+    // A colour, a highlighter, a layer that is not exported.
+    expect(facts('slate', 'chalk', { r: 255, g: 230, b: 60, a: 255 })).toBe(false);
+    expect(facts('slate', 'highlighter', white)).toBe(false);
+    expect(facts('slate', 'chalk', white, false)).toBe(false);
+    // Correction fluid stays white; chalk on white paper is black already; on kraft both are white until the paper goes.
+    expect(facts('white', 'ballpoint', white)).toBe(false);
+    expect(facts('white', 'chalk', white)).toBe(false);
+    expect(facts('kraft', 'chalk', white)).toBe(true);
+    expect(facts('kraft', 'ballpoint', white)).toBe(true);
+    // Typed text.
+    const title = [object('text', 0, { ...type, text: 'Titre', color: white })];
+    expect(whiteTurnsBlack(note([['A', true]], [], title, 'slate'))).toBe(true);
+    expect(whiteTurnsBlack(note([['A', true]], [], title, 'white'))).toBe(false);
+  });
+
+  it('looks at the image only for white ink that starts on it, when no other ink has the answer', () => {
+    /** An A4 portrait worksheet on a landscape page, as the import places it: whole, in the middle. */
+    const backgroundImage = { name: 'fiche.pdf', rect: { x: 7213, y: 0, width: 15274, height: 21600 }, quarterTurns: 0, opacity: 1 };
+    const at = (x: number, tool: Stroke['tool'], color: Rgba = white): Stroke => ({
+      ...stroke(0),
+      tool,
+      color,
+      points: [x, x + 500].map((px, i) => ({ x: px, y: 5000, pressure: 1, t: i })),
+    });
+    const page = (paper: Paper, ...strokes: Stroke[]): Note => ({ ...note([['A', true]], strokes, [], paper), backgroundImage }) as Note;
+    const [margin, sheet] = [1500, 12000];
+    const [light, greyish, dark]: Rgb[] = [[250, 250, 250], [180, 180, 180], [60, 50, 70]];
+    const cases: [Note, boolean, [boolean, boolean, boolean]][] = [
+      // Chalk: black already on the worksheet and on the white margin, white on a photo and on the slate margin.
+      [page('white', at(sheet, 'chalk')), true, [false, false, true]],
+      [page('white', at(margin, 'chalk')), false, [false, false, false]],
+      [page('slate', at(margin, 'chalk')), false, [true, true, true]],
+      [page('slate', at(margin, 'chalk'), at(sheet, 'chalk')), false, [true, true, true]],
+      // A white ballpoint: correction fluid on the worksheet, there to be read on the photo.
+      [page('slate', at(sheet, 'ballpoint')), true, [false, false, true]],
+      [page('white', at(margin, 'ballpoint')), false, [false, false, false]],
+      // Nothing to turn black.
+      [page('slate', at(sheet, 'highlighter'), at(sheet, 'chalk', black)), false, [false, false, false]],
+    ];
+    for (const [one, needed, turns] of cases) {
+      const name = `${JSON.stringify(one.background.paper)} ${one.strokes.map((s) => `${s.tool} ${s.points[0].x}`).join(', ')}`;
+      expect(whiteInkNeedsTone(one), name).toBe(needed);
+      expect([light, greyish, dark].map((tone) => whiteTurnsBlack(one, tone)), name).toEqual(turns);
+    }
+    expect(whiteInkNeedsTone(note([['A', true]], [at(sheet, 'chalk')]))).toBe(false);
+    // A hidden layer is not exported.
+    const hidden = { ...page('white', at(sheet, 'chalk')), layers: [{ name: 'A', visible: false }] };
+    expect(whiteInkNeedsTone(hidden)).toBe(false);
   });
 });

@@ -1,8 +1,8 @@
 /**
  * The keyboard shortcuts as data (milestone M16; docs/design/side-panel.md, §6 "The help tab and the keys"): one
- * declarative table per window (`lib/editor/shortcuts.ts`, `lib/live-shortcuts.ts`), which the help tab renders and
- * which `sweepShortcuts` (`lib/shortcuts-sweep.ts`) confronts, in both directions, with what the window's key mapping
- * really does. Not a dispatcher: the mappings keep their own code.
+ * declarative table per window (`lib/editor/shortcuts.ts`, `lib/live-shortcuts.ts`, `lib/library-shortcuts.ts`), which
+ * the help tab (the library: a small window) renders and which `sweepShortcuts` (`lib/shortcuts-sweep.ts`) confronts, in
+ * both directions, with what the window's key mapping really does. Not a dispatcher: the mappings keep their own code.
  */
 import { t } from './i18n.svelte';
 import type { KeyInput } from './live-keys';
@@ -34,8 +34,12 @@ export interface Shortcut<C> {
   /** i18n key shown instead of the chords (« Maj + flèches »). */
   keysLabel?: string;
   /** Help group; absent: the window's main list. */
-  group?: 'replay' | 'presentation';
+  group?: ShortcutGroup;
 }
+
+/** The groups of the lists, in the order the help shows them: the editor's replay, live's projected window, the library's. */
+export const SHORTCUT_GROUPS = ['replay', 'presentation', 'open', 'select', 'organise', 'windows'] as const;
+export type ShortcutGroup = (typeof SHORTCUT_GROUPS)[number];
 
 export interface EditorKeyContext {
   replaying: boolean;
@@ -43,6 +47,24 @@ export interface EditorKeyContext {
 export interface LiveKeyContext {
   running: boolean;
   selection: boolean;
+}
+export interface LibraryKeyContext {
+  /** Where the focus is: nowhere (the page), a note's card, a card's box, the search field. */
+  at: 'page' | 'card' | 'box' | 'search';
+  /** The focus is in a text field (the search field). */
+  typing: boolean;
+  /** The focus is on a note (its card or its box). */
+  onNote: boolean;
+  /** The search field has text in it. */
+  query: boolean;
+  /** Notes are ticked. */
+  selection: boolean;
+  /** The cards can be moved by hand (a binder in its own order). */
+  reorder: boolean;
+  /** A side panel is open (Réglages, Tablette, Diagnostic). */
+  panel: boolean;
+  /** A dialog is open: the focus is in it. */
+  dialog: boolean;
 }
 
 /** A single letter is compared without case; every other key name as it is. */
@@ -102,6 +124,9 @@ const KEY_NAMES: Record<string, string> = {
   Delete: 'shortcuts.keys.delete',
   Backspace: 'shortcuts.keys.backspace',
   Escape: 'shortcuts.keys.escape',
+  Enter: 'shortcuts.keys.enter',
+  Home: 'shortcuts.keys.home',
+  End: 'shortcuts.keys.end',
 };
 
 /** The name of one key as the help shows it: a letter upper-case, `-` as « − », the named keys translated. */

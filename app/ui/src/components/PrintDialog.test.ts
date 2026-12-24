@@ -142,38 +142,54 @@ describe('print dialog', () => {
     expect(ui.button('Annuler')).toBeTruthy();
   });
 
-  it('warns that light ink on dark paper is lost without the paper, until the paper is printed', async () => {
+  it('says that white ink on dark paper is printed in black without the paper, until the paper is printed', async () => {
     chalk('Liste de courses');
     chalk('Cours de physique');
     const titles = ['Liste de courses', 'Réunion parents', 'Cours de physique'];
-    const warning = (ui: { target: HTMLElement }) => ui.target.querySelector('[data-slot="light-ink"]')?.textContent?.trim();
+    const sentence = (ui: { target: HTMLElement }) => ui.target.querySelector('[data-slot="white-ink"]')?.textContent?.trim();
     const ui = await render(titles.map((title) => ({ path: pathOf(title) })));
-    expect(warning(ui)).toBeUndefined();
+    expect(sentence(ui)).toBeUndefined();
     ui.background().click();
     await settle();
-    expect(warning(ui)).toBe(
-      "L'encre claire de 2 notes au papier sombre ne se verra pas sur la feuille blanche. Cochez «\u00a0Imprimer le fond\u00a0» pour la garder visible.",
+    expect(sentence(ui)).toBe(
+      "Sans le fond, l'encre blanche de 2 notes s'imprime en noir. Les notes elles-mêmes ne changent pas.",
     );
     ui.background().click();
     await settle();
-    expect(warning(ui)).toBeUndefined();
+    expect(sentence(ui)).toBeUndefined();
     ui.background().click();
     await settle();
     ui.button('Imprimer…').click();
     await settle();
     cleanup?.();
 
-    // The choice is remembered: the next print warns from the start, for the note of the editor as it is in memory too.
+    // The choice is remembered: the next print says so from the start, for the note of the editor as it is in memory too.
     const path = pathOf('Liste de courses');
     const note = structuredClone(mockLibrary().notes.get(path)!.note);
     const again = await render([{ path, note }], 'en');
-    expect(warning(again)).toBe(
-      'The light ink of a note on dark paper will not be visible on the white sheet. Tick “Print the background” to keep it visible.',
-    );
+    expect(sentence(again)).toBe('Without the background, the white ink of a note is printed in black. The note itself does not change.');
     cleanup?.();
     const plain = await render([{ path: pathOf('Réunion parents') }]);
     expect(plain.background().checked).toBe(false);
-    expect(warning(plain)).toBeUndefined();
+    expect(sentence(plain)).toBeUndefined();
+  });
+
+  it('asks about the white ink only when the paper is left out, says nothing meanwhile and does not hold the print', async () => {
+    let answer = (_: boolean) => {};
+    const ask = vi.spyOn(api, 'whiteTurnsBlack').mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const facts = vi.spyOn(api, 'exportFacts');
+    const ui = await render([{ path: pathOf('Liste de courses') }]);
+    expect(ask).not.toHaveBeenCalled();
+    ui.background().click();
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ui.target.querySelector('[data-slot="white-ink"]')).toBeNull();
+    expect(ui.button('Imprimer…').disabled).toBe(false);
+    answer(true);
+    await settle();
+    expect(ui.target.querySelector('[data-slot="white-ink"]')).not.toBeNull();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(facts).not.toHaveBeenCalled();
   });
 
   it('explains a failure in the interface language', async () => {

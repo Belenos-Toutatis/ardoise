@@ -1098,11 +1098,16 @@ pub(crate) fn draw_picture(request: PictureRequest<'_>) -> Result<Drawn, ToolErr
     let requested = dpi.unwrap_or(DEFAULT_DPI).clamp(MIN_DPI, MAX_DPI);
     let (dpi, limited_by) = render_dpi(f64::from(requested), page, &area);
 
-    let picture = if background && note.background_image.is_some() {
-        background_file.and_then(|file| Picture::decode(file.bytes.clone()).ok())
+    // Without the background too: what the ink was written on decides the colour of the white one, as
+    // in the exports; only the colours of the image are then of use.
+    let decode = if background {
+        Picture::decode
     } else {
-        None
+        Picture::decode_small
     };
+    let picture = background_file
+        .filter(|_| note.background_image.is_some())
+        .and_then(|file| decode(file.bytes.clone()).ok());
     let scale = (dpi / 2540.0) as f32;
     let options = RenderOptions { scale, background };
     let page_image = render_note(NoteView::new(note, picture.as_ref()), &options)?;

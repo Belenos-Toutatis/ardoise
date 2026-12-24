@@ -84,6 +84,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 struct PaperMessage<'a> {
     key: &'a str,
     version: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tone: Option<[u8; 3]>,
 }
 
 /// The picture of the paper of a live page (`docs/design/lan-share.md`, "The paper of a live
@@ -106,6 +108,7 @@ impl Picture {
         let message = serde_json::to_string(&PaperMessage {
             key: &paper.key,
             version: &version,
+            tone: paper.tone,
         })
         .ok()?;
         Some(Picture {
@@ -1090,6 +1093,7 @@ mod tests {
         Some(LivePaper {
             key: key.to_owned(),
             png: Arc::clone(png),
+            tone: None,
         })
     }
 
@@ -1125,6 +1129,12 @@ mod tests {
         // The same bytes, the same message; other pixels under the same key, another one.
         assert_eq!(first, message(b"\x89PNG one"));
         assert_ne!(first, message(b"\x89PNG two"));
+        // What the image makes of the ink goes with it.
+        let mut toned = paper_of("k1", &bytes(b"\x89PNG one")).unwrap();
+        toned.tone = Some([12, 34, 56]);
+        let toned = Picture::new(toned).unwrap();
+        let toned = text(toned.frame());
+        assert!(toned.contains(r#","tone":[12,34,56]}"#), "{toned}");
     }
 
     #[test]

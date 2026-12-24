@@ -584,7 +584,9 @@ The button is greyed out while the tablet is not registered or is busy (sync und
   its recognised text and everything else it holds are kept. If you draw nothing, the file is not touched.
 - **The blackboard** does not make you lose the sheet's background: when you leave it, you get the sheet's paper and
   image back. If you finish without leaving it, the sheet keeps its paper as long as you have written nothing; if you
-  wrote on it in chalk, it is saved as slate so that the chalk stays readable.
+  wrote on it in chalk, it is saved as slate so that the white chalk stays readable. A sheet with a background image (a
+  worksheet) always keeps its paper and its image: the white chalk shows in black where the paper or the image is light, in
+  white elsewhere. Resumed in live mode, it opens with the blackboard off, since it would hide the worksheet.
 - **The format**: if the sheet is not the size of the tablet, what you write is scaled down or up to fit whole inside
   the sheet, centred, without distortion. The width of the stroke does not change.
 - **The orientation** (Bamboo Slate): the sheet is never turned. If it is landscape and the tablet is set to portrait (or the other
@@ -653,7 +655,10 @@ mode**, below).
   are managed in the **Layers** tab of the side panel (see **The control window's side panel** below and **Correcting during live mode**). **Clear the page** (or `Ctrl + Delete`) clears the current page only; a "Page cleared." message offers **Undo
   clearing** for 8 seconds, which gives the ink back (`Ctrl + Z` gives it back too, with no time limit: see **Touching up during live mode**). If the page has changed meanwhile, Ardoise says the clearing can
   no longer be undone.
-- **Blackboard**: slate background and white chalk. **Laser pointer**: the pen hovering, without touching the tablet,
+- **Blackboard**: slate background and white chalk; the page's image or PDF is hidden while it is on. Once the
+  blackboard is off, the white chalk already written is shown *in black* on the light paper, and in white again when you
+  turn it back on. To write on the blackboard, keep the **Chalk**: the **Chalk white** of another tool (pencil, ballpoint,
+  felt-tip) stays white on the light paper, like correction fluid, and cannot be seen there. **Laser pointer**: the pen hovering, without touching the tablet,
   shows a red dot on screen *without writing anything*; touching the tablet writes again. Both can also be set with
   switches, in the **Projection** tab (**Projected area** block); the toolbar buttons stay, within reach.
 - **Tablet position**: four buttons that change the position at once; the current page turns with what is already
@@ -888,6 +893,12 @@ current page, **Whole** (all of it visible, without distortion); **Placement** (
 **Stretched**), **Opacity**, **Turn the image alone**, **Replace…** and **Remove the image** then set it, as in the editor
 (chapter 8). Importing a PDF page can take a few seconds: the tablet goes on writing meanwhile.
 
+- **The blackboard hides the image**: while it is on (`B`), the page is an empty slate where the white chalk can be read
+  everywhere, and the **Background** tab says that the image comes back when it is turned off. You can already add or
+  change it. With the blackboard off, the worksheet comes back, and the white chalk written meanwhile is shown in black
+  on the worksheet (in white if the image is dark); in the margins, or on an image set very pale (opacity under 50%), it
+  follows the colour of the paper. Each stroke goes by the place where it starts. Chalk of another colour keeps it.
+  If you finish without turning the blackboard off, the note keeps the worksheet and its paper.
 - **A new page has no image.** Going back to the previous page finds its own: the worksheet can be on page 2 and a photo
   on page 3.
 - **The image is saved with the page**, as the note's background image. A page that has only the image, with nothing
@@ -1088,7 +1099,8 @@ scrolling or a change of window close it. In a text field the right click keeps 
 else, nothing happens.
 
 Thumbnails are kept in a cache of each PC. When a note changes on another computer (Nextcloud sync), the library
-updates by itself.
+updates by itself. A thumbnail is drawn again when its note is saved: the one of a note saved with an older version of
+Ardoise keeps the look it had then (white chalk left white on a worksheet, for example) until the note is saved again.
 
 Messages may appear above the notes: **Unreadable files: N** (see below) and, after Ardoise stopped abruptly, the list
 of unsaved changes that can be recovered (chapter 8).
@@ -1737,8 +1749,20 @@ write it.
 - **By zone**: draw on the page, like with the lasso, the zone to detach (suggested title: "… (excerpt)").
 
 Ardoise tells you how many items (strokes, texts, equations) stay and how many go, and lets you change the **Title of the
-new note**. Each note must keep at least one stroke, text or equation; a bookmark goes with its side but is not enough. If
-the note has a narration, it stays there in full: the new note has none.
+new note**. Each note must keep at least one stroke, text or equation; a bookmark goes with its side but is not enough.
+
+**If the note has a narration**, a split **At an instant** gives you the choice:
+
+- **Leave the sound whole here** (the default): the original note keeps all of the narration, the new note has none.
+- **Cut the sound too**: each note gets its part of the sound. The slider **Words kept on each side of the cut** (from 0
+  to 10 seconds, 2 at first) avoids cutting a sentence: the first sound ends later, the second starts earlier, and that
+  passage is in both notes. Example: you split at 6:00 with 2 seconds; the first sound goes up to 6:02, the second starts
+  at 5:58. Ardoise tells you how long both sounds are, or that one of the two notes will have none when the cut falls
+  before or after the sound.
+
+Once the sound is cut, Ardoise cannot glue it back: when in doubt, leave it whole. A sound waiting to be saved with the
+note cannot be cut: save first (`Ctrl + S`). With a split **By zone**, the narration always stays whole in the original
+note: what a zone holds may have been written at any time.
 
 ### Back to the original
 
@@ -1842,6 +1866,7 @@ hold** says which note it was made in and offers **Try again** or **Discard the 
 note *open at that moment*; if that note already has a narration, Ardoise first asks whether to replace it.
 
 In both modes, **Play with narration** replays stroke and sound together, and **Delete the narration** removes it.
+To share a long narration between two notes, see **Cut the sound too** in "Splitting a note" (chapter 8).
 
 If Windows blocks the microphone you get silence and Ardoise detects it: open *Settings > Privacy & security >
 Microphone* and turn on *Let desktop apps access your microphone* (a microphone mute switch, on some PCs, gives the
@@ -1921,9 +1946,10 @@ Settings: **Resolution** (**96 dpi (screen)**, **150 dpi (usual)**, **300 dpi (p
 is exported). Ardoise then asks for the file to create (or the folder, for a one-file-per-note export: no existing
 file is overwritten). Resolutions that would give an image more than 16,384 pixels on a side are not offered; use the
 PDF or the SVG then. The SVG keeps the stroke's width according to pressure.
-All formats draw the strokes exactly as the screen does. Light ink written on dark paper (the chalk of the blackboard) is not
-visible without its paper: when **Include the background** is unticked, the window warns you and says how many notes are
-concerned. For the note's layers, see just below.
+All formats draw the strokes exactly as the screen does. White ink written on dark paper (the white chalk of the blackboard), on
+kraft or on a dark photo would not be visible without them: when **Include the background** is unticked, it *comes out in
+black*, and the window says so and counts the notes concerned. The note itself keeps its white ink, and the other colours do
+not change. White ink put on white paper or on a worksheet, like correction fluid, stays white. For the note's layers, see just below.
 
 ### Layers in exports
 
@@ -1981,8 +2007,8 @@ could not analyse the layout, Ardoise says so: the structure is then guessed fro
   the notes out in order on the sheet, each in its own cell and undistorted (two portrait notes side by side on a landscape
   sheet, two landscape notes one above the other; four notes two by two); this setting is Ardoise's own, not the printer
   driver's (which would only act on sheets that are already made). In the Windows window the *pages* are then the sheets: five
-  notes at two per sheet make three pages. As in the export, the window warns you when **Print the background** is unticked and a
-  note on dark paper has light ink, which would not be visible on the white sheet.
+  notes at two per sheet make three pages. As in the export, when **Print the background** is unticked, the white ink written
+  on dark paper *is printed in black*, and the window says so; the note itself does not change.
 
   ![Ardoise's Print window: Print the background, Size on the sheet (Real size or Fitted to the sheet) and Notes per sheet (1, 2 per sheet or 4 per sheet)](images/en/imprimer.webp)
 
@@ -2243,7 +2269,7 @@ possible to understand what happened.
 
 ## 17. Keyboard shortcuts
 
-`F1` opens this guide, anywhere in the main window. These shortcuts do nothing while you are typing in a text field, except `F1` and those of **Closing and quitting**. The editor and live mode also show their list in the **Help** tab of their side panel: it is the same list, which the application's tests compare with the keys the window really handles.
+`F1` opens this guide, anywhere in the main window. These shortcuts do nothing while you are typing in a text field, except `F1`, those of **Closing and quitting** and, in the library, `Ctrl + F`, `Ctrl + N` and `Ctrl + P`. Ardoise also shows its lists where they are used: the library in a small window (the **Shortcuts** button at the top, next to **Guide**, or the `?` key; `Esc` closes it), the editor and live mode in the **Help** tab of their side panel. The application's tests compare these lists with the keys each window really handles.
 
 ### Browser keys
 
@@ -2270,13 +2296,15 @@ keys stay as described in this chapter.
 | `Ctrl + N` | New note |
 | `Ctrl + P` (or `Ctrl + Shift + P`) | **Print…** the selected notes; with no selection, **Print the binder…** for the binder shown; otherwise a message tells you to select notes (Ardoise does not print a whole view on a guess). Nothing under a dialog |
 | Arrows, `Home`, `End` | Move from card to card (with `Shift`: extend the selection) |
-| `Enter` | Open the note |
+| `Enter` | Open the note (with `Shift`: select a range; with `Ctrl`: select the card) |
 | `Space` | Select the card (with `Shift`: a range) |
 | `Ctrl + click`, `Shift + click` | Add or remove a note, select a range |
 | `Ctrl + A` | Select all the notes |
 | `Esc` | Deselect |
 | `F2` | Rename the note |
 | `Delete` | Move the note (or the selection) to the trash |
+| `Menu` key, `Shift + F10` | Open the card's menu |
+| `?` | Show the list of these shortcuts (not from a text field, a menu or a dialog) |
 | `Ctrl + Z` | Undo the last action: move to trash, **Duplicate**, **Change the date…**, **Turn**, deleting a binder, arranging the cards of a binder (several arrangements, one by one), moving notes to another binder, dropping onto **Favourites** or a tag; a message says what was undone |
 | `Alt + ←`, `Alt + →`, `Alt + Home`, `Alt + End` | In a binder sorted by **Binder order**: move the card (or the selection) one place, or to the start, or to the end |
 

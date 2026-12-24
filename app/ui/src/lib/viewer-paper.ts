@@ -11,6 +11,7 @@
  * - The picture is held as one blob; its URL (`blob:`, which the page's CSP allows) is given up when
  *   another one takes its place or the viewer forgets it.
  */
+import type { Rgb } from './ink-ground';
 
 /** Waits before the 2nd, 3rd… attempt; after the last one, the paper colour stays. */
 export const PAPER_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
@@ -26,6 +27,8 @@ export interface LoadedPaper {
   key: string;
   /** What an image can load. */
   url: string;
+  /** What it makes of the ink where it holds the page's image (`PaperPicture.tone`). */
+  tone: Rgb | null;
 }
 
 /** What the loader uses of the browser (the tests give fakes). */
@@ -54,7 +57,7 @@ export class PaperLoader {
   private readonly onPaper: (paper: LoadedPaper | null) => void;
   private readonly env: PaperEnv;
   /** What the PC last told of; null once forgotten. */
-  private wanted: { key: string; version: string } | null = null;
+  private wanted: { key: string; version: string; tone: Rgb | null } | null = null;
   /** The picture in hand and which version it is. */
   private loaded: (LoadedPaper & { version: string }) | null = null;
   /** A fetch is under way for `wanted`. */
@@ -75,12 +78,12 @@ export class PaperLoader {
    * The PC tells of a paper. Nothing to do when it is the picture in hand or the one on its way;
    * after failures it is tried again at once, the PC having just said that it is there.
    */
-  want(key: string, version: string): void {
+  want(key: string, version: string, tone: Rgb | null = null): void {
     const inHand = this.loaded?.key === key && this.loaded.version === version;
     const same = this.wanted?.key === key && this.wanted.version === version;
     if (same && (inHand || this.fetching)) return;
     this.drop();
-    this.wanted = { key, version };
+    this.wanted = { key, version, tone };
     if (!inHand) void this.attempt(key);
   }
 
@@ -144,8 +147,9 @@ export class PaperLoader {
   private install(key: string, blob: Blob): void {
     const old = this.loaded?.url;
     const url = this.env.createUrl(blob);
-    this.loaded = { key, url, version: this.wanted?.version ?? '' };
-    this.onPaper({ key, url });
+    const { version = '', tone = null } = this.wanted ?? {};
+    this.loaded = { key, url, tone, version };
+    this.onPaper({ key, url, tone });
     if (old) this.env.revokeUrl(old);
   }
 

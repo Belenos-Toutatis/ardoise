@@ -10,10 +10,18 @@
 // instant; the video estimate counts the narration; a new recording asks before replacing: « Garder l'ancienne »
 // records nothing, « Remplacer » records a sound that starts after the newest stroke.
 //
+// « découper une note et son son » (Q29, `docs/design/media.md`, "A narration shared by a split"): two strokes recorded
+// 2.5 s apart, « Découper » between them; the sound is left whole at first, « Couper aussi le son » shows its slider and
+// the lengths of the two sounds. Both files then hold their part, the passage around the cut in both, each stroke as far
+// into the sound as before; WebView2 decodes each of them to the length its file says. The new note, one stroke longer
+// than its sound, is replayed past the end of it: the sound is played once, and never starts over (WebView2 gives an
+// element 0.4 s more than what it plays).
+//
 // Written without a run (packages D and F were not merged when this was written): the selectors are the doc's and
 // vitest's (`Editor.sound.test.ts`); the lines that rely on package F's simulated microphone carry `M17-F: check`.
+import { basename } from 'node:path';
 import { noteOnDisk, opusTags, penStroke } from './m17-helpers.mjs';
-import { EDITOR_STROKES, text } from './journeys-m12-resume.mjs';
+import { EDITOR_STROKES, card, closeEditor, notesOf, text } from './journeys-m12-resume.mjs';
 import { openTab, tabPanel } from './side-panel.mjs';
 
 const j = JSON.stringify;
@@ -259,6 +267,180 @@ export const writingSoundJourneys = [
         if (!(start > newest)) throw new Error(`the new sound starts at ${start} ms, before the newest stroke (${newest} ms)`);
         if (!(start <= newest + 1300)) throw new Error(`the new sound starts at ${start} ms, long after the newest stroke (${newest} ms)`);
         if (saved.strokes.length !== before.strokes.length + 2) throw new Error('the strokes changed with the new sound');
+      });
+    },
+  },
+  {
+    name: 'découper une note et son son',
+    args: ['--simulated-microphone'],
+    async run(app, check) {
+      const l = (key) => text(app.language, key);
+      const PANEL = '.split-panel';
+      const OVERLAP = 1000;
+      const info = (path) => app.evaluate(invoke('narration_info', { path }));
+      /** Sets a slider as a hand does; answers the value it took. */
+      const slide = (selector, value) =>
+        app.evaluate(`(() => {
+          const el = document.querySelector(${j(selector)});
+          el.value = ${j(String(value))};
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          return Number(el.value);
+        })()`);
+      let path;
+      let whole;
+      let first;
+      let second;
+      let at;
+      let created;
+
+      await check('enregistrer deux traits à 2,5 s d’écart dans une note de démonstration', async () => {
+        await app.waitFor(`document.querySelectorAll('.note-card').length > 0`, 'the demo notes');
+        await app.click('.note-card .card-open');
+        await app.waitFor(`${strokeCount} > 0`, 'the strokes of the note');
+        await sleep(400);
+        path = await app.evaluate(`document.querySelector('.editor')?.dataset.path ?? null`);
+        const before = noteOnDisk(path);
+        const box = await app.evaluate(canvasBox);
+        await pressStart(app);
+        await app.waitFor(`${phase} === 'recording'`, 'the recording', 15_000);
+        await sleep(1500);
+        await penStroke(app, across(box, 0.8));
+        await sleep(2500);
+        await penStroke(app, across(box, 0.88));
+        await app.waitFor(`${strokeCount} === ${before.strokes.length + 2}`, 'the two strokes in the editor');
+        await sleep(1500);
+        await stopAndSave(app, l, path);
+        whole = { ...noteOnDisk(path), info: await info(path) };
+        [first, second] = whole.strokes.slice(before.strokes.length);
+        const gap = second.points[0].t - lastTime([first]);
+        if (!(gap > 1500)) throw new Error(`the two strokes are ${gap} ms apart`);
+      });
+
+      await check('Découper : le son est laissé entier au départ ; « Couper aussi le son » montre le curseur et les deux durées', async () => {
+        await app.click(`.toolbar button[title=${j(l('editor.split.hint'))}]`);
+        await app.waitFor(`document.querySelector('${PANEL} .split-sound') !== null`, 'the choice about the sound');
+        const start = await app.evaluate(`({
+          choice: document.querySelector('${PANEL} .split-sound input:checked')?.value ?? null,
+          slider: document.querySelector('${PANEL} [data-field="sound-overlap"]') !== null,
+          said: document.querySelector('${PANEL} [data-slot="split-narration"]')?.textContent.trim() ?? null,
+        })`);
+        if (start.choice !== 'whole' || start.slider) throw new Error(`the panel opens on ${j(start)}`);
+        at = await slide(`${PANEL} input[type="range"]`, Math.round((lastTime([first]) + second.points[0].t) / 2));
+        if (!(at > lastTime([first]) && at < second.points[0].t)) throw new Error(`the cut is at ${at}, not between the strokes`);
+        await app.click(`${PANEL} .split-sound input[value="cut"]`);
+        await app.waitFor(`document.querySelector('${PANEL} [data-field="sound-overlap"]')?.value === '2000'`, 'the slider, at two seconds');
+        const spoken = await app.evaluate(`document.querySelector('${PANEL} [data-field="sound-overlap"]').getAttribute('aria-valuetext')`);
+        if (!/^2\s/.test(spoken)) throw new Error(`the slider says ${j(spoken)}`);
+        if ((await slide(`${PANEL} [data-field="sound-overlap"]`, OVERLAP)) !== OVERLAP) throw new Error('the slider did not move');
+        const said = await app.evaluate(`document.querySelector('${PANEL} [data-slot="split-narration"]')?.textContent ?? ''`);
+        if (said.trim() === start.said || !/\d:\d\d.*\d:\d\d/s.test(said)) throw new Error(`the panel does not give the two lengths: ${j(said)}`);
+      });
+
+      await check('les deux fichiers : chacun son morceau, le passage autour de la coupure dans les deux, les traits en face du son', async () => {
+        const known = new Set(notesOf(app.library).map((n) => n.path));
+        await app.click(`${PANEL} button.primary`);
+        await app.waitFor(`document.querySelector('${PANEL}') === null`, 'the end of the split', 20_000);
+        const added = notesOf(app.library).filter((n) => !known.has(n.path));
+        if (added.length !== 1) throw new Error(`${added.length} new notes`);
+        created = added[0].path;
+        const kept = { ...noteOnDisk(path), info: await info(path) };
+        const moved = { ...noteOnDisk(created), info: await info(created) };
+        for (const [what, note] of Object.entries({ kept, moved })) {
+          if (!note.audio) throw new Error(`the ${what} note has no sound`);
+          const tags = opusTags(note.audio);
+          if (tags.BASE !== 'note' || Number(tags.START_MS) !== note.info.startMs) throw new Error(`the tags of the ${what} note are ${j(tags)}, its narration ${j(note.info)}`);
+        }
+        const near = (value, wanted, what, slack = 2) => {
+          if (Math.abs(value - wanted) > slack) throw new Error(`${what}: ${value} ms, expected ${wanted} ms`);
+        };
+        near(kept.info.startMs, whole.info.startMs, 'the first sound starts', 0);
+        near(kept.info.startMs + kept.info.durationMs, at + OVERLAP, 'the first sound ends');
+        near(kept.info.durationMs + moved.info.durationMs, whole.info.durationMs + 2 * OVERLAP, 'the two sounds together');
+        // The second stroke starts the new note, as far into its sound as it was, less what stayed.
+        if (moved.strokes.length !== 1 || moved.strokes[0].points[0].t !== 0) throw new Error('the new note does not start with the second stroke');
+        const gone = whole.info.durationMs - moved.info.durationMs;
+        near(0 - moved.info.startMs, second.points[0].t - whole.info.startMs - gone, 'the second stroke in its sound');
+        near(-moved.info.startMs, second.points[0].t - at + OVERLAP, 'the sound before the second stroke');
+        const last = kept.strokes.at(-1);
+        if (last.points[0].t !== first.points[0].t) throw new Error('the first stroke moved');
+        await app.waitFor(
+          `(document.querySelector(${j(`${SOUND} [data-slot="narration-stored"]`)})?.textContent ?? '').includes('0:0${Math.floor(kept.info.durationMs / 1000)}')`,
+          'the Son tab with the shorter sound',
+        );
+      });
+
+      await check('WebView2 décode chacun des deux sons, de la durée que dit son fichier', async () => {
+        for (const file of [path, created]) {
+          const { audio } = noteOnDisk(file);
+          const { durationMs } = await info(file);
+          const played = await app.evaluate(`(async () => {
+            const bytes = Uint8Array.from(atob(${j(audio.toString('base64'))}), (c) => c.charCodeAt(0));
+            const sound = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.buffer);
+            const samples = sound.getChannelData(0);
+            const loudest = (from, to) => samples.subarray(from, to).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+            return { ms: sound.duration * 1000, loudest: loudest(0, samples.length) };
+          })()`);
+          if (Math.abs(played.ms - durationMs) > 25) throw new Error(`WebView2 decodes ${played.ms} ms, the file says ${durationMs} ms`);
+          if (!(played.loudest > 0.01)) throw new Error('the sound is silent');
+        }
+      });
+
+      await check('la nouvelle note : sa vidéo compte sa narration, qui commence avant le premier trait', async () => {
+        const { durationMs } = await info(created);
+        const options = {
+          format: 'mp4',
+          resolution: '720p',
+          frameRate: 30,
+          timing: { kind: 'speed', speed: 1 },
+          trimPauses: false,
+          background: true,
+          holdEndSeconds: 0,
+          narration: true,
+        };
+        const estimate = await app.evaluate(invoke('estimate_video_export', { source: { path: created }, options }));
+        if (Math.abs(estimate.narrationMs - durationMs) > 100) throw new Error(`the video counts ${estimate.narrationMs} ms of narration, the note has ${durationMs}`);
+        if (!(estimate.durationMs >= durationMs - 100)) throw new Error(`the video lasts ${estimate.durationMs} ms, its sound ${durationMs}`);
+      });
+
+      await check('la nouvelle note relue au-delà de la fin de son son : le son est joué une fois, sans repartir du début', async () => {
+        const { durationMs } = await info(created);
+        await closeEditor(app);
+        await app.click(`${card(basename(created))} .card-open`);
+        await app.waitFor(`document.querySelector('.editor')?.dataset.path === ${j(created)}`, 'the new note in the editor');
+        await app.waitFor(`${strokeCount} === 1`, 'its stroke');
+        await sleep(400);
+        // One more stroke: it is written after the end of the sound, so the replay goes on past it.
+        await app.click(`.toolbar button[title="${l('editor.modes.pen')}"]`);
+        await penStroke(app, across(await app.evaluate(canvasBox), 0.5));
+        await app.waitFor(`${strokeCount} === 2`, 'the stroke added');
+        await app.key('s', { ctrl: true });
+        await app.waitFor(`document.querySelector('.editor')?.dataset.dirty === 'no'`, 'the note saved');
+        await app.key('r');
+        await app.waitFor(`document.querySelector('[data-action="replay-narration"]') !== null`, 'the narration switch');
+        await app.click('[data-action="replay-narration"]');
+        await app.waitFor(`(document.querySelector('audio')?.readyState ?? 0) >= 2`, 'the narration’s sound', 15_000);
+        // The sound begins with the replay: position 0 of the timeline is its first sample.
+        const shown = await app.evaluate(`(() => {
+          const el = document.querySelector('[data-action="replay-seek"]');
+          const max = Number(el.max);
+          el.value = ${j(String(durationMs - 1500))};
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          const audio = document.querySelector('audio');
+          window.__plays = [];
+          audio.addEventListener('play', () => window.__plays.push(audio.currentTime));
+          return { max, element: audio.duration * 1000 };
+        })()`);
+        if (!(shown.max > durationMs + 400)) throw new Error(`the replay lasts ${shown.max} ms, the sound ${durationMs} ms: nothing after its end`);
+        await app.click('[data-action="replay-play"]');
+        await app.waitFor(
+          `Number(document.querySelector('[data-action="replay-seek"]').value) >= ${Math.min(shown.max, durationMs + 600) - 20}`,
+          'the replay past the end of the sound',
+          10_000,
+        );
+        const plays = await app.evaluate('window.__plays');
+        if (plays.length !== 1) throw new Error(`the sound was started ${plays.length} times, at ${j(plays)} s (the element says ${shown.element} ms, the note ${durationMs} ms)`);
+        await app.key('r');
+        await app.waitFor(`document.querySelector('.replay-bar') === null`, 'the end of the replay');
       });
     },
   },

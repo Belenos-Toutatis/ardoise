@@ -3,11 +3,13 @@
 //! its paper rendered only when it changed.
 
 use ardoise_core::note::{
-    Background, BackgroundImage, Layer, Note, PageObject, PageSize, Template,
+    Background, BackgroundImage, ImageRect, Layer, Note, PageObject, PageSize, Template,
 };
 use ardoise_ink::Stroke;
 use ardoise_share::{NoteChange, NoteUpdate};
 use serde::Serialize;
+
+use crate::notes::PaperPicture;
 
 /// Longer side of the paper sent to the viewers, pixels (a 4K screen showing the whole page
 /// needs about this much).
@@ -70,6 +72,10 @@ pub struct SharedPage {
     /// The text frames drawn ([`shared_objects`]); absent when there is none, as in `note.json`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<PageObject>,
+    /// Where the picture of its paper holds an image, of which nothing else is told but its mean
+    /// colour (`tone` of the message); absent when it does not.
+    #[serde(rename = "paperImage", skip_serializing_if = "Option::is_none")]
+    pub paper_image: Option<ImageRect>,
 }
 
 impl SharedPage {
@@ -93,6 +99,7 @@ impl SharedPage {
                 .collect(),
             strokes,
             objects,
+            paper_image: note.background_image.map(|image| image.rect),
         }
     }
 
@@ -104,6 +111,7 @@ impl SharedPage {
             && self.background == other.background
             && self.layers == other.layers
             && self.objects == other.objects
+            && self.paper_image == other.paper_image
     }
 }
 
@@ -145,8 +153,9 @@ struct NoteStrokes<'a> {
 #[derive(Default)]
 pub struct NoteSharer {
     last: Option<SharedPage>,
-    /// The paper last seen and its picture as JSON (`"data:image/png;base64,…"`, or `null` for
-    /// plain paper), rendered and encoded once. `None` when it could not be made.
+    /// The paper last seen and its picture as the message says it (`"background":
+    /// "data:image/png;base64,…"`, or `null` for plain paper, and `"tone"`), rendered and encoded
+    /// once. `None` when it could not be made.
     paper: Option<(Paper, String)>,
 }
 
@@ -158,7 +167,7 @@ impl NoteSharer {
     }
 
     /// The messages for `note`: `None` when the viewers already show exactly this. `render`
-    /// makes the paper's picture (a PNG data URL) when the paper is not plain and changed;
+    /// makes the paper's picture when the paper is not plain and changed;
     /// `None` from it leaves the paper colour, and it is asked again at the next update.
     ///
     /// `full` is the whole page with its paper (for a viewer that joins, or that showed something
@@ -170,7 +179,7 @@ impl NoteSharer {
         &mut self,
         note: Note,
         image_key: Option<String>,
-        render: impl FnOnce(&Paper) -> Option<String>,
+        render: impl FnOnce(&Paper) -> Option<PaperPicture>,
     ) -> Option<NoteUpdate> {
         let paper = Paper {
             page: note.page,
@@ -186,13 +195,18 @@ impl NoteSharer {
                 render(&paper)
             };
             let made = picture.is_some() || paper.is_plain();
-            let json = serde_json::to_string(&picture).ok()?;
+            let (url, tone) = picture.map(|p| (p.url, p.tone)).unzip();
+            let url = serde_json::to_string(&url).ok()?;
+            let tone = serde_json::to_string(&tone.flatten()).ok()?;
+            let json = format!(r#""background":{url},"tone":{tone}"#);
             self.paper = made.then_some((paper, json));
         }
         let picture = self
             .paper
             .as_ref()
-            .map_or("null", |(_, json)| json.as_str());
+            .map_or(r#""background":null,"tone":null"#, |(_, json)| {
+                json.as_str()
+            });
 
         let previous = self.last.as_ref().filter(|_| !paper_changed);
         let added = previous.and_then(|last| {
@@ -206,7 +220,7 @@ impl NoteSharer {
             return None;
         }
         let page_json = serde_json::to_string(&page).ok()?;
-        let full = format!(r#"{{"type":"note","page":{page_json},"background":{picture}}}"#);
+        let full = format!(r#"{{"type":"note","page":{page_json},{picture}}}"#);
         let change = match added {
             Some(known) => Some(NoteChange::Strokes(
                 serde_json::to_string(&NoteStrokes {

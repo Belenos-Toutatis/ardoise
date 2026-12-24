@@ -426,7 +426,7 @@ export interface Shortcut<C> {
   /** i18n key shown instead of the chords (« Maj + flèches »). */
   keysLabel?: string;
   /** Help group; absent: the window's main list. */
-  group?: 'replay' | 'presentation';
+  group?: 'replay' | 'presentation' | 'open' | 'select' | 'organise' | 'windows'; // the last four: the library's
 }
 export interface EditorKeyContext { replaying: boolean }
 export interface LiveKeyContext { running: boolean; selection: boolean }
@@ -445,7 +445,7 @@ as « − », `' '` as « Espace ».
 
 ```ts
 export const SWEEP_KEYS: readonly string[];     // a–z, 0–9, ' ', '+', '-', '=', '−', the four arrows, PageUp, PageDown,
-                                                // Home, End, Delete, Backspace, Escape, Enter, Tab, F1–F12
+                                                // Home, End, Delete, Backspace, Escape, Enter, Tab, F1–F12, '?'
 export const SWEEP_MODIFIERS: readonly { ctrl?: true; shift?: true; alt?: true }[];
                                                 // {}, Shift, Ctrl, Ctrl + Shift, Alt, Alt + Shift (Ctrl + Alt, AltGr, not swept)
 /** Every disagreement between `table` and `does` over `contexts`, as sentences; [] when they agree. */
@@ -600,6 +600,26 @@ context.selection)?.kind`), then `closeKey(e) === 'quit'` → `quit`, then `live
   effect (the toolbar's pressed tool, `api.saveNote` called, the page shown, `share.panelOpen`, `live.view.board`,
   `canvas`'s view…). Where an effect is not visible in jsdom (Space held), the probe reads what the window gives
   `Canvas` (`spacePan`) through the harness.
+
+### The library (2026-12-23, `docs/questions.md` Q29, point 6)
+
+The library has no side panel: its list opens in a small window (`components/library/ShortcutsDialog.svelte`, the app's
+`Modal`), from the « Raccourcis » button next to « Guide » or with `?`, and Escape closes it. Same parts as above:
+
+- **Mappings** (`lib/library-keys.ts`, extracted from the components without changing what a key does): `libraryKey`
+  (`Home`), `cardKey` and `boxKey` (`NoteCard`), `searchClears` (the search field), `isUndoKey` (`ActivityBanner`). F1
+  and Ctrl + Q stay `App.svelte`'s, the closing keys of a dialog `Modal`'s. The guards that decide whether a key acts
+  (a dialog, a text field, the editor in front) are in the mappings, so that the sweep sees them.
+- **`?`** is compared as a character (`event.key`), whatever the key and Shift that type it (a French keyboard: Shift +
+  `,`). Not from a text field, a menu (it would stay open over the window) or a dialog, nor under the editor or live mode.
+- **Table** (`lib/library-shortcuts.ts`), in four groups: open and create, select, organise, windows. Its contexts are
+  where the focus is (page, card, card's box, search field), what is ticked, open or typed, and whether the cards can
+  be moved by hand. Two entries have a text and no key to sweep (`keys: []`): the clicks with Ctrl or Shift, and the
+  Menu key and Shift + F10, which reach the page as a right click.
+- **Rendering**: `ShortcutsHelp` with `where="library"` (the groups alone: no guide button, no block title), which
+  carries the look of the list itself, as there is no `.side-pane` around it.
+- **Tests**: `lib/library-shortcuts.test.ts` (the sweep; `libraryDoes` chains the mappings as the events go from what
+  has the focus to the window) and `components/library/Library.shortcuts.test.ts` (a probe per entry, and the window).
 
 ## 7. Editor in M16 (packages B1, B2)
 

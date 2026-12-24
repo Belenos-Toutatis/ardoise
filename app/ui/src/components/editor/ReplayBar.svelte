@@ -59,7 +59,7 @@
     audioFailed = false;
   });
 
-  const playback = $derived(audio && audioUrl && narration ? new NarrationPlayback(audio, narration.startMs) : null);
+  const playback = $derived(audio && audioUrl && narration ? new NarrationPlayback(audio, narration) : null);
 
   // The sound is silenced when the narration is switched off or the bar goes away...
   $effect(() => {

@@ -7,6 +7,7 @@ import type { Decision, DiagnosticEvent, DiagnosticOptions } from './diagnostic'
 import type { GuideOpened, GuidePage } from './guide';
 import type { LanguagePreference } from './i18n-core';
 import { t } from './i18n.svelte';
+import type { PaperPicture } from './ink-ground';
 import { PAGES_FIRST_CODE, pagesFirstText, pagesInMessage } from './live-pages-first';
 import type { InkspaceProgress, InkspaceReport, InkspaceSource } from './inkspace';
 import type {
@@ -290,6 +291,11 @@ export const api = {
   /** What an export or a print needs to know of the notes at `paths`, in that order; null for one that cannot be read. */
   exportFacts: (paths: string[]) => call<(ExportFacts | null)[]>('note_export_facts', { paths }),
   /**
+   * Whether the note at `path` has white ink that comes out black without its background; false for one that cannot be
+   * read. It may decode the note's image: asked for one note at a time (`lib/light-ink.ts`).
+   */
+  whiteTurnsBlack: (path: string) => call<boolean>('note_white_turns_black', { path }),
+  /**
    * Saves an edited note (thumbnail regenerated, tablet original and other members kept);
    * rejects with code `noteConflict` if the file changed since `stamp`. `imageKey`: the staged
    * pixels of the note's background image (`backgroundMissing` if they are gone); without it the
@@ -307,26 +313,27 @@ export const api = {
     partialPage?: boolean,
   ) => call<FileStamp>('save_note', { path, note, stamp, imageKey, narrationKey, partialPage }),
   /**
-   * PNG data URL of a page background (paper, template, texture) `widthPx` pixels wide, with the
-   * background image `image` over the paper (its pixels staged under `key`).
+   * A page background (paper, template, texture) `widthPx` pixels wide as a PNG data URL, with the
+   * background image `image` over the paper (its pixels staged under `key`), and what that image
+   * makes of the ink over it.
    */
   renderBackground: (
     page: PageSize,
     background: Background,
     widthPx: number,
     image?: { image: BackgroundImage; key: string },
-  ) => call<string>('render_background', { page, background, widthPx, image }),
+  ) => call<PaperPicture>('render_background', { page, background, widthPx, image }),
   /**
    * Where the shape tools snap on a page with this template (device units): the lines or dots the paper prints,
    * one lattice per axis (an absent one is free); null for a template with none (blank, music staves).
    */
   templateSnapGrid: (page: PageSize, template: Template) => call<SnapGrid | null>('template_snap_grid', { page, template }),
   /**
-   * PNG data URL of the paper of page `pageIndex` of the live session, like `renderBackground`,
-   * with the background image of a resumed sheet (its pixels are the session's).
+   * The paper of page `pageIndex` of the live session, like `renderBackground`, with the background
+   * image of the page (its pixels are the session's).
    */
   livePageBackground: (pageIndex: number, page: PageSize, background: Background, widthPx: number) =>
-    call<string>('live_page_background', { pageIndex, page, background, widthPx }),
+    call<PaperPicture>('live_page_background', { pageIndex, page, background, widthPx }),
   /**
    * The ink the note can go back to ("Revenir à l'original"): `{ source: 'none' }` when there is
    * nothing to go back to; rejects with `originalDamaged` when the original cannot be read.

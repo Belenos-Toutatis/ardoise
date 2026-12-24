@@ -1525,6 +1525,7 @@
               disabled={sessionState === 'idle'}
               offerOrientation={false}
               hint={t('live.background.help')}
+              hidden={live.view.board && live.pageImage ? t('live.background.board') : null}
               onset={(image, pixels) => pageImage({ kind: 'set', key: pixels.key, image }, imageFrom ?? live.pageIndex)}
               onturn={(direction) => placeImage((image, pixels) => turnImageAlone(image, live.pageSize, pixels, direction))}
               onfit={(fit: ImageFit) => placeImage((image, pixels) => refit(image, live.pageSize, pixels, fit))}

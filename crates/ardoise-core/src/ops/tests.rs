@@ -155,6 +155,15 @@ fn split_at_time_boundaries() {
     assert_eq!(times(&split.kept), [vec![0, 100]]);
     assert_eq!(split.extracted.created, source.created + 200);
     assert_eq!(split.extracted.strokes[0].points[0].t, 0);
+    // The time the new note begins at, told for its sound: that of the first thing that moved, not
+    // the instant of the cut.
+    assert_eq!(split.origin_ms, 200);
+    let between = split_at_time(&source, 201, new_note("X")).unwrap();
+    assert!(between.origin_ms > 201);
+    assert_eq!(
+        between.extracted.created,
+        source.created + i64::from(between.origin_ms)
+    );
 
     // From the very first sample: nothing stays.
     assert_eq!(

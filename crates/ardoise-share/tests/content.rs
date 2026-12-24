@@ -417,6 +417,7 @@ fn live_paper(n: u64) -> Option<LivePaper> {
     Some(LivePaper {
         key: format!("k{n}"),
         png: Arc::from(format!("picture {n}").into_bytes()),
+        tone: None,
     })
 }
 

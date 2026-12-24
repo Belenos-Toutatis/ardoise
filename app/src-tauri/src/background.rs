@@ -922,7 +922,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::library::list;
     use crate::library::tests::{library, write_sample};
-    use crate::notes::{background_png, save_in};
+    use crate::notes::{draw_background, save_in};
     use crate::operations::{MergeLayout, SplitSpec, merge_in, split_in};
 
     /// A `width × height` image: red on the left half, blue on the right.
@@ -1363,7 +1363,7 @@ pub(crate) mod tests {
                 &path,
                 changed,
                 &stamp,
-                &SplitSpec::Time { at: 120 },
+                &SplitSpec::at(120),
                 "Suite",
                 None,
             )
@@ -1401,7 +1401,7 @@ pub(crate) mod tests {
             &path,
             note,
             &stamp,
-            &SplitSpec::Time { at: 120 },
+            &SplitSpec::at(120),
             "Suite",
             None,
         )
@@ -1478,7 +1478,7 @@ pub(crate) mod tests {
         };
         let image = placed("demi.png", page, &staged);
         let picture = staging.picture(&staged.key).unwrap();
-        let png = background_png(
+        let drawn = draw_background(
             page,
             Background {
                 paper: Paper::Cream,
@@ -1489,7 +1489,9 @@ pub(crate) mod tests {
             Some((image.clone(), &picture)),
         )
         .unwrap();
-        let drawn = ardoise_render::decode_png(&png).unwrap();
+        // Half red, half blue.
+        assert_eq!(drawn.tone, Some([125, 35, 125]));
+        let drawn = ardoise_render::decode_png(&drawn.png).unwrap();
         assert!(close(rgb(&drawn, 20, 100), [220, 30, 30]));
         assert!(close(rgb(&drawn, 380, 100), [30, 40, 220]));
 
@@ -1576,7 +1578,7 @@ pub(crate) mod tests {
             &saved.path,
             note,
             &opened.stamp,
-            &SplitSpec::Time { at: 120 },
+            &SplitSpec::at(120),
             "Suite",
             chosen,
         )

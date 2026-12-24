@@ -306,7 +306,7 @@ fn busy() -> CommandError {
 }
 
 /// A note's narration that cannot be read: the file is damaged.
-fn damaged(error: MediaError) -> CommandError {
+pub(crate) fn damaged(error: MediaError) -> CommandError {
     CommandError::new(
         "noteDamaged",
         format!("its narration (audio.opus) cannot be read: {error}"),

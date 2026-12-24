@@ -3,6 +3,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../lib/i18n.svelte';
 import { loadInk } from '../lib/ink';
+import type { Rgb } from '../lib/ink-ground';
 import { FakeContext } from '../lib/live-fake-canvas';
 import type { LiveEvent, LiveSnapshot } from '../lib/live';
 import type { Layer, Note, Stroke } from '../lib/note';
@@ -538,6 +539,88 @@ describe('viewer page: the shared page', () => {
       await vi.waitFor(() => expect(view.canvas()?.dataset.page).toBe('2/2'));
       await new Promise((resolve) => setTimeout(resolve, 60));
       expect(papersDrawn(contexts)).toEqual([]);
+    });
+
+    it('draws the ink for what the picture shows when it holds an image, for the paper colour otherwise', async () => {
+      const contexts = recordContexts();
+      const view = render();
+      await join(view);
+      const chalk = (x: number): Stroke => ({ ...stroke(x), tool: 'chalk', color: { r: 255, g: 255, b: 255, a: 255 } });
+      // In the margin, then on the image.
+      const sheet = liveSnapshot([chalk(1000), chalk(12000)]);
+      sheet.page.background = { paper: 'slate', template: 'seyes', texture: false };
+      const { width, height } = sheet.page.page;
+      const paperImage = { x: width / 4, y: 0, width: width / 2, height };
+      /** The colours of the strokes once the picture of the paper is drawn. */
+      const ink = async (snapshot: LiveSnapshot, tone?: Rgb) => {
+        for (const ctx of contexts) ctx.reset();
+        pc.send(live(snapshot));
+        pc.send({ type: 'livePaper', key: snapshot.paperKey!, version: 'v1', ...(tone ? { tone } : {}) });
+        await vi.waitFor(() => expect(papersDrawn(contexts).at(-1)?.inkAfter.length).toBeGreaterThan(0));
+        return contexts.flatMap((ctx) => ctx.ops('fill').map((c) => c.fillStyle)).slice(-2);
+      };
+      const [white, black] = ['rgb(255, 255, 255)', 'rgb(0, 0, 0)'];
+      const light: Rgb = [248, 248, 248];
+      expect(await ink({ ...sheet, paperKey: 'k1' })).toEqual([white, white]);
+      expect(await ink({ ...sheet, paperKey: 'k2', paperImage }, light)).toEqual([white, black]);
+      // The image moved: the ink goes by its new place.
+      expect(await ink({ ...sheet, paperKey: 'k3', paperImage: { ...paperImage, x: 0 } }, light)).toEqual([black, black]);
+      // Too faint to count: the PC tells no tone.
+      expect(await ink({ ...sheet, paperKey: 'k4', paperImage })).toEqual([white, white]);
+    });
+
+    it('draws the ink for the paper while the picture of a moved image is long to come', async () => {
+      const contexts = recordContexts();
+      const view = render();
+      await join(view);
+      const chalk: Stroke = { ...stroke(1000), tool: 'chalk', color: { r: 255, g: 255, b: 255, a: 255 } };
+      const { width, height } = liveSnapshot([]).page.page;
+      // A dark photo over white paper.
+      const sheet = { ...liveSnapshot([chalk]), paperKey: 'k1', paperImage: { x: 0, y: 0, width, height } };
+      const lastInk = () => contexts.flatMap((ctx) => ctx.ops('fill').map((c) => c.fillStyle)).at(-1);
+      const picture = (key: string) => pc.send({ type: 'livePaper', key, version: 'v1', tone: [30, 30, 30] });
+      const [white, black] = ['rgb(255, 255, 255)', 'rgb(0, 0, 0)'];
+      pc.send(live(sheet));
+      picture('k1');
+      await vi.waitFor(() => expect(papersDrawn(contexts).at(-1)?.inkAfter.length).toBeGreaterThan(0));
+      expect(lastInk()).toBe(white);
+
+      // Moved: the new picture is not there, the white paper shows.
+      for (const ctx of contexts) ctx.reset();
+      const moved = { ...sheet, paperKey: 'k2', paperImage: { x: 100, y: 0, width, height } };
+      pc.send(live(moved));
+      await vi.waitFor(() => expect(lastInk()).toBe(black), 2000);
+      expect(papersDrawn(contexts)).toEqual([]);
+
+      picture('k2');
+      await vi.waitFor(() => expect(papersDrawn(contexts).at(-1)?.inkAfter.length).toBeGreaterThan(0));
+      expect(lastInk()).toBe(white);
+    });
+
+    it('draws the ink of a note for its image too, told once with the picture', async () => {
+      const contexts = recordContexts();
+      const view = render();
+      await join(view);
+      const chalk = (x: number): Stroke => ({ ...stroke(x), tool: 'chalk', color: { r: 255, g: 255, b: 255, a: 255 } });
+      const { width, height } = sharedPage([]).page;
+      const page = {
+        ...sharedPage([chalk(1000), chalk(12000)]),
+        background: { paper: 'slate', template: 'blank', texture: false } as const,
+        paperImage: { x: width / 4, y: 0, width: width / 2, height },
+      };
+      const ink = async (message: ShareMessage) => {
+        for (const ctx of contexts) ctx.reset();
+        pc.send(message);
+        await vi.waitFor(() => expect(papersDrawn(contexts).at(-1)?.inkAfter.length).toBeGreaterThan(0));
+        return contexts.flatMap((ctx) => ctx.ops('fill').map((c) => c.fillStyle)).slice(-2);
+      };
+      const [white, black] = ['rgb(255, 255, 255)', 'rgb(0, 0, 0)'];
+      expect(await ink({ type: 'note', page, background: PICTURE, tone: [248, 248, 248] })).toEqual([white, black]);
+      // A stroke erased and written again: the page without its paper, which is the one shown.
+      expect(await ink({ type: 'note', page: { ...page, strokes: [...page.strokes].reverse() } })).toEqual([black, white]);
+      // A copy of the note: another page, the very same paper.
+      expect(await ink({ type: 'note', page: { ...page, id: 'copy' }, background: PICTURE, tone: [248, 248, 248] })).toEqual([white, black]);
+      expect(await ink({ type: 'note', page, background: `${PICTURE}AA`, tone: null })).toEqual([white, white]);
     });
 
     it('keeps drawing the strokes on the paper colour when the picture cannot be fetched', async () => {

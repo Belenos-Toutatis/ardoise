@@ -7,7 +7,7 @@ use super::*;
 use crate::microphone::simulated_narration;
 use crate::ogg::tests::{fix_all_crcs, fix_crc, raw_page};
 use crate::ogg::{FLAG_CONTINUED, Page, pages};
-use crate::opus::OpusPacketDecoder;
+use crate::opus::{OpusPacket, OpusPacketDecoder};
 
 /// Deterministic pseudo-random numbers (the generator of `ardoise-core`'s format tests).
 struct Lcg(u64);
@@ -318,18 +318,21 @@ fn stream_layout_follows_rfc_7845() {
 
 #[test]
 fn pages_hold_a_second_or_255_lacing_values() {
-    let packet = |len: usize, index: u64| OpusPacket {
-        data: vec![0; len],
-        start: index * 960,
-        samples: 960,
+    let data = vec![0; 4000];
+    let packets = |len: usize, count: u64| -> Vec<StreamPacket<'_>> {
+        (1..=count)
+            .map(|i| StreamPacket {
+                data: &data[..len],
+                end: i * 960,
+            })
+            .collect()
     };
-    let small: Vec<OpusPacket> = (0..120).map(|i| packet(100, i)).collect();
-    let sizes: Vec<usize> = group_packets(&small).iter().map(Vec::len).collect();
-    assert_eq!(sizes, [50, 50, 20]);
+    let sizes = |packets: &[StreamPacket<'_>]| -> Vec<usize> {
+        group_packets(packets).iter().map(|p| p.len()).collect()
+    };
+    assert_eq!(sizes(&packets(100, 120)), [50, 50, 20]);
     // 4000-byte packets take 16 lacing values: 15 fit on a page.
-    let large: Vec<OpusPacket> = (0..40).map(|i| packet(4000, i)).collect();
-    let sizes: Vec<usize> = group_packets(&large).iter().map(Vec::len).collect();
-    assert_eq!(sizes, [15, 15, 10]);
+    assert_eq!(sizes(&packets(4000, 40)), [15, 15, 10]);
     assert!(group_packets(&[]).is_empty());
 }
 

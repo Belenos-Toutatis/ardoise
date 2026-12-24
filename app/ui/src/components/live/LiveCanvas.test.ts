@@ -185,8 +185,8 @@ describe('live canvas: the paper', () => {
       contexts.push(ctx);
       return ctx as unknown as RenderingContext;
     });
-    const sheetPaper = vi.spyOn(api, 'livePageBackground').mockResolvedValue(PICTURE);
-    const plainPaper = vi.spyOn(api, 'renderBackground').mockResolvedValue(PLAIN);
+    const sheetPaper = vi.spyOn(api, 'livePageBackground').mockResolvedValue({ url: PICTURE, tone: [248, 248, 248] });
+    const plainPaper = vi.spyOn(api, 'renderBackground').mockResolvedValue({ url: PLAIN, tone: null });
     const target = document.createElement('div');
     document.body.append(target);
     const component = mount(LiveCanvas, { target, props: { live, ink, mode, label: 'page' } });
@@ -238,10 +238,10 @@ describe('live canvas: the paper', () => {
     expect(sheetPaper).not.toHaveBeenCalled();
   });
 
-  it('asks the session for the paper of a resumed sheet, at the width of the zoom and with the blackboard', async () => {
+  it('asks the session for the paper of a resumed sheet, at the width of the zoom, and for plain slate under the blackboard', async () => {
     const live = new LiveState();
     live.initial(snapshot({ backgroundImage: IMAGE }));
-    const { sheetPaper, plainPaper } = renderPaper(live, 'presentation');
+    const { contexts, sheetPaper, plainPaper } = renderPaper(live, 'presentation');
     await settle();
     expect(plainPaper).not.toHaveBeenCalled();
     expect(sheetPaper).toHaveBeenCalledTimes(1);
@@ -256,11 +256,18 @@ describe('live canvas: the paper', () => {
     expect(sheetPaper).toHaveBeenCalledTimes(2);
     expect(sheetPaper.mock.calls[1][3]).toBeGreaterThan(width);
 
-    // The blackboard: the same sheet on slate paper.
+    // The blackboard hides the sheet's image (docs/questions.md Q29): slate paper with its template alone. Then back.
     live.receive({ events: [{ type: 'view', view: { zoom: 8, x: 8000, y: 3000, board: true, laser: false } }], sentAt: 0 });
     await settle();
+    expect(sheetPaper).toHaveBeenCalledTimes(2);
+    expect(plainPaper).toHaveBeenCalledTimes(1);
+    expect(plainPaper.mock.calls[0].slice(0, 2)).toEqual([PAGE, { paper: 'slate', template: 'seyes', texture: false }]);
+    expect(paperDrawn(contexts).at(-1)?.image.src).toBe(PLAIN);
+    live.receive({ events: [{ type: 'view', view: { zoom: 8, x: 8000, y: 3000, board: false, laser: false } }], sentAt: 0 });
+    await settle();
     expect(sheetPaper).toHaveBeenCalledTimes(3);
-    expect(sheetPaper.mock.calls[2][2]).toEqual({ paper: 'slate', template: 'seyes', texture: false });
+    expect(sheetPaper.mock.calls[2][2]).toEqual({ paper: 'cream', template: 'seyes', texture: false });
+    expect(paperDrawn(contexts).at(-1)?.image.src).toBe(PICTURE);
   });
 
   it('goes back to plain paper on the next page', async () => {

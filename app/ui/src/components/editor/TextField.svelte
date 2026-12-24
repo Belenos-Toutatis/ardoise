@@ -23,7 +23,7 @@
   import { registerTextInput } from '../../lib/editor/text-input.svelte';
   import { pageToScreen, type View } from '../../lib/editor/view';
   import { t } from '../../lib/i18n.svelte';
-  import { cssColor, type TextObject } from '../../lib/note';
+  import { cssColor, type Rgba, type TextObject } from '../../lib/note';
   import { CSS_FAMILY, registerTextFonts, textFieldStyle, wrapOf, type TextEngine } from '../../lib/text';
   import {
     FieldHistory,
@@ -41,6 +41,7 @@
 
   let {
     object,
+    color,
     view,
     engine,
     caret = null,
@@ -49,6 +50,8 @@
   }: {
     /** The frame being typed (its text follows what is typed). */
     object: TextObject;
+    /** The colour the page draws the frame with, which may not be its own (`inkColor`): the caret's. */
+    color: Rgba;
     view: View;
     engine: TextEngine;
     /** Where the caret starts (UTF-16 offset in the frame's text); null: at the end. */
@@ -263,7 +266,7 @@
   style="left: {origin.x}px; top: {origin.y}px; width: {width}px; height: {height}px; transform: rotate({turn}deg) translateY({shift}px); {textFieldStyle(
     style,
     px,
-  )}; caret-color: {cssColor({ ...object.color, a: 255 })};"
+  )}; caret-color: {cssColor({ ...color, a: 255 })};"
   oninput={input}
   onbeforeinput={beforeinput}
   onkeydown={keydown}

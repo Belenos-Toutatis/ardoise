@@ -3,6 +3,7 @@
 // the blackboard, a new page that keeps the paper and not the image, a page with an image that is written and held.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackgroundImage, Background } from './note';
+import type { PaperPicture } from './ink-ground';
 import type { LiveBatch, LivePageImageOp, LiveSnapshot, LiveStopped } from './live';
 import { mockLibrary, resetMockLibrary } from './mock-data';
 import { mockLiveConfig, mockLiveInvoke, mockLiveSubscribe, mockLiveTick, resetMockLive, setMockLiveOrientation } from './mock-live';
@@ -96,6 +97,31 @@ describe('browser stand-in: the paper of the current page', () => {
     view(false);
     expect(sub.last().page.background).toEqual({ paper: 'kraft', template: 'grid5mm', texture: true });
     expect(sub.last().pagePaper).toBe('kraft');
+  });
+
+  it('keeps the own paper of a page with an image under the blackboard, slate for a page without one', async () => {
+    const sub = await subscribe();
+    start();
+    paper(SEYES);
+    image({ kind: 'set', key: KEY, image: PDF });
+    view(true);
+    expect(sub.last().page.background).toEqual(SEYES);
+    expect(sub.last().pagePaper).toBe('cream');
+    // Its paper chosen meanwhile, then its image taken away: the page is the board.
+    paper({ ...SEYES, paper: 'kraft' });
+    expect(sub.last().page.background.paper).toBe('kraft');
+    image({ kind: 'remove' });
+    expect(sub.last().page.background.paper).toBe('slate');
+    expect(sub.last().pagePaper).toBe('kraft');
+    // A page made on the board is slate until an image is put on it.
+    command('newPage');
+    expect(sub.last().page.background.paper).toBe('slate');
+    image({ kind: 'set', key: KEY, image: PDF }, 1);
+    expect(sub.last().page.background.paper).toBe('kraft');
+    image({ kind: 'remove' }, 1);
+    expect(sub.last().page.background.paper).toBe('slate');
+    view(false);
+    expect(sub.last().page.background.paper).toBe('kraft');
   });
 
   it('chooses slate as a paper without the board: the page is slate, and it is its own paper', async () => {
@@ -209,8 +235,9 @@ describe('browser stand-in: the image of the current page', () => {
   it('draws the image in the paper the session renders', () => {
     start();
     image({ kind: 'set', key: KEY, image: PDF });
-    const url = String(invoke('live_page_background', { pageIndex: 0, page: { width: 29700, height: 21600 }, background: SEYES, widthPx: 256 }));
-    expect(decodeURIComponent(url)).toContain('fiche.pdf');
+    const paper = invoke('live_page_background', { pageIndex: 0, page: { width: 29700, height: 21600 }, background: SEYES, widthPx: 256 }) as PaperPicture;
+    expect(decodeURIComponent(paper.url)).toContain('fiche.pdf');
+    expect(paper.tone).toEqual([219, 230, 245]);
   });
 });
 

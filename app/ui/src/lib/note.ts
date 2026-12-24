@@ -392,10 +392,6 @@ export interface ExportFacts {
   visibleLayers: number;
   /** A hidden layer holds such content: the export leaves it out. */
   hiddenContent: boolean;
-  /** The paper is slate or a dark colour. */
-  darkPaper: boolean;
-  /** Something the export draws is too light to be read on white, where it goes without its paper. */
-  lightInk: boolean;
 }
 
 export interface ExportOptions {
@@ -472,8 +468,14 @@ export interface PrintResult {
   pages: number;
 }
 
-/** How to split a note: at an instant (ms since `created`), or by a traced zone (page units). */
-export type SplitSpec = { kind: 'time'; at: number } | { kind: 'zone'; polygon: [number, number][] };
+/**
+ * How to split a note: at an instant (ms since `created`), or by a traced zone (page units). At an instant,
+ * `soundOverlapMs` cuts the note's narration too, that much of the sound on each side of the cut being in both notes;
+ * without it, and by zone, the narration stays whole in the original note.
+ */
+export type SplitSpec =
+  | { kind: 'time'; at: number; soundOverlapMs?: number }
+  | { kind: 'zone'; polygon: [number, number][] };
 
 /** The kept part, as saved over the note, and the new note made of the rest. */
 export interface SplitResult {

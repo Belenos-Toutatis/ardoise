@@ -19,9 +19,11 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Cursor;
 
-use ardoise_core::note::{BackgroundImage, ImageRect, Note};
+use ardoise_core::note::{BackgroundImage, ImageRect, Note, PageSize};
 use tiny_skia::{FilterQuality, Paint, Pattern, Pixmap, Rect, SpreadMode, Transform};
 
+use crate::background::paper_color;
+use crate::look::Ground;
 use crate::{Image, check_pixels, encode_png, jpeg};
 
 /// Longest side of a stored background image, in pixels.
@@ -34,6 +36,12 @@ pub const STORED_JPEG_QUALITY: u8 = 90;
 /// An opaque image with at most this many colours (a drawing, a scanned sheet turned to a few
 /// tones) is stored as PNG, which keeps its edges sharp.
 const FEW_COLOURS: usize = 256;
+/// An image is the ground of the ink over it ([`Ground`]) only when it is more there than the paper
+/// under it: its opacity times the mean alpha of the part of it on the page reaches this. Under a
+/// fainter one, a watermark or a drawing on a transparent page, the paper is.
+const IMAGE_COUNTS_FROM: f32 = 0.5;
+/// Longest side to which [`Picture::decode_small`] reduces a JPEG, in pixels.
+const SMALL_SIDE: u32 = 256;
 /// An image drawn more than this many times smaller than its pixels is first reduced by area
 /// averaging, so that it does not shimmer (thumbnails, small exports).
 const RESAMPLE_ABOVE: f32 = 1.5;
@@ -107,6 +115,64 @@ pub struct Picture {
     image: Image,
     /// Set for a JPEG a PDF can embed without decoding it.
     dct: Option<DctColor>,
+    /// The mean of its pixels, computed once: what the ink over it is drawn for ([`Ground`]) when all
+    /// of it is on the page.
+    mean: Mean,
+}
+
+/// The mean of an image's pixels: its colour multiplied by its alpha (0..255), and its alpha
+/// (0..1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Mean {
+    premultiplied: [f32; 3],
+    alpha: f32,
+}
+
+/// A part of an image: columns `x0..x1` and rows `y0..y1` of its pixels, neither empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Part {
+    x0: usize,
+    y0: usize,
+    x1: usize,
+    y1: usize,
+}
+
+impl Part {
+    fn whole(image: &Image) -> Self {
+        Self {
+            x0: 0,
+            y0: 0,
+            x1: image.width as usize,
+            y1: image.height as usize,
+        }
+    }
+}
+
+impl Mean {
+    fn of(image: &Image, part: Part) -> Self {
+        let mut sums = [0u64; 3];
+        let mut alphas = 0u64;
+        let mut count = 0usize;
+        let pixels = image.pixels.as_chunks::<4>().0;
+        let rows = pixels.chunks_exact((image.width as usize).max(1));
+        for row in rows.take(part.y1).skip(part.y0) {
+            let row = row.get(part.x0..part.x1).unwrap_or_default();
+            count += row.len();
+            for &[r, g, b, a] in row {
+                let a = u64::from(a);
+                alphas += a;
+                for (sum, v) in sums.iter_mut().zip([r, g, b]) {
+                    *sum += u64::from(v) * a;
+                }
+            }
+        }
+        // At most 50 megapixels of 255 × 255: far from overflowing.
+        let count = count.max(1) as f64 * 255.0;
+        Self {
+            premultiplied: sums.map(|sum| (sum as f64 / count) as f32),
+            alpha: (alphas as f64 / count) as f32,
+        }
+    }
 }
 
 impl Picture {
@@ -119,6 +185,20 @@ impl Picture {
     /// large; its bytes are then no longer embedded as they are in a PDF), and a PNG, which
     /// cannot be decoded smaller, is refused before any pixel is decoded.
     pub fn decode(bytes: Vec<u8>) -> Result<Picture, PictureError> {
+        // The smallest scale that keeps at least half of the largest stored side: the result is at
+        // most that side (unless even 1/8 is larger).
+        Self::decode_reduced(bytes, MAX_STORED_SIDE, MAX_STORED_SIDE / 2)
+    }
+
+    /// The same image, only to ask for its colours ([`NoteView::ground`]): a large JPEG is decoded at
+    /// up to 1/8 of its size, which its decoder does much faster. Not to be drawn.
+    pub fn decode_small(bytes: Vec<u8>) -> Result<Picture, PictureError> {
+        Self::decode_reduced(bytes, SMALL_SIDE, SMALL_SIDE)
+    }
+
+    /// [`Picture::decode`], a JPEG of more than `above` pixels on a side decoded with at least
+    /// `side` of them, if the decoder can skip that much.
+    fn decode_reduced(bytes: Vec<u8>, above: u32, side: u32) -> Result<Picture, PictureError> {
         let format = PictureFormat::sniff(&bytes).ok_or(PictureError::Unsupported)?;
         let (image, dct) = match format {
             PictureFormat::Png => {
@@ -130,9 +210,7 @@ impl Picture {
             }
             PictureFormat::Jpeg => {
                 let (width, height) = dimensions(&bytes)?;
-                // The smallest scale that keeps at least half of the largest stored side: the
-                // result is at most that side (unless even 1/8 is larger).
-                let reduce = (width.max(height) > MAX_STORED_SIDE).then_some(MAX_STORED_SIDE / 2);
+                let reduce = (width.max(height) > above).then_some(side);
                 let decoded = decode_jpeg_limited(&bytes, reduce)?;
                 if (decoded.image.width, decoded.image.height) == decoded.full {
                     (decoded.image, decoded.dct)
@@ -144,11 +222,13 @@ impl Picture {
                 }
             }
         };
+        let mean = Mean::of(&image, Part::whole(&image));
         Ok(Picture {
             format,
             bytes,
             image,
             dct,
+            mean,
         })
     }
 
@@ -199,6 +279,50 @@ impl<'a> NoteView<'a> {
         let image = self.note.background_image.as_ref()?;
         PlacedPicture::of(image, self.picture?)
     }
+
+    /// What lies under the ink when the note is drawn with its background: the paper and, where the
+    /// image is drawn, what it makes of the paper ([`image_tone`](Self::image_tone)). For a note
+    /// drawn without it, [`Ground::without_background`] of the same. Asked once for each drawing of
+    /// the note, not for each stroke: it may go through the image's pixels.
+    pub fn ground(&self) -> Ground {
+        let ground = Ground::paper(self.note.background.paper);
+        match (self.placed(), self.image_tone()) {
+            (Some(placed), Some(tone)) => ground.with_image(placed.rect, tone),
+            _ => ground,
+        }
+    }
+
+    /// Whether something of the note's image is seen on the page: there is one with its pixels, on the
+    /// page, not wholly transparent. It may still be too faint for the ink to go by it
+    /// ([`image_tone`](Self::image_tone)).
+    pub fn shows_image(&self) -> bool {
+        self.placed()
+            .and_then(|placed| placed.mean_on(self.note.page))
+            .is_some_and(|mean| mean.alpha > 0.0)
+    }
+
+    /// The mean colour of the page where its image is drawn: that of the part of the image on the
+    /// page, with its opacity, over the paper. `None` where the ink goes by the paper: no image drawn,
+    /// or one too faint to count ([`IMAGE_COUNTS_FROM`]). The screens are told it with the picture
+    /// they show, and so give the ink the colours the files have.
+    pub fn image_tone(&self) -> Option<[u8; 3]> {
+        let placed = self.placed()?;
+        let Mean {
+            premultiplied,
+            alpha,
+        } = placed.mean_on(self.note.page)?;
+        let cover = placed.opacity * alpha;
+        if cover < IMAGE_COUNTS_FROM {
+            return None;
+        }
+        let under = paper_color(self.note.background.paper);
+        let mix = |paper: u8, picture: f32| {
+            // `as` saturates; adding 0.5 rounds.
+            (f32::from(paper) * (1.0 - cover) + placed.opacity * picture + 0.5) as u8
+        };
+        let [red, green, blue] = premultiplied;
+        Some([mix(under.r, red), mix(under.g, green), mix(under.b, blue)])
+    }
 }
 
 impl<'a> From<&'a Note> for NoteView<'a> {
@@ -246,6 +370,41 @@ impl<'a> PlacedPicture<'a> {
             opacity,
             turned: image.quarter_turns % 2 == 1,
         })
+    }
+
+    /// The mean of the part of the image on a page of this size: the picture's own when all of it is
+    /// there. `None` when none is.
+    fn mean_on(&self, page: PageSize) -> Option<Mean> {
+        let image = self.picture.image();
+        let part = self.part_on(page)?;
+        Some(if part == Part::whole(image) {
+            self.picture.mean
+        } else {
+            Mean::of(image, part)
+        })
+    }
+
+    /// The stored pixels that are on a page of this size, whichever way the image is turned.
+    fn part_on(&self, page: PageSize) -> Option<Part> {
+        let r = self.rect;
+        let (left, right) = (r.x.max(0.0), (r.x + r.width).min(page.width as f32));
+        let (top, bottom) = (r.y.max(0.0), (r.y + r.height).min(page.height as f32));
+        if left >= right || top >= bottom {
+            return None;
+        }
+        let to_pixels = invert(self.matrix)?;
+        let (ax, ay) = apply(to_pixels, left, top);
+        let (bx, by) = apply(to_pixels, right, bottom);
+        // Between two edges, rounded to whole pixels, one at least.
+        let between = |a: f32, b: f32, size: u32| {
+            let from = (a.min(b).round().max(0.0) as u32).min(size.saturating_sub(1));
+            let to = (a.max(b).round().max(0.0) as u32).clamp(from + 1, size.max(from + 1));
+            (from as usize, to as usize)
+        };
+        let image = self.picture.image();
+        let (x0, x1) = between(ax, bx, image.width);
+        let (y0, y1) = between(ay, by, image.height);
+        Some(Part { x0, y0, x1, y1 })
     }
 }
 

@@ -43,6 +43,40 @@ app/src-tauri     ardoise.exe --import-inkspace [LocalState] [--library DIR] [--
   (paper colour, template in millimetres: lined 8 mm, Seyès, grid 5 mm, millimetric, dotted 5 mm; optional
   deterministic paper texture), then visible layers in order, strokes filled from `ardoise_ink::outline`, each tool
   with its look (pencil grain, felt-tip, brush, translucent highlighter, chalk), anti-aliased. `encode_png(&Image)`.
+- **What lies under the ink** (`Ground` in `look.rs`, its twin for the screens `lib/ink-ground.ts`; `docs/questions.md` Q29)
+  decides how the highlighter blends and when white ink is drawn black. It is chosen **per stroke, from its first point**, so
+  that a stroke in progress never changes colour while it grows and equals the finished one; for a text frame or an equation,
+  from the centre of its frame. Never from the whole page: a worksheet placed by the import (whole, in the middle) covers half
+  of a landscape page, whose mean says nothing of the sheet nor of the margins.
+  - *Zones*: the image's rectangle when the image is drawn (its *tone*: the mean colour of the part of it that is on the page,
+    at its opacity over the paper), the paper elsewhere. The blackboard on: slate everywhere (its image is not drawn). No
+    background drawn: white everywhere.
+  - An image *counts* when it covers its place more than the paper shows through: opacity times the mean alpha of that part
+    of 0.5 or more (`IMAGE_COUNTS_FROM`). A fainter one, one of opacity 0, or one described without readable pixels, is no
+    image here: the paper decides everywhere, with the paper's own threshold.
+  - A zone is *light* when, for the paper, its red, green and blue are all 200 or more (kraft is not), for the image, its
+    luminance is 150 or more (a greyish photo of a sheet, a dense page of a textbook are). It is *dark* under a luminance of
+    110: the highlighter is screened there, multiplied elsewhere.
+  - Light ink (its red, green and blue all 200 or more, the highlighter excepted) is drawn black, its alpha kept and the note
+    unchanged, when the zone it is **drawn** on is light and either the tool is the chalk or the zone the **note itself** gives
+    it (paper and image, background drawn) is not light. The second case is ink that could be read where it was written
+    and no longer is once the background is left out. Typed text and equations have no tool: that case alone.
+  - So white chalk shows once the blackboard is off, white in slate margins and black on the worksheet between them; a white
+    ballpoint on white paper or on a worksheet, even over slate, is correction fluid and stays white everywhere; on
+    slate, kraft or a dark photo it is black without the background. A white pencil, ballpoint or felt tip used on the
+    blackboard over a light page cannot be told from correction fluid once it is off: the guide says to write with the chalk.
+  - Only the point-in-rectangle test is made per stroke. **Rust alone averages an image**, so that a screen and a file cannot
+    disagree: `Picture` holds the mean of the whole image from its decoding, and `NoteView::image_tone` takes it, or, when the
+    image reaches outside the page (cropped, « Pleine page »), averages once for the view the source rectangle left on it, the
+    quarter turns undone. The screens receive the tone next to the picture of the paper it belongs to (`PaperPicture`: the
+    answers of `render_background` and `live_page_background`; `tone` in the share's messages), `null` when the image does
+    not count. The editor keeps both until the next ones are there; the live windows and the viewer show the paper's colour
+    meanwhile and keep the tone, the viewer for 400 ms only (its picture may take long to come over the network).
+  - Where the background is left out the image is not drawn but still decides: the exports, the copy, the prints and the MCP
+    server's `render_note` give it to the renderer all the same. The question of the export and print dialogs and
+    `render_note` decode it small when it is a JPEG (`Picture::decode_small`).
+  - What is not a stroke goes by the place where it is: the selection's frame by its centre, the caret and the preview of an
+    equation by the frame's, the projector's marks by the press.
 - Deterministic output (no randomness without a fixed seed) so that reference images are stable.
 - Reference images: synthetic notes covering every tool, colour, paper and template, rendered to `testdata/golden/`;
   a test compares fresh renders with a tolerance written in the test; `cargo xtask golden` regenerates them.

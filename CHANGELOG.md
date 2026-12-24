@@ -2,6 +2,15 @@
 
 ## Non publié
 
+### Choix de l'utilisateur après le second audit (Q29)
+
+- **Le tableau noir cache la fiche** : en direct, allumer le tableau noir (`B`) sur une page qui a une image ou un PDF en fond montre une ardoise vide, sur laquelle la craie blanche se lit partout ; l'éteindre fait revenir la fiche. L'onglet **Fond** le dit, et l'image peut être changée pendant ce temps. Terminer avec le tableau noir allumé garde dans la note la fiche et le papier de la page, et non l'ardoise. Reprendre en direct une fiche posée sur du papier ardoise ne la cache pas : le tableau noir reste éteint.
+- **La craie blanche se voit après le tableau noir** : la craie blanche est dessinée en noir là où la page est claire (papier blanc, fiche même grisâtre, photo claire), et redevient blanche sur l'ardoise. Chaque trait suit ce qui est sous son premier point : sur une fiche posée sur du papier ardoise, la craie blanche est noire, et elle reste blanche dans les marges. Une image réglée très pâle (opacité sous 50 %) ne compte pas : c'est le papier qui décide. C'est pareil à l'écran, au vidéoprojecteur, sur les écrans du partage, dans l'éditeur, les miniatures, la relecture, les vidéos et les exports. La couleur enregistrée dans la note ne change pas. Seul l'outil **Craie** le fait, et seulement en blanc : une craie jaune ou rouge garde sa couleur ; l'encre « Blanc craie » d'un autre outil, écrite sur le tableau noir, reste blanche une fois qu'il est éteint, comme un correcteur. La miniature d'une note enregistrée avant cette version n'est redessinée que quand la note est enregistrée de nouveau.
+- **L'encre blanche écrite sur une ardoise, du kraft ou une photo sombre sort en noir quand le fond n'est ni imprimé, ni exporté, ni copié.** Les fenêtres **Exporter** et **Imprimer** le disent une fois le fond décoché, au lieu d'avertir que cette encre ne se verra pas. Les autres couleurs ne changent pas ; l'encre blanche qui sert de correcteur sur du papier blanc ou sur une fiche reste blanche.
+- Une fiche claire posée sur du papier sombre est traitée comme une page claire, et une photo sombre comme une page sombre : le surligneur se voit sur elles comme à côté.
+- **La bibliothèque a sa liste des raccourcis**, dans une petite fenêtre : le bouton **Raccourcis**, à côté de **Guide**, ou la touche `?` ; `Échap` la ferme et le focus revient où il était. Elle est rangée en quatre groupes (ouvrir et créer, sélectionner, organiser, fenêtres), et les tests la comparent aux touches que la bibliothèque traite vraiment. Le guide (chapitre 17) la mentionne, et dit maintenant que `Ctrl + F`, `Ctrl + N` et `Ctrl + P` agissent aussi depuis un champ de texte de la bibliothèque, que `Maj + Entrée` et `Ctrl + Entrée` sur une carte sélectionnent, et que la touche `Menu` ou `Maj + F10` ouvre le menu de la carte.
+- **« Découper » peut couper aussi le son.** Pour une note qui a une narration, découpée **À un instant**, le panneau propose deux choix : **Laisser le son entier ici** (au départ, comme avant) ou **Couper aussi le son**. Avec le second, le curseur **Paroles gardées de chaque côté de la coupure** (de 0 à 10 secondes, 2 au départ) fait finir le premier son plus tard et commencer le second plus tôt, pour ne perdre aucune parole : ce passage est dans les deux notes. Le panneau dit combien de son aura chaque note, et le dit aussi quand l'une n'en aura pas. Dans les deux notes, les traits restent en face des paroles, en relecture comme en vidéo. Le son n'est pas réencodé : il ne perd pas de qualité. Pour une découpe **Selon une zone**, la narration reste entière dans la note d'origine.
+
 ### Corrigé et modifié (second audit complet, 2026-12-23, demandé par l'utilisateur ; `docs/questions.md` Q29)
 
 Tout le code relu une seconde fois, l'affichage mesuré écran par écran, l'exe piloté au hasard et les bibliothèques Rust nourries de données au hasard : environ quatre-vingt-dix défauts relevés, corrigés avec un test quand ils se laissent tester, puis les corrections relues à leur tour. Les essais au hasard n'ont fait perdre aucune note. Rien n'a été essayé à la main, ni avec les vraies tablettes, ni avec un vrai micro.
@@ -14,13 +23,13 @@ Son et narration :
 - Le son dit devant une page sans tracé n'est plus perdu : au-delà de quelques secondes, l'enregistrement entier est gardé dans un fichier, signalé dans la bibliothèque.
 - « Réessayer » demande avant de remplacer la narration de la note ouverte et dit dans quelle note l'enregistrement a été fait ; la narration ainsi ajoutée n'est plus écrasée à l'enregistrement suivant.
 - Un micro qui ne donne aucun son pendant un enregistrement est signalé quel que soit l'onglet ouvert (point orange sur **Son**), en direct comme dans l'éditeur. Windows prévient avant de s'arrêter pendant un enregistrement dans l'éditeur.
-- La toute fin d'un enregistrement (jusqu'à 2,5 ms) n'est plus perdue pour certaines durées. La relecture ne joue plus une narration qui vient d'être remplacée ; l'échec de la suppression d'une narration est affiché.
+- La toute fin d'un enregistrement (jusqu'à 2,5 ms) n'est plus perdue pour certaines durées. Quand la relecture continue après la fin de la narration, une bribe de son début n'est plus rejouée. La relecture ne joue plus une narration qui vient d'être remplacée ; l'échec de la suppression d'une narration est affiché.
 
 Mode direct et tablettes :
 
 - **Après un direct avec la Bamboo Slate, la page dessinée aussitôt après n'est plus perdue** : la tablette est remise tout de suite en mode d'enregistrement, et non jusqu'à trente secondes plus tard (à confirmer sur la vraie tablette, `docs/hardware-tests.md`, H2, étape D8).
 - **Ce que vous écrivez avec le stylet de l'ordinateur avant que la tablette se connecte reste à l'endroit** : la page prend la forme de celle de la tablette, et l'écriture n'est déplacée ou réduite que si elle n'y tient pas. Quand la Xiaomi est la seule tablette connue, le direct s'ouvre sur une page à sa forme et dans sa position.
-- L'écriture à la craie sur une page commencée avant d'allumer le tableau noir est enregistrée sur fond ardoise : elle n'est plus blanche sur blanc.
+- L'écriture à la craie sur une page sans image, commencée avant d'allumer le tableau noir, est enregistrée sur fond ardoise : elle n'est plus blanche sur blanc.
 - Fermer Ardoise pendant le direct ne risque plus de perdre les derniers traits quand le disque de la bibliothèque (réseau, USB) ne répond pas : ils sont copiés sur ce PC. Si le dossier de la bibliothèque est renommé, déplacé ou débranché, Ardoise ne recrée plus un dossier vide à sa place, ni pour ses réglages, ses journaux ou ses exports automatiques.
 - Décocher « Effacer de la tablette après import » pendant une synchronisation l'arrête après la page en cours : les pages suivantes restent sur la tablette.
 - Xiaomi : un écran enregistré deux fois entre deux synchronisations met à jour sa note au lieu d'en créer une seconde. Quand elle ne répond pas, Ardoise dit de l'allumer et de fermer Mi Home, et non plus d'appuyer sur un bouton. Avec les deux tablettes connues, tourner la Slate pendant que le direct l'attend ne donne plus à la page la taille de la Xiaomi.
@@ -56,7 +65,7 @@ Import, réglages et écriture :
 
 Exports et impression :
 
-- Les fenêtres Exporter et Imprimer avertissent quand une encre claire ne se verra pas sans son papier sombre (la page pouvait sortir blanche).
+- Les fenêtres Exporter et Imprimer avertissent quand une encre claire ne se verra pas sans son papier sombre (la page pouvait sortir blanche). Depuis, l'encre blanche sort en noir : voir plus haut.
 - Annuler l'export d'un long PDF agit dès la page suivante. L'export d'une vidéo MP4 au nom très long n'échoue plus. La fenêtre Exporter compte le texte tapé et les équations dans les calques, et ne charge plus les notes entières.
 - Un dessin glissé hors de la page n'empêche plus d'enregistrer le texte en Markdown ou en Word ; un prix en dollars n'y est plus pris pour une formule.
 

@@ -446,6 +446,11 @@ need), then sent it through IPC in one response and the editor wrapped it in a B
   WAV's was, and `NarrationPlayback` (start offset, drift correction, seeking from the replay's playhead) is
   unchanged. A narration made of several live pieces is one stream already (`Narration::merge`), so pages and clips
   play the same way.
+- Two limits of the element, measured in Edge 159 on our files (2026-12-24). Its `duration` counts the pre-skip (0.4 s
+  more in a sound cut by a split, 6.5 ms in a whole one): `NarrationPlayback` goes by the note's `durationMs`. Put
+  within the last page of the stream (up to a second; 0.4 s in the files measured), it finds no data and ends at once:
+  the sound of those last moments is heard when the replay reaches them, not when it is started there. An ended element
+  is left alone until the replay goes back, or it would start over, or be started again at every frame.
 - Manual check of a long narration: `ARDOISE_LONG_NARRATION_NOTE=<note.ardoise> cargo test -p ardoise --release --lib
   -- --ignored writes_a_long_narration` puts an hour of synthetic voice into a note.
 - Measured on the development PC with a one-hour narration (29 MB note), from "Lire avec la narration" to a sound
@@ -475,3 +480,36 @@ need), then sent it through IPC in one response and the editor wrapped it in a B
 - The narration commands that open a device, wait for the capture's lock or read a note (`list_microphones`,
   `microphone_monitor`, `microphone_monitor_stop`, `narration_start`, `narration_status`, `narration_retry`,
   `narration_info`) run on a blocking thread (`notes::blocking`), as `narration_audio` already did.
+
+## A narration shared by a split (Q29, 2026-12-23)
+
+« Découper » at an instant leaves the narration whole in the source note, or cuts it (« Couper aussi le son »):
+`ardoise_media::split_narration(audio, source, at_ms, split, overlap)`, `narration/split.rs`.
+
+- **Which sound goes where.** In the narration's own time, the first sound is `[start, cut + overlap]`, the second `[cut -
+  overlap, end]`, both within the sound: together they are the whole of it, and what is around the cut is in both. A side
+  that would be empty has no `audio.opus`; the other note then has the whole sound (the source keeps its very bytes).
+  The overlap is a length of sound, whatever the replay's speed. The panel gives the lengths with the same rules
+  (`lib/editor/split-sound.ts`), from the headers alone.
+- **The cut in the sound's time.** `base=note`: the instant itself. `base=replay`: `Timeline::to_replay` of the source with
+  the narration's speed and cut pauses. An instant inside a cut pause is where that pause was cut.
+- **The strokes are not moved for the sound.** The new note begins at its first content, as without a sound, and its
+  narration has a negative `ARDOISE_START_MS`, like every page of live mode: the replay, the video export and the resumed
+  live sessions already place such a sound. Shifting the strokes to leave room before them would desynchronise a
+  replay-time narration, since a wait before the first stroke is a pause like the others, which the narration's options
+  may cut. In replay time the shift is measured on one thing drawn in both notes: `before.to_replay(t + origin) -
+  after.to_replay(t)`.
+- **To the sample.** `ARDOISE_START_MS` is in whole milliseconds: the second sound begins at the sample that falls on one,
+  at most a millisecond more than the overlap asked for. When the second note takes the whole of a replay-time sound, its
+  start is rounded to the nearest millisecond.
+- **Packets are copied**, not decoded and encoded again: no loss, and a moment for hours of sound. The piece starts 400 ms
+  before its first sample and its pre-skip drops them. Measured over 100 cuts against the uncut sound, first 20 ms, the
+  worst signal-to-noise ratio: 17 dB after 80 ms (what RFC 7845 §4.6 asks for at least), 43 dB after 200 ms, 48 dB after
+  400 ms, for some 3 kB. The `OpusHead` keeps its other fields (channels, output gain). Each piece is read back by
+  `narration_header` before it is returned.
+- **Nothing is lost.** Both sounds exist in memory before anything is written; the new note is written with its own before
+  the source gives it up, in one atomic write with its stamp check; a failure moves the new note to the trash and leaves
+  the source with its whole sound.
+- **Not cut**: a split by zone (what a zone holds was written at any time); a sound still in memory, to be saved with the
+  note (the panel asks to save first); a split while recording is refused as before. There is no way back: assembling the
+  two notes does not glue their sounds.

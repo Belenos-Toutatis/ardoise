@@ -144,6 +144,11 @@ impl ImageRect {
             height,
         }
     }
+
+    /// Whether the point `[x, y]` of the page is in it: its first edges are, its last ones are not.
+    pub fn contains(&self, [x, y]: [f32; 2]) -> bool {
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
+    }
 }
 
 /// An imported image or PDF page drawn under the strokes, over the paper and its template

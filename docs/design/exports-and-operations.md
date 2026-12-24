@@ -52,7 +52,8 @@ them out); the PDF carries them in its outline (`ardoise_render::bookmark_outlin
 - PDF: `notes_to_pdf(&[&Note], &PdfOptions) -> Result<Vec<u8>, RenderError>`: one page per note, in order;
   page size `Actual` (the note's size: 1 device unit = 72 / 2540 pt) or `A4` (210 × 297 mm, orientation of the
   note, the note scaled to fit and centred); strokes as vector paths (non-zero fill), opacity through
-  ExtGState, highlighter with `/BM /Multiply` (or `/Screen` on dark paper); background as for SVG.
+  ExtGState, highlighter with `/BM /Multiply` (or `/Screen` where the page is dark: `Ground`,
+  `notes-and-rendering.md`); background as for SVG. Without the background, the ground is white.
 - Clipboard data: `clipboard_image(&Image) -> ClipboardImage { png, dib }`: `png` for the registered "PNG"
   clipboard format (Word, OneNote keep transparency and quality), `dib` for `CF_DIB` (BITMAPINFOHEADER, 24-bit
   BI_RGB, bottom-up rows padded to 4 bytes, alpha flattened over white) for every other program. Pure function,
@@ -68,6 +69,7 @@ Pure functions on `Note` (no I/O); ids, titles and dates of new notes come from 
 - `split_at_time(note, at_ms) -> Split { kept, extracted }`: samples with `t < at` stay, samples with
   `t >= at` go to the new note; a stroke that spans the instant is cut into two strokes. The new note's
   `created` is `note.created + first extracted t`, and its times are shifted so that they start at 0.
+  `Split::origin_ms` is that first `t` (0 by zone): the time of the source at which the new note begins.
 - `split_by_zone(note, polygon) -> Split`: a stroke goes to the new note when at least half of its samples are
   inside the polygon (even-odd point-in-polygon), only strokes on visible layers — the rule of the editor's lasso
   (`selectInLasso` in `app/ui/src/lib/editor/hit.ts`, share 0.5), so what the user sees highlighted is what
@@ -113,7 +115,12 @@ Pure functions on `Note` (no I/O); ids, titles and dates of new notes come from 
   overwriting). A file destination is overwritten (the save dialog asked).
 - `split_note` first creates the new note in the same binder (title from the interface), then saves the kept
   part over `path` with the stamp check; if that save fails the new note is moved to the trash and the error is
-  returned (nothing is lost either way). `merge_notes` never changes its sources; the new note goes into the
+  returned (nothing is lost either way). `SplitSpec` is `{ kind: 'time', at, soundOverlapMs? }` or `{ kind: 'zone',
+  polygon }`. `soundOverlapMs` (Q29) cuts the narration of the file too (`docs/design/media.md`, "A narration shared by a
+  split"): computed before anything is written, it goes with the new note, and the save of the kept part, the same atomic
+  write, puts the shorter sound in place of the whole one or removes it. Without it, and by zone, the narration stays
+  whole over `path`. Asked to cut a narration that is not there, the command fails with `noNarration`; one that cannot be
+  read, with `noteDamaged`; nothing is written. The MCP tool `split_note` leaves the original as it is, its narration included. `merge_notes` never changes its sources; the new note goes into the
   binder of the first one.
 - Error codes (translated in `errorCodes.*`): `exportFailed`, `clipboardUnavailable`, `nothingToSplit`,
   `nothingToMerge`, `pageTooLarge`, `invalidFolder`, `imageTooLarge` (an image side above 16 384 px: lower the
@@ -298,15 +305,21 @@ PDF "merged" already, and a hidden layer is in neither: its strokes are not in t
   (`export.layers.hiddenNever`). The request carries `layers: choice.layers[format]` for SVG and PDF, nothing for images.
 - Shown only when it matters: the fieldset and the image sentence when at least one exported note has two or more
   visible layers holding ink, typed text or an equation, the hidden sentence when one has a hidden layer holding some.
-  `note_export_facts` (`api.exportFacts(paths)`) tells, for each note, its page size, `visibleLayers` and `hiddenContent`
-  (and `darkPaper` and `lightInk`: ink lost on a white page), `null` for a note that cannot be read: Rust reads the notes
+  `note_export_facts` (`api.exportFacts(paths)`) tells, for each note, its page size, `visibleLayers` and `hiddenContent`,
+  `null` for a note that cannot be read: Rust reads the notes, decoding no image,
   one at a time and the notes themselves never reach the interface. For the editor's note, in memory, `exportFacts` of
   `lib/export-options.ts` says the same. Until it answers, nothing is shown. Most notes have one layer: for them the dialog does not change. (The mockup showed the
   block on a note of two layers; this is our reading of it, easy to turn into "always".)
-- **Light ink left without its dark paper** (`lib/light-ink.ts`, both dialogs): when the paper is left out and a note has
-  `darkPaper` and `lightInk`, `p[data-slot="light-ink"]` says how many notes lose ink (`export.lightInk`,
-  `print.lightInk`). Nothing is recoloured. For a binder, and in the print dialog, the notes are read only once the box is
-  unticked.
+- **White ink left without its dark paper** (`lib/light-ink.ts`, both dialogs): it is drawn black (`Ground`,
+  `notes-and-rendering.md`), with no option and no change to the note (Q29). When the paper is left out and this happens to a
+  note, `p[data-slot="white-ink"]` says how many notes are concerned, as quietly as the other hints
+  (`export.whiteInk`, `print.whiteInk`). Only ink that is not black on the page
+  already counts. The image is decoded only when the answer depends on it: white ink starts on it and none beside it turns
+  black (`white_turns_black` in `notes.rs`, a JPEG small; for a note in memory, `whiteInkNeedsTone`, then the tone that comes
+  with a small rendering). It is asked **only once the box is unticked**, a note at a time (`note_white_turns_black`,
+  `api.whiteTurnsBlack(path)`), and stops at the note in hand when the box is ticked again, the notes change or the dialog
+  closes; each answer is kept for the life of the dialog (`WhiteInk`). Until all have answered nothing is said, and the
+  export or the print does not wait. Files written meanwhile are right all the same: they do not use this answer.
 - `lib/mock-export.ts` accepts `layers` and refuses another value, as Rust's serde would.
 
 ### Translations (added by package 0)

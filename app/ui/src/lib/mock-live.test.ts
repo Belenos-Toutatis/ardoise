@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PaperPicture } from './ink-ground';
 import type { LiveBatch, LiveEvent, LiveSnapshot, LiveStopped, LiveStyle, LiveViewState, MonitorInfo } from './live';
 import { LiveState, VIEW_SEND_MS } from './live-state.svelte';
 import { mockLibrary, resetMockLibrary } from './mock-data';
@@ -41,13 +42,14 @@ afterEach(() => {
 
 describe('browser stand-in for live mode', () => {
   it('renders the paper of a page, like the session', () => {
-    const url = mockLiveInvoke('live_page_background', {
+    const paper = mockLiveInvoke('live_page_background', {
       pageIndex: 0,
       page: { width: 29700, height: 21600 },
       background: { paper: 'slate', template: 'blank', texture: false },
       widthPx: 512,
-    });
-    expect(String(url)).toMatch(/^data:image\/svg\+xml/);
+    }) as PaperPicture;
+    expect(paper.url).toMatch(/^data:image\/svg\+xml/);
+    expect(paper.tone).toBeNull();
   });
 
   it('starts idle, waits for the tablet, then streams batches of 3 points every 15 ms', async () => {

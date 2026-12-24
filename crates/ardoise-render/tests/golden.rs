@@ -1,8 +1,8 @@
 //! Reference images: synthetic notes covering every tool, colour and pressure range, every
 //! paper and template, texture on and off, a landscape and a portrait page, a hidden layer, a
-//! background image (turned, translucent, reaching beyond the page) and text frames (both
-//! families, turned, scaled, translucent, between strokes of their layers), rendered and
-//! compared with `testdata/golden/*.png`.
+//! background image (turned, translucent, reaching beyond the page), the chalk of a blackboard
+//! turned off and text frames (both families, turned, scaled, translucent, between strokes of
+//! their layers), rendered and compared with `testdata/golden/*.png`.
 //!
 //! `cargo xtask golden` regenerates the images (it runs the ignored test
 //! `regenerate_golden_images`); look at them before committing.
@@ -396,6 +396,20 @@ fn slate() -> Note {
         height: 8_000,
     };
     note(page, bg(Paper::Slate, Template::Seyes, true), strokes)
+}
+
+/// The same page once the blackboard is off: the white inks drawn black, the coloured chalks as
+/// they are.
+fn chalk_on_white() -> Note {
+    let mut n = slate();
+    for s in &mut n.strokes {
+        // On the board's white paper, the white ballpoint and brush stay correction fluid.
+        if s.color == WHITE {
+            s.tool = Tool::Chalk;
+        }
+    }
+    n.background = bg(Paper::White, Template::Seyes, false);
+    n
 }
 
 /// A small page with handwriting on lines.
@@ -1015,6 +1029,7 @@ fn cases() -> Vec<(&'static str, Note, RenderOptions, Option<Picture>)> {
         ("tools", tools_sheet(), at(0.05), None),
         ("tools_close_up", tools_close_up(), at(0.2), None),
         ("slate_seyes_texture", slate(), at(0.06), None),
+        ("chalk_on_white", chalk_on_white(), at(0.06), None),
         ("lined_white", lined_white(), at(0.06), None),
         ("seyes_cream_texture", seyes_cream(), at(0.06), None),
         ("grid_kraft_texture", grid_kraft(), at(0.06), None),

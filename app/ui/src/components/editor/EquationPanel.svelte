@@ -34,11 +34,11 @@
     latex?: string;
     /** An equation of the page is rewritten (« Mettre à jour »), not a new one put down (« Poser »). */
     editing?: boolean;
-    /** The colour the equation will have. */
+    /** The colour the page will draw the equation with (`inkColor`). */
     color: Rgba;
-    /** The colour of the note's paper, under the preview. */
+    /** The colour of what lies under the page's ink (its paper, or the image over it), under the preview. */
     paper: string;
-    /** The paper is dark (slate, a dark custom colour): the waiting text must be light to be read on it. */
+    /** That colour is dark (slate, a dark custom colour): the waiting text must be light to be read on it. */
     darkPaper?: boolean;
     /** Where the panel goes in the canvas area, pixels. */
     left: number;

@@ -7,7 +7,7 @@
    * here), as the select's extra option did.
    */
   import { t } from '../../lib/i18n.svelte';
-  import { paperRgb } from '../../lib/live-render';
+  import { paperRgb } from '../../lib/ink-ground';
   import type { Background, Paper, Template } from '../../lib/note';
 
   let {

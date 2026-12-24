@@ -67,6 +67,7 @@ pub use narration::{
     encode_narration, wav_bytes, wav_header,
 };
 pub use narration::{NarrationHeader, narration_header};
+pub use narration::{SplitNarration, split_narration};
 pub use opus::{OPUS_FRAME_SAMPLES, OpusEncoder, OpusHead, OpusPacket, default_opus_bitrate};
 pub use settings::{
     AAC_BITRATE, AudioSettings, AudioTrackProbe, AvailableEncoders, Codec, EncoderInfo, Mp4Probe,

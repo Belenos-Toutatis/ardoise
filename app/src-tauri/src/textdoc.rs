@@ -27,9 +27,7 @@ use ardoise_hwr::markdown::to_markdown;
 use ardoise_hwr::model::Bounds;
 use ardoise_hwr::structure::{DrawingArea, Item, Structure, structure_of};
 use ardoise_hwr::typed::{document_blocks, typed_blocks};
-use ardoise_render::{
-    Image, NoteView, RenderOptions, encode_png_at, paper_color, render_note, scale_for_dpi,
-};
+use ardoise_render::{Image, NoteView, RenderOptions, encode_png_at, render_note, scale_for_dpi};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -144,8 +142,9 @@ fn drawing_dpi(page: PageSize) -> u32 {
 }
 
 /// The images of `areas`, cropped from one rendering of the note that holds only their strokes
-/// (the text next to a drawing does not creep into it). Ink on white, except on a dark paper,
-/// where the paper stays so that light ink remains visible.
+/// (the text next to a drawing does not creep into it). Ink on white, except where the page is dark
+/// in the middle of the drawing (a dark paper, a dark photo): the background then stays, so that
+/// coloured chalk can be read on it.
 fn render_drawings(source: &LoadedSource, areas: &[&DrawingArea]) -> CommandResult<Vec<Drawing>> {
     if areas.is_empty() {
         return Ok(Vec::new());
@@ -157,22 +156,43 @@ fn render_drawings(source: &LoadedSource, areas: &[&DrawingArea]) -> CommandResu
     strokes.sort_unstable();
     strokes.dedup();
     let note = drawings_only(&source.note, &strokes);
-    let paper = paper_color(note.background.paper);
-    let luminance =
-        0.299 * f32::from(paper.r) + 0.587 * f32::from(paper.g) + 0.114 * f32::from(paper.b);
     let dpi = drawing_dpi(note.page);
-    let options = RenderOptions::at_dpi(dpi, luminance < 110.0);
     let picture = source.decoded_picture();
-    let image =
-        render_note(NoteView::new(&note, picture.as_deref()), &options).map_err(render_error)?;
-    let scale = scale_for_dpi(dpi);
-    areas
+    let view = NoteView::new(&note, picture.as_deref());
+    let ground = view.ground();
+    let on_dark: Vec<bool> = areas
         .iter()
         .map(|area| {
             let b = &area.bounds;
+            ground.is_dark_at([(b.x + b.right()) / 2.0, (b.y + b.bottom()) / 2.0])
+        })
+        .collect();
+    // One rendering of each kind that a drawing wants: nearly always one in all.
+    let rendered = |background: bool| {
+        on_dark
+            .contains(&background)
+            .then(|| render_note(view, &RenderOptions::at_dpi(dpi, background)))
+            .transpose()
+            .map_err(render_error)
+    };
+    let (on_white, on_page) = (rendered(false)?, rendered(true)?);
+    let scale = scale_for_dpi(dpi);
+    areas
+        .iter()
+        .zip(&on_dark)
+        .filter_map(|(area, dark)| {
+            let image = if *dark {
+                on_page.as_ref()
+            } else {
+                on_white.as_ref()
+            };
+            Some((area, image?))
+        })
+        .map(|(area, image)| {
+            let b = &area.bounds;
             let pixel = |units: f32| (units * scale).max(0.0);
             let cropped = crop(
-                &image,
+                image,
                 pixel(b.x - DRAWING_MARGIN).floor() as u32,
                 pixel(b.y - DRAWING_MARGIN).floor() as u32,
                 pixel(b.right() + DRAWING_MARGIN).ceil() as u32,
@@ -894,6 +914,82 @@ mod tests {
                 .iter()
                 .any(|p| p[..3] == [255, 255, 255])
         );
+    }
+
+    /// A drawing in white chalk on slate keeps its slate; once a light worksheet covers that slate where it is, it
+    /// is ink on white like any other, black as on the page (`docs/questions.md` Q29).
+    #[test]
+    fn a_chalk_drawing_keeps_a_dark_page_and_is_black_without_one() {
+        use crate::export::StoredPicture;
+        use ardoise_core::format::BackgroundFile;
+        use ardoise_core::note::{BackgroundImage, ImageRect, Paper};
+
+        let mut chalk = source();
+        chalk.note.background.paper = Paper::Slate;
+        chalk.note.strokes[2].tool = Tool::Chalk;
+        chalk.note.strokes[2].color = Rgba::WHITE;
+        // The corner of the drawing, beside the ink, and the pixel of the ink furthest from it.
+        let corner_and_ink = |source: &LoadedSource| {
+            let structure = structure_for(&source.note, &reading(None), &Fake::new(true), None);
+            let document = document_of(source, &structure, true).unwrap();
+            let drawing = document.drawings().next().unwrap();
+            let image = ardoise_render::decode_png(&drawing.png).unwrap();
+            let grey: Vec<u8> = image
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| p[1])
+                .collect();
+            let ink = grey.iter().max_by_key(|&&g| g.abs_diff(grey[0])).unwrap();
+            (grey[0], *ink)
+        };
+        let (paper, ink) = corner_and_ink(&chalk);
+        assert!(paper < 80 && ink > 200, "{paper} {ink}");
+
+        let page = chalk.note.page;
+        let (page_w, page_h) = (page.width as f32, page.height as f32);
+        // Over the whole page; then as a worksheet beside the drawing, which stays on slate; then
+        // under the drawing alone.
+        let bounds = [6000.0, 4000.0];
+        for (grey, [x, y, width, height], page_kept) in [
+            (250, [0.0, 0.0, page_w, page_h], None),
+            (40, [0.0, 0.0, page_w, page_h], Some(40)),
+            (250, [page_w / 2.0, 0.0, page_w / 2.0, page_h], Some(48)),
+            (
+                170,
+                [bounds[0] - 1000.0, bounds[1] - 1000.0, 4000.0, 4000.0],
+                None,
+            ),
+        ] {
+            let image = Image {
+                width: 4,
+                height: 2,
+                pixels: [grey, grey, grey, 255].repeat(4 * 2),
+            };
+            chalk.note.background_image = Some(BackgroundImage {
+                name: "fiche.png".into(),
+                pdf_page: None,
+                rect: ImageRect {
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+                quarter_turns: 0,
+                opacity: 1.0,
+            });
+            chalk.picture = Some(StoredPicture::Member(BackgroundFile {
+                extension: "png".into(),
+                bytes: ardoise_render::encode_png(&image).unwrap(),
+            }));
+            let (paper, ink) = corner_and_ink(&chalk);
+            if let Some(kept) = page_kept {
+                assert!(paper.abs_diff(kept) < 6 && ink > 200, "{paper} {ink}");
+            } else {
+                assert!(paper == 255 && ink < 60, "{paper} {ink}");
+            }
+        }
     }
 
     /// The notes made from the pages of a PDF are all read before any drawing is cut out: each note's background

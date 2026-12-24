@@ -3,6 +3,7 @@ import { mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EDITOR_SHORTCUTS } from '../../lib/editor/shortcuts';
 import { setLocale, t } from '../../lib/i18n.svelte';
+import { LIBRARY_SHORTCUTS } from '../../lib/library-shortcuts';
 import { LIVE_SHORTCUTS } from '../../lib/live-shortcuts';
 import { mockGuide } from '../../lib/mock-about';
 import { chordParts, type Shortcut } from '../../lib/shortcuts';
@@ -18,7 +19,7 @@ afterEach(() => {
   cleanup = null;
 });
 
-function render(where: SideWhere, shortcuts: readonly Shortcut<object>[]) {
+function render(where: SideWhere | 'library', shortcuts: readonly Shortcut<object>[]) {
   const target = document.createElement('div');
   document.body.append(target);
   const component = mount(ShortcutsHelp, { target, props: { where, shortcuts } });
@@ -98,10 +99,11 @@ describe('ShortcutsHelp: live mode', () => {
   });
 });
 
-describe('ShortcutsHelp: every entry of both tables', () => {
+describe('ShortcutsHelp: every entry of the tables', () => {
   const TABLES = [
     ['editor', EDITOR_SHORTCUTS],
     ['live', LIVE_SHORTCUTS],
+    ['library', LIBRARY_SHORTCUTS],
   ] as const;
 
   /** What an entry shows, from its table: one display per shown chord (duplicates merged), or its keysLabel. */
