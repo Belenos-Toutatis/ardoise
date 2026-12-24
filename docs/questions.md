@@ -497,7 +497,7 @@ Restes connus, non corrigés : le PDF d'un export reste entier en mémoire avant
 
 **SPEC** : rien n'y est changé. La limite de 4 heures d'un enregistrement et la page écrite pour son seul son pourraient y figurer, si l'utilisateur le veut.
 
-## Q29 — Audit complet du 2026-12-23 : ce qui restait à décider — **tranchée le 2026-12-23, à programmer**
+## Q29 — Audit complet du 2026-12-23 : ce qui restait à décider — **tranchée le 2026-12-23, programmée le 2026-12-24**
 
 Un second audit de tout le code (dix-huit relectures), de l'affichage (mesuré dans le navigateur) et de l'exe (piloté au hasard, et des données au hasard données aux bibliothèques Rust) a relevé environ quatre-vingt-dix défauts. Ils sont corrigés, chacun avec son test quand il se laisse tester (branche `audit-2026-12`), et les corrections ont été relues à leur tour. Restent sept points qui sont des choix :
 
@@ -511,12 +511,12 @@ Un second audit de tout le code (dix-huit relectures), de l'affichage (mesuré d
 
 Choix de l'utilisateur (2026-12-23), posés un par un avec leurs conséquences :
 
-1. *Fiche et tableau noir* : « cacher la fiche ». En direct, `B` montre une ardoise vide et l'image ou la page de PDF revient quand on l'éteint. Dans l'éditeur, une page à papier sombre couverte par une image opaque est traitée comme une page claire (surligneur). **À programmer.**
-2. *Encre blanche sans son papier sombre* : « la sortir en noir », à l'impression et dans les exports, sans option ; les autres couleurs ne changent pas, la note non plus. Conséquence acceptée : une image sans fond destinée à une diapositive sombre a aussi ses traits en noir. **À programmer.**
-3. *Tableau noir éteint sur une page qui a de la craie* : « montrer la craie en noir » sur le papier clair ou la fiche, et de nouveau en blanc sur l'ardoise ; la même règle que le point 2, à l'écran, au vidéoprojecteur, dans le partage et dans l'éditeur. **À programmer.**
+1. *Fiche et tableau noir* : « cacher la fiche ». En direct, `B` montre une ardoise vide et l'image ou la page de PDF revient quand on l'éteint. Dans l'éditeur, une page à papier sombre couverte par une image opaque est traitée comme une page claire (surligneur). **Fait.** Une fiche reprise en direct s'ouvre donc avec le tableau noir éteint.
+2. *Encre blanche sans son papier sombre* : « la sortir en noir », à l'impression et dans les exports, sans option ; les autres couleurs ne changent pas, la note non plus. Conséquence acceptée : une image sans fond destinée à une diapositive sombre a aussi ses traits en noir. **Fait.** Restent blancs, parce qu'ils se lisent ou servent ainsi : le stylo blanc sur du papier blanc (correcteur), le blanc sur papier kraft, le blanc sur une photo sombre mise en fond. « Blanc » veut dire rouge, vert et bleu tous à 200 ou plus sur 255 : une encre jaune sort en jaune.
+3. *Tableau noir éteint sur une page qui a de la craie* : « montrer la craie en noir » sur le papier clair ou la fiche, et de nouveau en blanc sur l'ardoise ; la même règle que le point 2, à l'écran, au vidéoprojecteur, dans le partage et dans l'éditeur. **Fait.** La vignette d'une note enregistrée avant ce changement ne se corrige qu'à son prochain enregistrement.
 4. *Page restée sur la tablette, note supprimée pour de bon* : « laisser revenir ». Rien ne change.
-5. *Découper une note qui a une narration* : deux choix dans le panneau **Découper**. A : laisser le son entier dans la note d'origine (comme aujourd'hui). B : couper aussi le son, avec un curseur qui fait finir le premier son plus tard et commencer le second plus tôt, pour ne manquer aucune parole : le passage autour de la coupure est alors dans les deux notes. Ne vaut que pour une découpe à un instant ; une découpe par zone laisse le son entier. **À programmer.**
-6. *Raccourcis de la bibliothèque* : « l'ajouter » (une petite fenêtre avec la liste). **À programmer.**
+5. *Découper une note qui a une narration* : deux choix dans le panneau **Découper**. A : laisser le son entier dans la note d'origine (comme aujourd'hui). B : couper aussi le son, avec un curseur qui fait finir le premier son plus tard et commencer le second plus tôt, pour ne manquer aucune parole : le passage autour de la coupure est alors dans les deux notes. Ne vaut que pour une découpe à un instant ; une découpe par zone laisse le son entier. **Fait** : curseur de 0 à 10 secondes, 2 au départ, compté en secondes de son. Le son n'est pas réencodé. « Assembler » ne recolle pas les deux sons.
+6. *Raccourcis de la bibliothèque* : « l'ajouter » (une petite fenêtre avec la liste). **Fait** : bouton **Raccourcis** à côté de **Guide**, ou la touche `?`.
 7. *Écriture d'avant la connexion de la tablette* : exception confirmée, elle reste à l'endroit. Déjà en place ; `SPEC.md` §4.1 le dit.
 
 Décisions du développeur prises pendant les corrections, à confirmer :
