@@ -23,7 +23,7 @@ Son et narration :
 - Le son dit devant une page sans tracé n'est plus perdu : au-delà de quelques secondes, l'enregistrement entier est gardé dans un fichier, signalé dans la bibliothèque.
 - « Réessayer » demande avant de remplacer la narration de la note ouverte et dit dans quelle note l'enregistrement a été fait ; la narration ainsi ajoutée n'est plus écrasée à l'enregistrement suivant.
 - Un micro qui ne donne aucun son pendant un enregistrement est signalé quel que soit l'onglet ouvert (point orange sur **Son**), en direct comme dans l'éditeur. Windows prévient avant de s'arrêter pendant un enregistrement dans l'éditeur.
-- La toute fin d'un enregistrement (jusqu'à 2,5 ms) n'est plus perdue pour certaines durées. La relecture ne joue plus une narration qui vient d'être remplacée ; l'échec de la suppression d'une narration est affiché.
+- La toute fin d'un enregistrement (jusqu'à 2,5 ms) n'est plus perdue pour certaines durées. Quand la relecture continue après la fin de la narration, une bribe de son début n'est plus rejouée. La relecture ne joue plus une narration qui vient d'être remplacée ; l'échec de la suppression d'une narration est affiché.
 
 Mode direct et tablettes :
 

@@ -6,6 +6,7 @@ function fakeAudio(duration = 10) {
   const audio = {
     currentTime: 0,
     duration,
+    ended: false,
     paused: true,
     plays: 0,
     pauses: 0,
@@ -22,10 +23,54 @@ function fakeAudio(duration = 10) {
   return audio as AudioLike & typeof audio;
 }
 
+/**
+ * An audio element that plays: `run(ms)` lets time pass. As in the WebView, it ends where its data ends (`soundS`), even
+ * when its `duration` says more; ended, it is paused, gives its `duration` as its position, and starts over if played.
+ */
+function runningAudio(duration: number, soundS: number) {
+  let at = 0;
+  let ended = false;
+  return {
+    duration,
+    paused: true,
+    plays: 0,
+    /** Positions heard, seconds. */
+    heard: [] as number[],
+    get currentTime() {
+      return ended ? duration : at;
+    },
+    set currentTime(s: number) {
+      at = Math.min(s, duration);
+      ended = at >= duration;
+    },
+    get ended() {
+      return ended;
+    },
+    play() {
+      if (ended) this.currentTime = 0;
+      this.paused = false;
+      this.plays += 1;
+      return Promise.resolve();
+    },
+    pause() {
+      this.paused = true;
+    },
+    run(ms: number) {
+      if (this.paused) return;
+      if (at < soundS) this.heard.push(at);
+      at += ms / 1000;
+      if (at >= soundS) ended = this.paused = true;
+    },
+  };
+}
+
+/** A narration of `durationMs` from replay instant `startMs` on. */
+const from = (startMs: number, durationMs = 10_000) => ({ startMs, durationMs });
+
 describe('narration playback', () => {
   it('starts the sound with the replay and keeps it in step', () => {
     const audio = fakeAudio();
-    const sync = new NarrationPlayback(audio, 0);
+    const sync = new NarrationPlayback(audio, from(0));
     sync.sync(0, true);
     expect(audio.plays).toBe(1);
     expect(audio.paused).toBe(false);
@@ -41,7 +86,7 @@ describe('narration playback', () => {
 
   it('follows pause and seeking while paused', () => {
     const audio = fakeAudio();
-    const sync = new NarrationPlayback(audio, 0);
+    const sync = new NarrationPlayback(audio, from(0));
     sync.sync(2000, true);
     sync.sync(2500, false);
     expect(audio.paused).toBe(true);
@@ -56,7 +101,7 @@ describe('narration playback', () => {
 
   it('waits for a narration that starts after the replay and starts at once for one that began before it', () => {
     const late = fakeAudio();
-    const afterwards = new NarrationPlayback(late, 2000);
+    const afterwards = new NarrationPlayback(late, from(2000));
     afterwards.sync(500, true);
     expect(late.paused).toBe(true);
     expect(late.currentTime).toBe(0);
@@ -66,7 +111,7 @@ describe('narration playback', () => {
     expect(late.currentTime).toBe(1.5);
 
     const early = fakeAudio();
-    const before = new NarrationPlayback(early, -1500);
+    const before = new NarrationPlayback(early, from(-1500));
     before.sync(0, true);
     expect(early.paused).toBe(false);
     expect(early.currentTime).toBe(1.5);
@@ -74,7 +119,7 @@ describe('narration playback', () => {
 
   it('stops at the end of the sound, and tolerates sounds that refuse to start', async () => {
     const audio = fakeAudio(3);
-    const sync = new NarrationPlayback(audio, 0);
+    const sync = new NarrationPlayback(audio, from(0));
     sync.sync(2000, true);
     expect(audio.paused).toBe(false);
     sync.sync(3500, true);
@@ -83,12 +128,33 @@ describe('narration playback', () => {
 
     const refusing = fakeAudio();
     refusing.play = () => Promise.reject(new Error('NotAllowedError'));
-    await expect(Promise.resolve(new NarrationPlayback(refusing, 0).sync(0, true))).resolves.toBeUndefined();
+    await expect(Promise.resolve(new NarrationPlayback(refusing, from(0)).sync(0, true))).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['a sound cut with its note, whose element counts what is skipped before it', 1.9, 1.5],
+    ['a whole sound, whose element is a few milliseconds longer', 1.5065, 1.5],
+    ['an element shorter than the note says', 1.49, 1.49],
+  ])('never starts over when the replay goes on after the end: %s', (_, duration, soundS) => {
+    const audio = runningAudio(duration, soundS);
+    const sync = new NarrationPlayback(audio, from(0, 1500));
+    for (let at = 0; at < 3000; at += 16) {
+      sync.sync(at, true);
+      audio.run(16);
+    }
+    expect(audio.plays).toBe(1);
+    expect(audio.heard.every((s, i) => i === 0 || s > audio.heard[i - 1])).toBe(true);
+    expect(audio.heard.at(-1)).toBeGreaterThan(soundS - 0.04);
+    // The replay taken up again from the start plays it again, from the start.
+    sync.sync(0, true);
+    audio.run(16);
+    expect(audio.plays).toBe(2);
+    expect(audio.heard.at(-1)).toBe(0);
   });
 
   it('can be silenced', () => {
     const audio = fakeAudio();
-    const sync = new NarrationPlayback(audio, 0);
+    const sync = new NarrationPlayback(audio, from(0));
     sync.sync(0, true);
     sync.stop();
     expect(audio.paused).toBe(true);

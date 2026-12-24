@@ -3,7 +3,11 @@
  * options it was recorded with (docs/design/media.md), so while the replay uses those options the
  * sound at replay instant `r` is at `(r - startMs) / 1000` seconds into the audio: it starts when
  * the replay reaches `startMs` (at once when that is negative: the sound began before the
- * drawing), and stops by itself at its end.
+ * drawing), and stops at its end.
+ *
+ * That end is the note's own (`durationMs`), not the element's `duration`: the WebView counts in
+ * it the samples an Ogg Opus stream says to skip, 0.4 s of them in a sound cut with its note.
+ * Between the two the element has ended, and `play()` on an ended element starts it over.
  */
 
 /**
@@ -23,33 +27,37 @@ const DRIFT_S = 0.25;
 const SEEK_EPSILON_S = 0.05;
 
 /** The part of `HTMLAudioElement` used, so that tests can stand in for it. */
-export type AudioLike = Pick<HTMLAudioElement, 'currentTime' | 'duration' | 'paused' | 'play' | 'pause'>;
+export type AudioLike = Pick<HTMLAudioElement, 'currentTime' | 'duration' | 'ended' | 'paused' | 'play' | 'pause'>;
 
 export class NarrationPlayback {
   readonly #audio: AudioLike;
   readonly #startMs: number;
+  /** Length of the sound, seconds. */
+  readonly #lengthS: number;
 
-  constructor(audio: AudioLike, startMs: number) {
+  constructor(audio: AudioLike, narration: { startMs: number; durationMs: number }) {
     this.#audio = audio;
-    this.#startMs = startMs;
+    this.#startMs = narration.startMs;
+    this.#lengthS = narration.durationMs / 1000;
   }
 
   /** Puts the sound where the replay is (`positionMs`), playing or not. Call at every frame. */
   sync(positionMs: number, playing: boolean): void {
     const audio = this.#audio;
     const wanted = (positionMs - this.#startMs) / 1000;
-    const length = Number.isFinite(audio.duration) ? audio.duration : Infinity;
+    const length = Number.isFinite(audio.duration) ? Math.min(audio.duration, this.#lengthS) : this.#lengthS;
     if (!playing || wanted < 0 || wanted >= length) {
       if (!audio.paused) audio.pause();
       // Ready to start from the right place.
-      const place = Math.min(Math.max(wanted, 0), Number.isFinite(length) ? length : Math.max(wanted, 0));
+      const place = Math.min(Math.max(wanted, 0), length);
       if (Math.abs(audio.currentTime - place) > SEEK_EPSILON_S) audio.currentTime = place;
       return;
     }
     if (Math.abs(audio.currentTime - wanted) > (audio.paused ? SEEK_EPSILON_S : DRIFT_S)) {
       audio.currentTime = wanted;
     }
-    if (audio.paused) {
+    // An element that has just ended there is left alone: it would start over.
+    if (audio.paused && !audio.ended) {
       // The browser may refuse to start sound without a gesture: the replay then goes on silently.
       void Promise.resolve(audio.play()).catch(() => {});
     }

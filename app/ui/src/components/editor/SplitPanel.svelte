@@ -92,13 +92,16 @@
   }
 
   const overlapText = $derived(overlapMs > 0 ? seconds(overlapMs) : t('editor.split.sound.overlapNone'));
+  /** The length of a sound; in words under one second, where `0:00` would say that there is none. */
+  const length = (ms: number) => (ms < 1000 ? seconds(Math.max(ms, 100)) : clock(ms));
+
   /** What each note will hold of the sound. */
   const soundText = $derived.by(() => {
     if (!cutting) return t('editor.split.narration');
     if (!sounds) return null;
     if (sounds.moved <= 0) return t('editor.split.sound.allHere');
     if (sounds.kept <= 0) return t('editor.split.sound.allMoved');
-    const lengths = { kept: clock(sounds.kept), moved: clock(sounds.moved) };
+    const lengths = { kept: length(sounds.kept), moved: length(sounds.moved) };
     // Not « 0 seconde » for the few milliseconds left at an end of the sound.
     return sounds.shared >= 50
       ? t('editor.split.sound.parts', { ...lengths, shared: seconds(sounds.shared) })

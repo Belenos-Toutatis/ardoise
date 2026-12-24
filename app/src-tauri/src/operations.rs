@@ -188,6 +188,7 @@ pub fn split_in(
     };
     let created = library.create(&binder, &extracted).map_err(library_error)?;
 
+    let kept_note = parts.kept.clone();
     let kept = background::with_staged(image, || match &kept_sound {
         None => save_in(library, path, parts.kept, stamp),
         Some(sound) => {
@@ -197,16 +198,23 @@ pub fn split_in(
             save_in_with_audio(library, path, parts.kept, stamp, audio)
         }
     });
-    if let Err(error) = kept {
-        // The new note is not wanted without the other half: take it back (best effort, it is
-        // a complete note either way).
-        let _ = library.trash(&created.path);
-        return Err(library_error(error));
-    }
-    let saved = library.read(path).map_err(library_error)?;
+    let stamp = match kept {
+        Ok(stamp) => stamp,
+        Err(error) => {
+            // The new note is not wanted without the other half: take it back (best effort, it
+            // is a complete note either way).
+            let _ = library.trash(&created.path);
+            return Err(library_error(error));
+        }
+    };
+    // Both notes are written: a file that another program holds just now is no failed split.
+    let (note, stamp) = match library.read(path) {
+        Ok(saved) => (saved.file.note, saved.stamp),
+        Err(_) => (kept_note, stamp),
+    };
     Ok(SplitResult {
-        note: saved.file.note,
-        stamp: saved.stamp,
+        note,
+        stamp,
         created: summary_of(library, &created.path, &extracted.note, created.stamp),
     })
 }

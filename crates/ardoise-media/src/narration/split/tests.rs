@@ -561,11 +561,9 @@ fn hours_of_sound_are_cut_in_a_moment() {
     let split = split_of(&source, 7_000_000);
     let started = Instant::now();
     let halves = split_narration(&audio, &source, 7_000_000, &split, ms(2_000)).unwrap();
-    println!(
-        "{} MB cut in {:?}",
-        audio.len() / 1_000_000,
-        started.elapsed()
-    );
+    // Half a second in a debug build; decoding these hours of sound would take minutes.
+    let elapsed = started.elapsed();
+    assert!(elapsed < Duration::from_secs(30), "cut in {elapsed:?}");
     assert_eq!(
         header(halves.kept.as_deref().unwrap()).duration,
         ms(7_002_000)

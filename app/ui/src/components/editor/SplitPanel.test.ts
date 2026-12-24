@@ -170,6 +170,9 @@ describe('the sound in the split panel', () => {
       "Le son commence après la coupure : il part en entier dans la nouvelle note, il n'en reste pas ici.",
     );
     expect(said({ kept: 5000, moved: 6000, shared: 0 })).toBe('Cette note gardera 0:05 de son et la nouvelle en aura 0:06.');
+    // Less than a second is still a sound.
+    expect(said({ kept: 300, moved: 6000, shared: 0 })).toBe('Cette note gardera 0,3 seconde de son et la nouvelle en aura 0:06.');
+    expect(said({ kept: 6000, moved: 20, shared: 0 })).toBe('Cette note gardera 0:06 de son et la nouvelle en aura 0,1 seconde.');
     expect(said(null)).toBeNull();
   });
 
