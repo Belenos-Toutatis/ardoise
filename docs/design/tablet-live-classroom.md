@@ -146,7 +146,7 @@ Live and classroom (`live.rs`, `presentation.rs`, package B):
 | `live_subscribe` | `onEvent: Channel<LiveBatch>` | `LiveSnapshot`; then batches until the window goes away (a failed send drops the subscriber) |
 | `live_start` | – | `LiveSnapshot` (`state: 'waiting'` until the tablet streams) |
 | `live_resume` | `path` (a note of the library) | `LiveSnapshot`, like `live_start`, on that note (M12) |
-| `live_page_background` | `pageIndex`, `page`, `background`, `widthPx` | PNG data URL of the page's paper, like `render_background`, with the background image of a resumed sheet (M12) |
+| `live_page_background` | `pageIndex`, `page`, `background`, `widthPx` | the page's paper as `{ url, tone }`, like `render_background`, with the background image of the page (M12, M17) |
 | `live_stop` | – | `LiveStopped`: `{ saved: string[]; forks: SheetFork[]; narration: { code, message } \| null }` (paths of the notes saved; the sheets that went on in a new note, the last write included; a recording under way that could not join its pages) |
 | `live_set_style` | `style: LiveStyle` | – (broadcast as a snapshot) |
 | `live_command` | `command: LiveCommand` | – |
@@ -336,11 +336,12 @@ Live session and presentation (package B):
 - The blackboard changes the paper of the current and new pages only; leaving it restores the previous style. It hides the
   page's background image on every screen (`effectiveImage`, `docs/questions.md` Q29), which the page keeps, in memory and in
   its file, and which comes back with the paper; the Fond tab says so (`live.background.board`). The chalk written on it is
-  drawn black where the page is light again (`Ground`, `notes-and-rendering.md`). A page with an image keeps its own paper
+  drawn black, when it is white, where the page is light again (`Ground`, `notes-and-rendering.md`). A page with an image keeps its own paper
   while the blackboard is on, in memory and in its file (`Page::paper_on_board`; the windows draw slate all the same,
   `effectiveBackground`): ink written in the margins before stays readable, and a session finished with the blackboard on
-  leaves the worksheet as it was. A page made while the blackboard was on (`Page::made_on_board`) is slate, an image put on it
-  or not, until the blackboard is turned off on it or its paper is chosen.
+  leaves the worksheet as it was. A page made while the blackboard was on is slate too, until an image is put on it: it then
+  has its own paper, that of the page it was made from, like any other page with an image. A sheet resumed from slate opens
+  with the blackboard on, unless something of its image is seen on the page (`NoteView::shows_image`).
 - Sends and file writes happen outside the hub's lock (a window or the disk never delays the tablet's input); within
   a batch, points are grouped and only the last `hover` is kept.
 - Full screen uses `set_fullscreen_on_monitor` at the monitor's physical position (safer with mixed DPI); the
@@ -641,7 +642,7 @@ message, no thread.
 - **Alignment.** The picture is the whole page, `drawImage` under the page's transform, the one the strokes use, at any zoom
   and in both windows; Rust places the image in it (`rect`, `quarter_turns`, `opacity`) as for the editor and the exports. A
   page's picture is stretched to the page, as the editor's `<image preserveAspectRatio="none">`. Tested: `LiveCanvas` gives
-  the renderer that scene in both modes (vitest), and `background_png` under ink gives, pixel by pixel, `render_note`'s
+  the renderer that scene in both modes (vitest), and `draw_background` under ink gives, pixel by pixel, `render_note`'s
   picture of the same note (Rust, a turned image reaching outside the page included).
 - **Viewers.** [lan-share.md](lan-share.md), "The paper of a live page": the snapshot names the paper (`paperKey`, absent on
   plain paper), a `livePaper` message outside the batches brings the picture, once per viewer. The hub's flusher only

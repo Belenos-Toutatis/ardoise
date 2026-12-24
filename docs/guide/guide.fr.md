@@ -629,9 +629,9 @@ faut aussi ne choisir qu'une seule note.
   n'est pas touché.
 - **Le tableau noir** ne fait pas perdre le fond de la feuille : en le quittant, vous retrouvez son papier et son image.
   Si vous terminez sans l'avoir quitté, la feuille garde son papier tant que vous n'avez rien écrit ; si vous y avez
-  écrit à la craie, elle est enregistrée en ardoise pour que la craie reste lisible. Une feuille qui a une image en fond
-  (une fiche) garde toujours son papier et son image, et la craie se voit en noir dessus ; reprise en direct, elle
-  s'ouvre avec le tableau noir éteint, qui la cacherait.
+  écrit à la craie, elle est enregistrée en ardoise pour que la craie blanche reste lisible. Une feuille qui a une image
+  en fond (une fiche) garde toujours son papier et son image : la craie blanche s'y voit en noir là où le papier ou l'image
+  est clair, en blanc ailleurs. Reprise en direct, elle s'ouvre avec le tableau noir éteint, qui cacherait la fiche.
 - **Le format** : si la feuille n'a pas le format de la tablette, ce que vous écrivez est réduit ou agrandi pour tenir
   en entier dans la feuille, au milieu, sans déformation. L'épaisseur du trait ne change pas.
 - **L'orientation** (Bamboo Slate) : la feuille n'est jamais tournée. Si elle est en paysage et que la tablette est
@@ -953,11 +953,12 @@ cours, **Entière** (toute visible, sans déformation) ; **Placement** (**Entiè
 **Opacité**, **Tourner l'image seule**, **Remplacer…** et **Retirer l'image** la règlent ensuite, comme dans l'éditeur
 (chapitre 8). L'import d'une page de PDF peut prendre quelques secondes : la tablette continue d'écrire pendant ce temps.
 
-- **Le tableau noir cache l'image** : tant qu'il est allumé (`B`), la page est une ardoise vide où la craie se lit
-  partout, et l'onglet **Fond** dit que l'image reviendra quand il sera éteint. Vous pouvez déjà l'ajouter ou la changer.
+- **Le tableau noir cache l'image** : tant qu'il est allumé (`B`), la page est une ardoise vide où la craie blanche se
+  lit partout, et l'onglet **Fond** dit que l'image reviendra quand il sera éteint. Vous pouvez déjà l'ajouter ou la changer.
   Tableau noir éteint, la fiche revient, et la craie blanche écrite entre-temps est montrée en noir sur la fiche (en blanc
-  si l'image est sombre) ; dans les marges, elle suit la couleur du papier. Chaque trait suit l'endroit où il commence. Si
-  vous terminez sans éteindre le tableau noir, la note garde la fiche et son papier.
+  si l'image est sombre) ; dans les marges, ou sur une image réglée très pâle (opacité sous 50 %), elle suit la couleur du
+  papier. Chaque trait suit l'endroit où il commence. Une craie d'une autre couleur garde la sienne.
+  Si vous terminez sans éteindre le tableau noir, la note garde la fiche et son papier.
 - **Une nouvelle page n'a pas d'image.** Revenir à la page d'avant retrouve la sienne : la fiche peut être sur la page 2 et
   une photo sur la page 3.
 - **L'image est enregistrée avec la page**, comme image de fond de la note. Une page qui n'a que l'image, sans rien
@@ -1171,8 +1172,8 @@ copier, coller). Ailleurs, il ne se passe rien.
 
 Les miniatures sont gardées dans un cache propre à chaque PC. Quand une note change sur un autre ordinateur
 (synchronisation Nextcloud), la bibliothèque se met à jour toute seule. Une miniature est redessinée quand sa note est
-enregistrée : celle d'une note enregistrée avec une version plus ancienne d'Ardoise garde son aspect d'alors (la craie en
-blanc sur une fiche, par exemple) jusqu'au prochain enregistrement de la note.
+enregistrée : celle d'une note enregistrée avec une version plus ancienne d'Ardoise garde son aspect d'alors (la craie
+blanche restée en blanc sur une fiche, par exemple) jusqu'au prochain enregistrement de la note.
 
 Des messages peuvent s'afficher au-dessus des notes : **Fichiers illisibles : N** (voir plus bas) et, après un arrêt
 brutal d'Ardoise, la liste des modifications non enregistrées que l'on peut récupérer (chapitre 8).
@@ -2079,7 +2080,7 @@ PDF** (**Taille réelle de la page** ou **A4 (note ajustée et centrée)**), **I
 exporté). Ardoise vous demande ensuite le fichier à créer (ou le dossier, pour un export à un fichier par note : aucun
 fichier existant n'est alors écrasé). Les résolutions qui donneraient une image de plus de 16 384 pixels de côté ne
 sont pas proposées ; utilisez alors le PDF ou le SVG. Le SVG garde l'épaisseur du trait selon la pression. Tous les
-formats dessinent les traits exactement comme l'écran. L'encre blanche écrite sur un papier sombre (la craie du tableau noir),
+formats dessinent les traits exactement comme l'écran. L'encre blanche écrite sur un papier sombre (la craie blanche du tableau noir),
 sur du kraft ou sur une photo sombre ne se verrait pas sans eux : quand **Inclure le fond** est décoché, elle *sort en noir*,
 la fenêtre le dit et compte les notes concernées. La note elle-même garde son encre blanche, et les autres couleurs ne
 changent pas. L'encre blanche posée sur du papier blanc ou sur une fiche, comme un correcteur, reste blanche. Pour les calques de la note, voir juste en dessous.

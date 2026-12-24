@@ -260,8 +260,8 @@ reconnects gets a fresh snapshot. Messages (`type` field; TypeScript in `app/ui/
 |---|---|
 | `{"type":"waiting"}` | the Ardoise PC shows nothing to share: waiting screen |
 | `{"type":"live","reset":bool,"batch":LiveBatch}` | a batch of live mode, as the presentation window gets it (stripped, see below). `reset: true` on the first batch of a subscription: it starts with a snapshot, the viewer starts again from it |
-| `{"type":"livePaper","key":string,"version":string}` | the paper of a live page that is not plain (a template, a texture, a background image or page of a PDF: a resumed sheet's, or chosen in the live window's Page and Fond tabs since M17) can be fetched at `/paper/<key>`; it is drawn under the strokes while the page's snapshot has `paperKey` = `key`. `version` is a digest of its bytes: the same `key` and `version` are the picture already fetched. Never inside a batch, right after the snapshot of each subscription, and when the paper changes. A page with plain paper (blank template, no texture, no image) never gets one (see "The paper of a live page") |
-| `{"type":"note","page":SharedPage,"background":string\|null}` | the whole page of the note open in the editor; `background`: the paper (template, texture, background image) as a PNG data URL, `null` when it is plain paper (the paper colour is drawn) |
+| `{"type":"livePaper","key":string,"version":string,"tone"?:Rgb}` | the paper of a live page that is not plain (a template, a texture, a background image or page of a PDF: a resumed sheet's, or chosen in the live window's Page and Fond tabs since M17) can be fetched at `/paper/<key>`; it is drawn under the strokes while the page's snapshot has `paperKey` = `key`. `version` is a digest of its bytes: the same `key` and `version` are the picture already fetched. Never inside a batch, right after the snapshot of each subscription, and when the paper changes. A page with plain paper (blank template, no texture, no image) never gets one (see "The paper of a live page") |
+| `{"type":"note","page":SharedPage,"background":string\|null,"tone":Rgb\|null}` | the whole page of the note open in the editor; `background`: the paper (template, texture, background image) as a PNG data URL, `null` when it is plain paper (the paper colour is drawn); `tone`: what its image makes of the ink (`[r, g, b]`, below), `null` when the paper alone decides |
 | `{"type":"noteStrokes","strokes":Stroke[]}` | strokes added at the end of the page last sent (the common case while writing in the editor) |
 | `{"type":"pause","paused":bool}` | the share is paused (the image is frozen; the viewer shows a discreet badge) or resumed |
 | `{"type":"end"}` | the share stops: the viewer closes the stream and shows "sharing ended" |
@@ -269,8 +269,8 @@ reconnects gets a fresh snapshot. Messages (`type` field; TypeScript in `app/ui/
 `SharedPage = { id, page: PageSize, background: Background, layers: Layer[], strokes: Stroke[] }` (the `Note`
 shapes of `note.ts`; layer names are emptied, the viewer only needs `visible`; strokes of a hidden layer are left out;
 `paperImage` tells where the picture of its paper holds an image, below). A `note` message **without**
-`background` (sent to the viewers already showing a note, when only the page changed) keeps the paper shown: the
-picture, which may weigh megabytes (texture, background image), goes only when the paper changes, to a viewer that
+`background` (sent to the viewers already showing a note, when only the page changed; it has no `tone` either) keeps the
+paper shown and its tone: the picture, which may weigh megabytes (texture, background image), goes only when the paper changes, to a viewer that
 joins, and when the viewers come back from another content.
 
 ### Content, always chosen by the Ardoise PC
@@ -439,10 +439,10 @@ texture, plain when it has neither.
   texture, the image's description (none while the blackboard is on, like `effectiveImage`) and, since M17, the key of the image's pixels (`imagePixels.key`, a digest of the bytes:
   another file under the same name and in the same place is another picture). Absent on plain paper. Next to it,
   `paperImage` (`{ x, y, width, height }` in page units, or absent) is the rectangle where the picture holds an image, and
-  nothing more of it: the ink that starts there goes by the mean colour of that part of the picture instead of the paper's
-  (`lib/ink-ground.ts`). `SharedPage` has the same for the editor's note. It is opaque and tells nothing of the note; it costs a
+  nothing more of it: the ink that starts there goes by the tone of that image instead of the paper's (`lib/ink-ground.ts`),
+  which Rust works out with the picture and `livePaper` carries (absent when the image does not count, or without one). `SharedPage` has the same for the editor's note. It is opaque and tells nothing of the note; it costs a
   hash per snapshot of such a page.
-- **The picture does not travel in the stream.** `livePaper` says only `key` and `version`; the viewer fetches the PNG with
+- **The picture does not travel in the stream.** `livePaper` says only `key`, `version` and `tone`; the viewer fetches the PNG with
   `GET /paper/<key>`. It used to be a data URL in the message, which trapped a slow viewer, measured on 2026-11-04 over
   real TCP with a reader at 300 KB/s and 60 batches a second on a picture of 10 MB (of base64): the viewer was disconnected
   after **15.03 s**, by the limit on the write of one message (the 875 batches queued behind it were still under the 1 024
@@ -481,7 +481,7 @@ texture, plain when it has neither.
   does not touch) and draws it (`ViewerState.paper`) only while `live.paperKey` equals its `key`. So a page change shows or
   hides it with the snapshot itself, at once, in whatever order the two arrive, and going to a plain page clears it
   **without any message**. Back on the sheet the viewer still has the picture: nothing is fetched, nothing flashes.
-- **Rendering.** What `page.rs` does for the editor's note: `background_png` at `PAPER_PX` (2 560 px) on the longer side;
+- **Rendering.** What `page.rs` does for the editor's note: `notes::draw_background` at `PAPER_PX` (2 560 px) on the longer side;
   the pixels are the page's own (`PageImage`, `live/paper.rs`: the member written with the page, decoded on demand, the last
   two decoded pictures kept), not the editor's staging area. If the hub's image changed after the snapshot asked for it,
   the picture is skipped and the next snapshot asks again. The two last pictures are
@@ -501,10 +501,10 @@ texture, plain when it has neither.
 - **Pause.** The frozen image keeps the paper of that moment, also for a viewer joining during the pause. A paper that
   comes during the pause is told to nobody and cannot be fetched: it may be a sheet the teacher does not show yet. Known limit:
   a pause pressed in the second it takes to render a new paper freezes that sheet on its paper colour until the resume.
-- **What leaves the PC.** `key`, `version` (digests) and the PNG, made from a blank note with the paper and the image only: no
+- **What leaves the PC.** `key`, `version` (digests), `tone` (one colour) and the PNG, made from a blank note with the paper and the image only: no
   stroke, hidden or not, can be in it. The real-TCP test looks for the title, tags, layer names, file names, the library and
   the hidden stroke in every message and in the file.
-- **Cost for a viewer.** A photo may weigh several MB (synthetic papers at 2 560 × 1 861 through `background_png`, measured
+- **Cost for a viewer.** A photo may weigh several MB (synthetic papers at 2 560 × 1 861 through the function then called `background_png`, measured
   2026-11-04: 6.0 MB for a smooth scene with the noise of a sensor, 14.0 MB for pure noise, the worst case; no real
   photo was measured), fetched once, on its own connection: the strokes do not wait for it, and neither do the windows or the other viewers. A
   fork (the sheet changed elsewhere) keeps the id the windows and viewers see (`Page::shown_id`; only the file's real id changes), so the key
@@ -585,7 +585,7 @@ other screen shows exactly what the projector shows. The presentation window kee
 `share_show({ kind: 'note', note, imageKey })`: the runtime builds `SharedPage` from the editor's note (unsaved state
 included) and keeps the previous one: same `id`, page, background, background image and layers, and the old strokes
 a prefix of the new ones → `change` = the new strokes; the same paper → `change` = the page without it; otherwise only
-`full`. The background is rendered by `notes::background_png` (with the staged picture under `imageKey`, like `render_background`) at 2 560 px on the
+`full`. The background and its tone come from `notes::draw_background` (with the staged picture under `imageKey`, like `render_background`) at 2 560 px on the
 longer side, **only when it changed** (cached by page size, background and image placement), in `spawn_blocking`;
 plain paper (template `blank`, no texture, no image) gives `null`. A paper that could not be made is not kept, above all one
 whose image is no longer staged (a note left while the paper of the one before was being rendered): the viewers get the

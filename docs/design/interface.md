@@ -35,7 +35,7 @@ Tauri maps camelCase arguments to snake_case parameters (`widthPx` → `width_px
 | `retitle_note` | `path`, `title`, `stamp` | `{ path, stamp }` |
 | `open_note` | `path` | `{ note, stamp }` |
 | `save_note` | `path`, `note`, `stamp`, `imageKey?` | new stamp; keeps `original.bin`, audio and unknown members; writes the background image staged under `imageKey` (M7, `extras.md`); regenerates `thumb.png`; `noteConflict` if changed meanwhile |
-| `render_background` | `page`, `background`, `widthPx`, `image?` | PNG data URL of the paper/template/texture, with the background image `{ image, key }` (M7) |
+| `render_background` | `page`, `background`, `widthPx`, `image?` | `{ url, tone }` (`PaperPicture`): PNG data URL of the paper/template/texture, with the background image `{ image, key }` (M7), and what that image makes of the ink, or null (`notes-and-rendering.md`, "What lies under the ink") |
 | `tablet_info` / `forget_tablet` | – | `TabletInfo` or null / – |
 
 The library is the one configured for this PC. A `LibraryWatcher` runs while the app is open and emits

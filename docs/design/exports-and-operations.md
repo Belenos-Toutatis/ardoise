@@ -305,18 +305,21 @@ PDF "merged" already, and a hidden layer is in neither: its strokes are not in t
   (`export.layers.hiddenNever`). The request carries `layers: choice.layers[format]` for SVG and PDF, nothing for images.
 - Shown only when it matters: the fieldset and the image sentence when at least one exported note has two or more
   visible layers holding ink, typed text or an equation, the hidden sentence when one has a hidden layer holding some.
-  `note_export_facts` (`api.exportFacts(paths)`) tells, for each note, its page size, `visibleLayers` and `hiddenContent`
-  (and `whiteTurnsBlack`: white ink that comes out black without the paper), `null` for a note that cannot be read: Rust reads the notes
+  `note_export_facts` (`api.exportFacts(paths)`) tells, for each note, its page size, `visibleLayers` and `hiddenContent`,
+  `null` for a note that cannot be read: Rust reads the notes, decoding no image,
   one at a time and the notes themselves never reach the interface. For the editor's note, in memory, `exportFacts` of
   `lib/export-options.ts` says the same. Until it answers, nothing is shown. Most notes have one layer: for them the dialog does not change. (The mockup showed the
   block on a note of two layers; this is our reading of it, easy to turn into "always".)
 - **White ink left without its dark paper** (`lib/light-ink.ts`, both dialogs): it is drawn black (`Ground`,
-  `notes-and-rendering.md`), with no option and no change to the note (Q29). When the paper is left out and a note has
-  `whiteTurnsBlack`, `p[data-slot="white-ink"]` says how many notes are concerned, as quietly as the other hints
+  `notes-and-rendering.md`), with no option and no change to the note (Q29). When the paper is left out and this happens to a
+  note, `p[data-slot="white-ink"]` says how many notes are concerned, as quietly as the other hints
   (`export.whiteInk`, `print.whiteInk`). Only ink that is not black on the page
   already counts. The image is decoded only when the answer depends on it: white ink starts on it and none beside it turns
-  black (`white_turns_black` in `notes.rs`; for a note in memory, `factsNeedTone`, then the part of a small rendering where the
-  image is). For a binder, and in the print dialog, the notes are read only once the box is unticked.
+  black (`white_turns_black` in `notes.rs`, a JPEG small; for a note in memory, `whiteInkNeedsTone`, then the tone that comes
+  with a small rendering). It is asked **only once the box is unticked**, a note at a time (`note_white_turns_black`,
+  `api.whiteTurnsBlack(path)`), and stops at the note in hand when the box is ticked again, the notes change or the dialog
+  closes; each answer is kept for the life of the dialog (`WhiteInk`). Until all have answered nothing is said, and the
+  export or the print does not wait. Files written meanwhile are right all the same: they do not use this answer.
 - `lib/mock-export.ts` accepts `layers` and refuses another value, as Rust's serde would.
 
 ### Translations (added by package 0)
