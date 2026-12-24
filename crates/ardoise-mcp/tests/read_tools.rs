@@ -6,9 +6,12 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use ardoise_core::format::NoteFile;
+use ardoise_core::format::{BackgroundFile, NoteFile};
 use ardoise_core::library::{self, Library};
-use ardoise_core::note::{A4_LANDSCAPE, Background, Layer, Note, Origin, PageSize, Timing};
+use ardoise_core::note::{
+    A4_LANDSCAPE, Background, BackgroundImage, ImageFit, ImageRect, Layer, Note, Origin, PageSize,
+    Paper, Timing,
+};
 use ardoise_hwr::structure::{Structure, ink_boxes};
 use ardoise_hwr::{Bounds, HwrError, Language, Line, Recognition, Word};
 use ardoise_ink::{Point, Rgba, Stroke, Tool};
@@ -1047,6 +1050,64 @@ async fn render_never_exceeds_two_thousand_pixels() {
         info["region_mm"],
         json!({ "x": 10.0, "y": 40.0, "width": 50.0, "height": 30.0 })
     );
+}
+
+/// Without the background, white ink comes out as in the app's exports: black when it could be read on
+/// what it was written on, white when it hid something there.
+#[tokio::test(flavor = "current_thread")]
+async fn white_ink_goes_by_what_it_was_written_on_even_without_the_background() {
+    let session = session().await;
+    let library = Library::open(&session.harness.root).unwrap();
+    const PHOTO: &str = "66666666-6666-4666-8666-666666666661";
+    const WORKSHEET: &str = "66666666-6666-4666-8666-666666666662";
+    for (id, paper, rgba) in [
+        (PHOTO, Paper::White, [50, 60, 40, 255]),
+        (WORKSHEET, Paper::Slate, [250, 250, 250, 255]),
+    ] {
+        let mut note = make_note(id, "Fond", 8);
+        note.background.paper = paper;
+        note.background_image = Some(BackgroundImage {
+            name: "fond.png".into(),
+            pdf_page: None,
+            rect: ImageRect::fit(note.page, (4, 4), ImageFit::Stretch),
+            quarter_turns: 0,
+            opacity: 1.0,
+        });
+        // Blue ink, and white over it, wide enough to hide it.
+        note.strokes.truncate(1);
+        note.strokes[0].color = Rgba::rgb(0, 60, 200);
+        let mut white = note.strokes[0].clone();
+        (white.color, white.width) = (Rgba::WHITE, 600.0);
+        note.strokes.push(white);
+        let mut file = NoteFile::new(note);
+        let image = ardoise_render::Image {
+            width: 4,
+            height: 4,
+            pixels: rgba.repeat(16),
+        };
+        file.background = Some(BackgroundFile {
+            extension: "png".into(),
+            bytes: ardoise_render::encode_png(&image).unwrap(),
+        });
+        library.create(Path::new(""), &file).unwrap();
+    }
+    let drawn = async |note: &str, background: bool| {
+        let arguments = json!({ "note": note, "background": background });
+        let result = session.call("render_note", arguments).await;
+        image_and_info(&result).0
+    };
+    let black = |image: &ardoise_render::Image| {
+        let pixels = image.pixels.as_chunks::<4>().0;
+        pixels.iter().filter(|p| p[..3] == [0; 3]).count()
+    };
+    // Read on the photo, black on white.
+    assert_eq!(black(&drawn(PHOTO, true).await), 0);
+    assert!(black(&drawn(PHOTO, false).await) > 500);
+    // Correction fluid on the worksheet: it still hides what is under it.
+    for background in [true, false] {
+        let image = drawn(WORKSHEET, background).await;
+        assert_eq!(dark_pixels(&image), 0, "{background}");
+    }
 }
 
 #[tokio::test(flavor = "current_thread")]

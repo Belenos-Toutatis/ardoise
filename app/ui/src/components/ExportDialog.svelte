@@ -27,7 +27,7 @@
   } from '../lib/export-options';
   import { t, tn } from '../lib/i18n.svelte';
   import type { SummaryChoices, SummaryRow } from '../lib/library-logic';
-  import { factsOf, turnedBlack } from '../lib/light-ink';
+  import { WhiteInk, factsOf } from '../lib/light-ink';
   import type { ExportFacts, ExportFormat, ExportOptions, ExportSource } from '../lib/note';
   import { beginWork } from '../lib/work';
   import Modal from './Modal.svelte';
@@ -141,22 +141,21 @@
     };
   });
 
-  /** The facts of a binder's notes, read only once their paper is left out: whether their white ink comes out black. */
-  let binderFacts = $state.raw<ExportFacts[]>([]);
+  /**
+   * How many notes have white ink that comes out black: asked once the background is left out, 0 until all have answered
+   * (nothing is said meanwhile, and the export does not wait for it).
+   */
+  let turnedBlack = $state(0);
+  const white = new WhiteInk();
   $effect(() => {
-    if (!binder || options.background) return;
-    let alive = true;
-    factsOf(sources)
-      .then((read) => {
-        if (alive) binderFacts = read;
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
+    turnedBlack = 0;
+    if (options.background) return;
+    const stop = new AbortController();
+    void white.count(sources, stop.signal).then((count) => {
+      if (count !== null) turnedBlack = count;
+    });
+    return () => stop.abort();
   });
-  /** How many notes have white ink that comes out black, once the paper is left out. */
-  const whiteInk = $derived(options.background ? 0 : turnedBlack(binder ? binderFacts : (facts ?? [])));
 
   // A remembered resolution that no longer fits gives way to the largest one that does.
   $effect(() => {
@@ -385,8 +384,8 @@
         {t('export.background')}
       </label>
       <p class="muted small">{t(`export.backgroundHints.${format}`)}</p>
-      {#if whiteInk > 0}
-        <p class="muted small" role="status" data-slot="white-ink">{tn('export.whiteInk', whiteInk)}</p>
+      {#if turnedBlack > 0}
+        <p class="muted small" role="status" data-slot="white-ink">{tn('export.whiteInk', turnedBlack)}</p>
       {/if}
     </fieldset>
 

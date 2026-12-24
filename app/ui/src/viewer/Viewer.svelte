@@ -227,6 +227,7 @@
       live={viewer.live}
       {ink}
       background={viewer.paper}
+      tone={viewer.tone}
       shown={viewer.shown}
       view={viewer.view}
       label={t('viewer.canvas')}

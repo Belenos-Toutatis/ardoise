@@ -506,6 +506,27 @@ describe('viewer state: the paper of a live page', () => {
     expect(before.paper).toBe('blob:1');
   });
 
+  it('has the tone of the picture it shows, of a live page or of a note, and none otherwise', async () => {
+    const v = new ViewerState(pc().env);
+    v.handle(live(sheet()));
+    v.handle({ ...told(), tone: [12, 34, 56] });
+    expect(v.tone).toBeNull();
+    await fetched();
+    expect(v.tone).toEqual([12, 34, 56]);
+    // On the next page, plain, then back.
+    v.handle(live(plain(), false));
+    expect(v.tone).toBeNull();
+    v.handle(live(sheet(), false));
+    expect(v.tone).toEqual([12, 34, 56]);
+    // A note: its tone comes with its paper, and stays with it.
+    v.handle({ type: 'note', page: shared('n1'), background: OTHER, tone: [1, 2, 3] });
+    expect(v.tone).toEqual([1, 2, 3]);
+    v.handle({ type: 'note', page: shared('n1', [stroke(1)]) });
+    expect(v.tone).toEqual([1, 2, 3]);
+    v.handle({ type: 'note', page: shared('n1'), background: null });
+    expect(v.tone).toBeNull();
+  });
+
   it('does not touch the sheet or its strokes: the picture goes apart', async () => {
     const v = new ViewerState(pc().env);
     v.handle(live(sheet({ page: { ...snapshot('sheet').page, strokes: [stroke(100)] } })));

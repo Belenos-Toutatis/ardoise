@@ -143,6 +143,9 @@ pub struct LivePaper {
     pub key: String,
     /// The PNG. Shared, never copied: the share holds this one until the paper changes or it stops.
     pub png: Arc<[u8]>,
+    /// The mean colour of the page where that picture holds an image, which the viewers draw the ink
+    /// for; `None` without an image, or under one too faint to count.
+    pub tone: Option<[u8; 3]>,
 }
 
 /// The live session, for the share: the app implements it over its `LiveHub` (one hub

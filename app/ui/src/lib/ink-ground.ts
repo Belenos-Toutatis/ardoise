@@ -5,9 +5,10 @@
  * - The paper and, in its rectangle, the background image: a stroke goes by what is under its first point (so that it
  *   keeps its colour while it grows and wherever it goes), a text frame or an equation by what is under the centre of
  *   its box. A worksheet placed on a landscape page leaves half of it uncovered: one page holds both.
- * - An image counts as its mean colour, taken once. Rust mixes the image's own mean with the paper; here the background
- *   comes as one picture made by Rust (paper, template, texture, image), whose part under the image is averaged
- *   (`meanColor`). Near the thresholds the two may differ a little.
+ * - An image counts as its mean colour, of the part of it on the page and mixed with the paper. Rust alone works it out
+ *   (`NoteView::image_tone`): it comes with the picture of the paper (`PaperPicture`), so the screens and the files go by
+ *   the same colour. Null under an image too faint to count (its opacity times the mean alpha of that part is under one
+ *   half): the paper then decides, as without an image.
  *
  * White ink is drawn black where the page is light and it is meant to be read: chalk (the blackboard is off, a
  * worksheet covers the slate), and any ink that the note's own background shows, once that background is left out. Not
@@ -19,6 +20,14 @@ import type { Tool } from './ink';
 import type { Background, ImageRect, PageSize, Paper, Rgba } from './note';
 
 export type Rgb = readonly [number, number, number];
+
+/** The paper of a page as Rust draws it (`PaperPicture` in `notes.rs`). */
+export interface PaperPicture {
+  /** PNG data URL: paper, template, texture and background image. */
+  url: string;
+  /** The mean colour of the page where its image is; null without an image, or under one too faint to count. */
+  tone: Rgb | null;
+}
 
 /** Paper colours of `ardoise-render/src/background.rs`. */
 const PAPERS: Record<Exclude<Paper, { custom: Rgba }>, Rgb> = {
@@ -107,8 +116,9 @@ function sameImage(of: InkGround, rect: ImageRect | null, tone: Rgb | null): boo
 let last: { paper: Paper; ground: InkGround } | null = null;
 
 /**
- * A note's paper with, where its background image is (`rect`), the mean colour `tone` (`meanColor`); the paper alone
- * without an image, or until its picture is there. The live canvases ask at every frame: the same answer, not a copy.
+ * A note's paper with, where its background image is (`rect`), the mean colour `tone` (`PaperPicture.tone`); the paper
+ * alone without an image, under one that does not count, or until its picture is there. The live canvases ask at every
+ * frame: the same answer, not a copy.
  */
 export function groundOf(paper: Paper, rect: ImageRect | null = null, tone: Rgb | null = null): InkGround {
   if (last && samePaper(last.paper, paper) && sameImage(last.ground, rect, tone)) return last.ground;
@@ -165,51 +175,4 @@ export function effectiveBackground(background: Background, board: boolean): Bac
 /** The background image drawn: the page's own, or none while the blackboard is on, which hides it. */
 export function effectiveImage<T>(image: T | null | undefined, board: boolean): T | null {
   return board ? null : (image ?? null);
-}
-
-/** Side of the canvas a picture is averaged on, pixels. */
-const SAMPLE = 64;
-
-/**
- * The mean colour of a page's background `picture` where its image is (`rect`, in the units of `page`; the part of it
- * on the page); null when the image is outside the page, or the picture cannot be read (no 2D canvas, as in jsdom).
- */
-export function meanColor(picture: CanvasImageSource, page: PageSize, rect: ImageRect): Rgb | null {
-  const left = Math.max(0, rect.x);
-  const top = Math.max(0, rect.y);
-  const width = Math.min(page.width, rect.x + rect.width) - left;
-  const height = Math.min(page.height, rect.y + rect.height) - top;
-  if (typeof document === 'undefined' || !(width > 0) || !(height > 0)) return null;
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = SAMPLE;
-    canvas.height = SAMPLE;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, SAMPLE, SAMPLE);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    // The whole picture, so large that the part wanted covers the canvas.
-    const [across, down] = [SAMPLE / width, SAMPLE / height];
-    ctx.drawImage(picture, -left * across, -top * down, page.width * across, page.height * down);
-    const { data } = ctx.getImageData(0, 0, SAMPLE, SAMPLE);
-    const sum = [0, 0, 0];
-    for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c += 1) sum[c] += data[i + c];
-    const mean = (c: number) => Math.round(sum[c] / (SAMPLE * SAMPLE));
-    return [mean(0), mean(1), mean(2)];
-  } catch {
-    return null;
-  }
-}
-
-/** `meanColor` of the picture at `url` (the editor's rendered background, which an SVG image shows); null when it cannot be read. */
-export function pictureTone(url: string, page: PageSize, rect: ImageRect): Promise<Rgb | null> {
-  if (typeof Image === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const image = new Image();
-    image.onload = () => resolve(meanColor(image, page, rect));
-    image.onerror = () => resolve(null);
-    image.src = url;
-  });
 }

@@ -9,6 +9,7 @@ import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api';
 import { instantiateInk, type Ink } from '../../lib/ink';
+import type { PaperPicture, Rgb } from '../../lib/ink-ground';
 import type { LiveSnapshot, LiveViewState } from '../../lib/live';
 import { FakeContext } from '../../lib/live-fake-canvas';
 import { LiveState } from '../../lib/live-state.svelte';
@@ -22,8 +23,10 @@ let frames: FrameRequestCallback[] = [];
 const PAGE = { width: 20000, height: 10000 };
 const IMAGE: BackgroundImage = { name: 'fiche.pdf', pdfPage: 1, rect: { x: 0, y: 0, width: 20000, height: 10000 }, quarterTurns: 0, opacity: 1 };
 const BLACK = { r: 0, g: 0, b: 0, a: 255 };
-const PICTURE = 'data:image/png;base64,QUJD';
-const PLAIN = 'data:image/png;base64,REVG';
+/** The picture of a paper with an image, which makes this of the ink. */
+const pictureOf = (tone: Rgb | null): PaperPicture => ({ url: 'data:image/png;base64,QUJD', tone });
+const PICTURE = pictureOf([248, 248, 248]);
+const PLAIN: PaperPicture = { url: 'data:image/png;base64,REVG', tone: null };
 
 class FakeImage {
   onload: (() => void) | null = null;
@@ -183,11 +186,6 @@ describe('live canvas: what it says of the page', () => {
         return ctx as unknown as RenderingContext;
       });
       vi.spyOn(api, 'renderBackground').mockResolvedValue(PLAIN);
-      FakeContext.pixel = [248, 248, 248];
-    });
-
-    afterEach(() => {
-      FakeContext.pixel = null;
     });
 
     /** The colours of every drawing of the two strokes since `change`, one pair per frame. */
@@ -204,7 +202,7 @@ describe('live canvas: what it says of the page', () => {
       live.receive({ events: [{ type: 'view', view: { zoom: 1, x: 10000, y: 5000, board, laser: false } }], sentAt: 0 });
 
     it('is black for the chalk on a worksheet, white in its slate margins, on a dark photo and on the blackboard', async () => {
-      vi.spyOn(api, 'livePageBackground').mockResolvedValue(PICTURE);
+      const session = vi.spyOn(api, 'livePageBackground').mockResolvedValue(PICTURE);
       const live = new LiveState();
       const view = viewOf(live);
       live.initial(sheet('k1'));
@@ -214,10 +212,13 @@ describe('live canvas: what it says of the page', () => {
       // The page's own paper, white, under the same worksheet.
       expect(await inkAfter(() => show(live, sheet('k1', 'white')))).toEqual([BLACK_INK, BLACK_INK]);
       // A photo of a sheet, grey; then another picture in the same place: a dark photo.
-      FakeContext.pixel = [180, 180, 180];
+      session.mockResolvedValue(pictureOf([180, 180, 180]));
       expect(await inkAfter(() => show(live, sheet('k2')))).toEqual([WHITE_INK, BLACK_INK]);
-      FakeContext.pixel = [60, 50, 70];
+      session.mockResolvedValue(pictureOf([60, 50, 70]));
       expect(await inkAfter(() => show(live, sheet('k3', 'white')))).toEqual([BLACK_INK, WHITE_INK]);
+      // A photo too faint to count: the white paper everywhere.
+      session.mockResolvedValue(pictureOf(null));
+      expect(await inkAfter(() => show(live, sheet('k3', 'white', { ...WORKSHEET, opacity: 0.3 })))).toEqual([BLACK_INK, BLACK_INK]);
     });
 
     it('does not flash while the same image is drawn again: moved, paler, or shown again after the blackboard', async () => {
@@ -307,7 +308,7 @@ describe('live canvas: its own way to render the paper', () => {
   it('uses `paper` for every page, with the page, the effective background and the width', async () => {
     const session = vi.spyOn(api, 'livePageBackground').mockResolvedValue(PICTURE);
     const plain = vi.spyOn(api, 'renderBackground').mockResolvedValue(PLAIN);
-    const paper = vi.fn<(page: PageSize, background: Background, widthPx: number) => Promise<string>>().mockResolvedValue('data:image/png;base64,Tk9X');
+    const paper = vi.fn<(page: PageSize, background: Background, widthPx: number) => Promise<PaperPicture>>().mockResolvedValue({ url: 'data:image/png;base64,Tk9X', tone: null });
     const live = new LiveState();
     live.initial(snapshot({ backgroundImage: IMAGE }, { imagePixels: { key: 'k', width: 100, height: 50 } }));
     render(live, { paper });

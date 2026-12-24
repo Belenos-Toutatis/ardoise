@@ -118,6 +118,55 @@ describe('export dialog: white ink on dark paper', () => {
     await settle();
     expect(sentence(plain)).toBeUndefined();
   });
+
+  it('asks the question about the white ink only once the background is left out, and once', async () => {
+    chalk('Liste de courses');
+    const facts = vi.spyOn(api, 'exportFacts');
+    const read = api.whiteTurnsBlack;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const ask = vi.spyOn(api, 'whiteTurnsBlack').mockImplementation(async (path) => {
+      await gate;
+      return read(path);
+    });
+    const ui = await render(['Liste de courses', 'Réunion parents']);
+    expect(facts).toHaveBeenCalledTimes(1);
+    expect(ask).not.toHaveBeenCalled();
+    const sentence = () => ui.target.querySelector('[data-slot="white-ink"]');
+    ui.background().click();
+    await settle();
+    // Not known yet: nothing is said, and the export does not wait.
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(sentence()).toBeNull();
+    expect(ui.button('Exporter…').disabled).toBe(false);
+    ui.background().click();
+    await settle();
+    ui.background().click();
+    await settle();
+    release();
+    await settle();
+    expect(sentence()).not.toBeNull();
+    expect(ask).toHaveBeenCalledTimes(2);
+    ui.background().click();
+    await settle();
+    ui.background().click();
+    await settle();
+    expect(sentence()).not.toBeNull();
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks nothing more once it is closed', async () => {
+    const release: (() => void)[] = [];
+    const ask = vi.spyOn(api, 'whiteTurnsBlack').mockImplementation(() => new Promise((resolve) => release.push(() => resolve(true))));
+    const ui = await render(['Liste de courses', 'Réunion parents']);
+    ui.background().click();
+    await settle();
+    cleanup?.();
+    cleanup = null;
+    release[0]();
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
 });
 
 const DEFAULTS = { dpi: 150, background: true, quality: 90, pdfPage: 'actual' };

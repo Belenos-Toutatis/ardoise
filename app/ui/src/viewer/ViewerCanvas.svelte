@@ -7,7 +7,7 @@
    * `devicePixelRatio`), shows the paper image it is given instead of `render_background`
    * (`background`: a URL an image can load, null for plain paper, which `LiveRenderer` fills with the
    * paper colour), and paints on the next animation frame after a change. Where that image holds the page's
-   * (`LiveState.paperImage`), its mean colour is the ground of the ink written there (`lib/ink-ground.ts`).
+   * (`LiveState.paperImage`), its mean colour (`tone`) is the ground of the ink written there (`lib/ink-ground.ts`).
    * The view drawn is the PC's or this screen's own (`ViewerView`: `view.current`). The mouse wheel
    * zooms around the pointer (as in the editor), a drag with the mouse or the pen and one finger
    * move the page, two fingers pinch it (`TouchGestures`); each takes the own view.
@@ -15,11 +15,11 @@
    * `data-page` (`n/N`), `data-shown` (`live` or `note`), `data-fit` (`follow`, `page`, `width`
    * or `free`), `data-zoom` and `data-scale` (CSS pixels per page unit) of the view drawn.
    */
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { Vec } from '../lib/editor/geometry';
   import { TouchGestures, pointerKind, type TouchAction } from '../lib/gestures';
   import type { Ink } from '../lib/ink';
-  import { meanColor, type Rgb } from '../lib/ink-ground';
+  import type { Rgb } from '../lib/ink-ground';
   import { LiveRenderer, buildScene, type Ctx2D, type LiveSource, type Surface } from '../lib/live-render';
   import type { LiveState } from '../lib/live-state.svelte';
   import { DEFAULT_ASPECT, type Size } from '../lib/live-view';
@@ -30,6 +30,7 @@
     live,
     ink,
     background,
+    tone,
     shown,
     view,
     label,
@@ -38,6 +39,8 @@
     ink: Ink | null;
     /** The paper as a URL an image can load (a note's: data, a live page's: blob), or null (the paper colour only). */
     background: string | null;
+    /** What `background` makes of the ink where it holds the page's image; null: nothing, the paper decides. */
+    tone: Rgb | null;
     shown: 'live' | 'note';
     /** The view drawn (the PC's, or this screen's own) and what changes it. */
     view: ViewerView;
@@ -54,14 +57,14 @@
   let pixelRatio = $state(currentPixelRatio());
   /** The paper image once loaded. */
   let backgroundImage: HTMLImageElement | null = null;
+  /** Its mean colour where it holds the page's image. */
+  let backgroundTone: Rgb | null = null;
   /**
-   * Its mean colour where it holds the page's image, taken when it is first drawn, and the page it is for: the last one
-   * is kept until the next picture of the same page is there (its image was moved, or shown again after the blackboard).
+   * The one the ink goes by, and the page it is for: the last one is kept until the next picture of the same page is
+   * there (its image was moved, or is shown again after the blackboard).
    */
   let imageTone: Rgb | null = null;
   let imageToneFor = '';
-  /** `backgroundImage` was not measured yet. */
-  let toneWanted = false;
   /** Bumped by each paper change: only the latest image is shown. */
   let backgroundRequest = 0;
   let context: Ctx2D | null = null;
@@ -130,10 +133,7 @@
       imageTone = null;
       imageToneFor = live.noteId;
     }
-    if (backgroundImage && live.paperImage && toneWanted) {
-      imageTone = meanColor(backgroundImage, live.pageSize, live.paperImage);
-      toneWanted = false;
-    }
+    if (backgroundImage && live.paperImage) imageTone = backgroundTone;
     const startedAt = performance.now();
     const report = renderer.paint(
       context,
@@ -289,6 +289,7 @@
   // decoded; without one the paper colour shows.
   $effect(() => {
     const url = background;
+    const urlTone = untrack(() => tone);
     const request = ++backgroundRequest;
     if (backgroundImage) {
       backgroundImage = null;
@@ -299,7 +300,7 @@
     image.onload = () => {
       if (destroyed || request !== backgroundRequest) return;
       backgroundImage = image;
-      toneWanted = true;
+      backgroundTone = urlTone;
       schedule();
     };
     image.src = url;

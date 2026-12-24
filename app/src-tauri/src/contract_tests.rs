@@ -588,23 +588,46 @@ fn the_facts_of_an_export_have_the_names_of_the_interface() {
         page: ardoise_core::note::A4_PORTRAIT,
         visible_layers: 2,
         hidden_content: true,
-        white_turns_black: true,
     };
     assert_eq!(
         serde_json::to_value([Some(facts), None]).unwrap(),
         json!([
-            { "page": { "width": 21600, "height": 29700 }, "visibleLayers": 2, "hiddenContent": true,
-              "whiteTurnsBlack": true },
+            { "page": { "width": 21600, "height": 29700 }, "visibleLayers": 2, "hiddenContent": true },
             null
         ])
     );
     let source = without_tests(include_str!("notes.rs"));
     assert!(source.contains("pub async fn note_export_facts(\n    context: State<'_, AppContext>,\n    paths: Vec<String>,"));
+    assert!(source.contains("pub async fn note_white_turns_black(\n    context: State<'_, AppContext>,\n    path: String,"));
     let api = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/src/lib/api.ts");
     if let Ok(api) = std::fs::read_to_string(&api) {
         assert!(
             api.contains("('note_export_facts', { paths })"),
             "lib/api.ts sends `{{ paths }}`"
         );
+        assert!(
+            api.contains("('note_white_turns_black', { path })"),
+            "lib/api.ts sends `{{ path }}`"
+        );
     }
+}
+
+/// The paper of a page as the windows and the viewers get it (`PaperPicture` in `lib/ink-ground.ts`): its
+/// picture, and what its image makes of the ink.
+#[test]
+fn the_picture_of_a_paper_has_the_names_of_the_interface() {
+    use crate::notes::{DrawnBackground, PaperPicture};
+    let picture = |tone| {
+        PaperPicture::from(DrawnBackground {
+            png: b"png".to_vec(),
+            tone,
+        })
+    };
+    assert_eq!(
+        serde_json::to_value([picture(Some([12, 34, 56])), picture(None)]).unwrap(),
+        json!([
+            { "url": "data:image/png;base64,cG5n", "tone": [12, 34, 56] },
+            { "url": "data:image/png;base64,cG5n", "tone": null }
+        ])
+    );
 }

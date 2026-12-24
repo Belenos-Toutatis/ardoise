@@ -135,10 +135,10 @@ function turnsBlack(ground: InkGround, { tool, color, at }: Drawn): boolean {
 }
 
 /**
- * Whether what is said of the white ink depends on how light the note's image is: some of it is over the image, and none
- * beside it has the answer already (`white_turns_black` in `notes.rs`, which decodes the image only then).
+ * Whether the answer of `whiteTurnsBlack` depends on how light the note's image is: some white ink is over the image,
+ * and none beside it has the answer already (`white_turns_black` in `notes.rs`, which decodes the image only then).
  */
-export function factsNeedTone(note: Note): boolean {
+export function whiteInkNeedsTone(note: Note): boolean {
   const rect = note.backgroundImage?.rect;
   if (!rect) return false;
   const shown = drawnOf(note).filter(isShown(note));
@@ -148,18 +148,25 @@ export function factsNeedTone(note: Note): boolean {
 }
 
 /**
- * What `api.exportFacts` tells of a note of the library, for a note in memory (`export_facts_of` in Rust). `tone`: the
- * mean colour of the page where its image is (`factsNeedTone`); without it, the image counts for nothing.
+ * Whether some of what an export draws of `note` is white on its page and comes out black without its background: what
+ * `api.whiteTurnsBlack` tells of a note of the library. `tone`: the mean colour of the page where its image is
+ * (`PaperPicture.tone`), which `whiteInkNeedsTone` asks for; without it, the image counts for nothing.
  */
-export function exportFacts(note: Note, tone: Rgb | null = null): ExportFacts {
+export function whiteTurnsBlack(note: Note, tone: Rgb | null = null): boolean {
+  const ground = groundOf(note.background.paper, note.backgroundImage?.rect, tone);
+  return drawnOf(note)
+    .filter(isShown(note))
+    .some((one) => turnsBlack(ground, one));
+}
+
+/** What `api.exportFacts` tells of a note of the library, for a note in memory (`export_facts_of` in Rust). */
+export function exportFacts(note: Note): ExportFacts {
   const drawn = drawnOf(note);
   const shown = drawn.filter(isShown(note));
-  const ground = groundOf(note.background.paper, note.backgroundImage?.rect, tone);
   return {
     page: note.page,
     visibleLayers: new Set(shown.map(({ layer }) => layer)).size,
     hiddenContent: shown.length < drawn.length,
-    whiteTurnsBlack: shown.some((one) => turnsBlack(ground, one)),
   };
 }
 

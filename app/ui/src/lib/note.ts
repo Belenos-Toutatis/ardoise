@@ -392,8 +392,6 @@ export interface ExportFacts {
   visibleLayers: number;
   /** A hidden layer holds such content: the export leaves it out. */
   hiddenContent: boolean;
-  /** Some of what the export draws is white on the page and comes out black without its paper. */
-  whiteTurnsBlack: boolean;
 }
 
 export interface ExportOptions {

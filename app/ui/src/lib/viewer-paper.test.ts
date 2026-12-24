@@ -91,7 +91,7 @@ describe('the picture of the paper', () => {
 
     f.last().answer(PNG());
     await settle();
-    expect(f.shown).toEqual([{ key: 'k1', url: 'blob:picture-1' }]);
+    expect(f.shown).toEqual([{ key: 'k1', url: 'blob:picture-1', tone: null }]);
     expect(f.timers.size).toBe(0);
   });
 
@@ -118,7 +118,7 @@ describe('the picture of the paper', () => {
     expect(f.revoked).toEqual([]);
     f.last().answer(PNG());
     await settle();
-    expect(f.shown.at(-1)).toEqual({ key: 'k1', url: 'blob:picture-2' });
+    expect(f.shown.at(-1)).toEqual({ key: 'k1', url: 'blob:picture-2', tone: null });
     // The new one is given before the old one's URL goes.
     expect(f.revoked).toEqual(['blob:picture-1']);
   });
@@ -138,7 +138,7 @@ describe('the picture of the paper', () => {
     expect(f.shown).toEqual([]);
     f.last().answer(PNG());
     await settle();
-    expect(f.shown).toEqual([{ key: 'k2', url: 'blob:picture-1' }]);
+    expect(f.shown).toEqual([{ key: 'k2', url: 'blob:picture-1', tone: null }]);
     expect(f.retries()).toEqual([]);
   });
 
@@ -152,7 +152,7 @@ describe('the picture of the paper', () => {
     f.loader.want('k1', 'v1');
     expect(second.aborted()).toBe(true);
     expect(f.fetches).toHaveLength(2);
-    expect(f.shown).toEqual([{ key: 'k1', url: 'blob:picture-1' }]);
+    expect(f.shown).toEqual([{ key: 'k1', url: 'blob:picture-1', tone: null }]);
   });
 
   it('tries again a few times after a failure, then waits to be told', async () => {
@@ -184,7 +184,7 @@ describe('the picture of the paper', () => {
     expect(f.fetches).toHaveLength(count + 1);
     f.last().answer(PNG());
     await settle();
-    expect(f.shown).toEqual([{ key: 'k1', url: 'blob:picture-1' }]);
+    expect(f.shown).toEqual([{ key: 'k1', url: 'blob:picture-1', tone: null }]);
   });
 
   it('goes on after a retry succeeds, and forgets the retries when the key changes', async () => {

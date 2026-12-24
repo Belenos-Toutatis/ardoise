@@ -67,7 +67,7 @@
   import { onLayer } from '../../lib/editor/hit';
   import { PenPresence, TouchGestures, inkPressure, pointerKind, type PointerKind, type TouchAction } from '../../lib/gestures';
   import type { Ink, InkPoint } from '../../lib/ink';
-  import { effectiveBackground, effectiveImage, groundOf, meanColor, zoneAt, type Rgb } from '../../lib/ink-ground';
+  import { effectiveBackground, effectiveImage, groundOf, zoneAt, type PaperPicture, type Rgb } from '../../lib/ink-ground';
   import { wallClock, type LatencyRecorder, type PendingSample } from '../../lib/latency';
   import type { ComputerSample, LiveViewState } from '../../lib/live';
   import type { LiveComputer } from '../../lib/live-computer';
@@ -178,11 +178,11 @@
      */
     interactive?: boolean;
     /**
-     * Renders the paper (PNG data URL) of `page` with `background`, `widthPx` wide. Default: `live_page_background`
+     * Renders the paper of `page` with `background`, `widthPx` wide. Default: `live_page_background`
      * for a page with an image, else `render_background`. The editor's projection window passes
      * `api.renderBackground` with the editor's staged pixels.
      */
-    paper?: (page: PageSize, background: Background, widthPx: number) => Promise<string>;
+    paper?: (page: PageSize, background: Background, widthPx: number) => Promise<PaperPicture>;
   } = $props();
 
   /** jsdom (tests) has no layout: a nominal size. */
@@ -199,14 +199,12 @@
   /** The rendered paper once loaded, and what it was rendered for. */
   let backgroundImage: HTMLImageElement | null = null;
   /**
-   * The mean colour of the paper's picture where the page's image is, and which image it was taken from (the note and
-   * the key of its pixels); null: the ink goes by the paper's colour everywhere. The same image drawn again (moved,
-   * another opacity, shown again after the blackboard) keeps it until its new picture is there.
+   * The mean colour of the paper's picture where the page's image is, and which image it is of (the note and the key of
+   * its pixels); null: the ink goes by the paper's colour everywhere. The same image drawn again (moved, another
+   * opacity, shown again after the blackboard) keeps it until its new picture is there.
    */
   let imageTone: Rgb | null = null;
   let imageToneFor = '';
-  /** The picture on its way is the first of its paper: its tone is to be taken. */
-  let toneWanted = false;
   let backgroundFor = '';
   /** The picture of the current paper is drawn (`data-paper-ready`); false from a change of paper until its picture shows. */
   let paperReady = $state(false);
@@ -503,7 +501,6 @@
         imageTone = null;
         imageToneFor = imageKey;
       }
-      toneWanted = sheetImage !== null;
       paperReady = false;
       schedule();
     }
@@ -516,15 +513,14 @@
         ? api.livePageBackground(live.pageIndex, page, background, widthPx)
         : api.renderBackground(page, background, widthPx);
     rendered
-      .then((url) => {
+      .then(({ url, tone }) => {
         if (!current() || typeof Image === 'undefined') return;
         const image = new Image();
         const show = () => {
           if (!current()) return;
           backgroundImage = image;
-          // Once per paper: the same picture at another size has the same colours.
-          if (sheetImage && toneWanted) imageTone = meanColor(image, page, sheetImage.rect);
-          toneWanted = false;
+          // The slate of the blackboard leaves the tone of the image it hides, which shows again after it.
+          if (sheetImage) imageTone = tone;
           paperReady = true;
           schedule();
         };

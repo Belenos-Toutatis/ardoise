@@ -275,8 +275,8 @@ export interface SceneOptions {
   aspect: number;
   backgroundImage: CanvasImageSource | null;
   /**
-   * Where `backgroundImage` shows the page's image, and its mean colour there (`meanColor`): the ground of the ink in that
-   * rectangle. Without either, the paper everywhere.
+   * Where `backgroundImage` shows the page's image, and its mean colour there (`PaperPicture.tone`): the ground of the ink
+   * in that rectangle. Without either, the paper everywhere.
    */
   imageRect?: ImageRect | null;
   imageTone?: Rgb | null;

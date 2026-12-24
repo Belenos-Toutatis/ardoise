@@ -19,6 +19,7 @@
  * - `view`: this screen's own view of the sheet (whole page, width, zoom, move; `ViewerView`),
  *   which survives the sheets replaced above and goes when the sheet goes (waiting, ended, code).
  */
+import type { Rgb } from './ink-ground';
 import type { LiveBatch, LiveEvent, LivePoint, LiveSnapshot } from './live';
 import { DEFAULT_STYLE, LiveState } from './live-state.svelte';
 import type { Note, PageSize, Stroke } from './note';
@@ -83,6 +84,8 @@ export class ViewerState {
   paused = $state(false);
   /** The paper of the note, a PNG data URL; null for plain paper (and in live mode). */
   background = $state<string | null>(null);
+  /** What that paper makes of the ink where it holds the note's image (`PaperPicture.tone`). */
+  private noteTone = $state.raw<Rgb | null>(null);
   /** The last picture fetched of the paper of a live page. */
   private livePaper = $state.raw<LoadedPaper | null>(null);
   private readonly papers: PaperLoader;
@@ -105,8 +108,19 @@ export class ViewerState {
   get paper(): string | null {
     if (this.screen === 'note') return this.background;
     if (this.screen !== 'live') return null;
+    return this.livePaperShown?.url ?? null;
+  }
+
+  /** What that paper makes of the ink where it holds the page's image; null: nothing. */
+  get tone(): Rgb | null {
+    if (this.screen === 'note') return this.noteTone;
+    return this.screen === 'live' ? (this.livePaperShown?.tone ?? null) : null;
+  }
+
+  /** The picture in hand, when the live page asks for it. */
+  private get livePaperShown(): LoadedPaper | null {
     const paper = this.livePaper;
-    return paper && paper.key === this.live.paperKey ? paper.url : null;
+    return paper && paper.key === this.live.paperKey ? paper : null;
   }
 
   /** The code was accepted: the form goes, the stream comes next (a `401` brings the form back). */
@@ -158,12 +172,12 @@ export class ViewerState {
         this.liveBatch(message.batch, message.reset);
         break;
       case 'livePaper':
-        this.papers.want(message.key, message.version);
+        this.papers.want(message.key, message.version, message.tone ?? null);
         break;
       case 'note':
         // Without `background`, the paper is the one already shown (the server sends its
         // picture, which can be large, only when it changes).
-        this.setNote(message.page, 'background' in message ? (message.background ?? null) : undefined);
+        this.setNote(message.page, 'background' in message ? { url: message.background ?? null, tone: message.tone ?? null } : undefined);
         break;
       case 'noteStrokes':
         this.appendStrokes(message.strokes);
@@ -198,6 +212,7 @@ export class ViewerState {
     this.live.close();
     this.live = new LiveState();
     this.background = null;
+    this.noteTone = null;
     this.view.reset();
   }
 
@@ -216,17 +231,20 @@ export class ViewerState {
     fresh.receive({ ...batch, events: rest });
     this.live = fresh;
     this.background = null;
+    this.noteTone = null;
     this.screen = 'live';
   }
 
-  /** `background` undefined: the paper of the note shown stays. */
-  private setNote(shared: SharedPage, background: string | null | undefined): void {
-    const keep = background === undefined && this.screen === 'note' ? this.background : null;
+  /** `paper` undefined: the paper of the note shown stays. */
+  private setNote(shared: SharedPage, paper: { url: string | null; tone: Rgb | null } | undefined): void {
+    const kept = this.screen === 'note' ? { url: this.background, tone: this.noteTone } : { url: null, tone: null };
+    const { url, tone } = paper ?? kept;
     this.live.close();
     const fresh = new LiveState();
     fresh.initial(noteSnapshot(shared));
     this.live = fresh;
-    this.background = background === undefined ? keep : background;
+    this.background = url;
+    this.noteTone = tone;
     this.screen = 'note';
   }
 

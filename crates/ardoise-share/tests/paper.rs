@@ -35,6 +35,7 @@ fn paper(key: &str, png: &Arc<[u8]>) -> Option<LivePaper> {
     Some(LivePaper {
         key: key.to_owned(),
         png: Arc::clone(png),
+        tone: None,
     })
 }
 

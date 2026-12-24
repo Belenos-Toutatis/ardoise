@@ -22,8 +22,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use ardoise_core::note::{Background, BackgroundImage, ImageRect, PageSize, Paper as PaperColour};
 use ardoise_share::LivePaper;
 
+use super::draw_paper;
 use super::page::{Paper, is_plain_paper};
-use super::render_paper_png;
 use crate::live::LiveHub;
 use crate::live::model::LiveSnapshot;
 
@@ -57,7 +57,8 @@ fn effective_image(snapshot: &LiveSnapshot) -> Option<(&BackgroundImage, Option<
 }
 
 /// Where the picture of the paper ([`paper_key`]) holds an image, if it does: there, the viewers
-/// draw the ink for what it shows, not for the paper's colour (`lib/ink-ground.ts`).
+/// draw the ink for what it shows (`tone` of that picture), not for the paper's colour, unless the
+/// picture says that the image does not count (`lib/ink-ground.ts`).
 pub fn paper_image(snapshot: &LiveSnapshot) -> Option<ImageRect> {
     effective_image(snapshot).map(|(image, _)| image.rect)
 }
@@ -148,13 +149,22 @@ struct Work {
     working: bool,
 }
 
+/// A picture made.
+#[derive(Clone)]
+struct Kept {
+    /// The PNG file. Shared with the share, which holds the one in use.
+    png: Arc<[u8]>,
+    /// What its image makes of the ink (`LivePaper::tone`).
+    tone: Option<[u8; 3]>,
+}
+
 /// The paper the viewers need, watched from the batches and made apart from them.
 pub struct LivePapers {
     hub: Arc<LiveHub>,
     /// Never held while rendering.
     work: Mutex<Work>,
-    /// PNG files. Only the thread takes it. Shared with the share, which holds the one in use.
-    pictures: Mutex<Vec<(Paper, Arc<[u8]>)>>,
+    /// Only the thread takes it.
+    pictures: Mutex<Vec<(Paper, Kept)>>,
     deliver: OnceLock<Deliver>,
     #[cfg(test)]
     renders: std::sync::atomic::AtomicUsize,
@@ -287,18 +297,21 @@ impl LivePapers {
                 self.renders
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let pixels = source.as_ref().and_then(|(_, pixels)| pixels.picture());
-                let Some(png) = render_paper_png(&paper, pixels.as_deref()) else {
+                let Some(drawn) = draw_paper(&paper, pixels.as_deref()) else {
                     return Made::Picture(None);
                 };
-                (paper, Arc::from(png))
+                let png = Arc::from(drawn.png);
+                let tone = drawn.tone;
+                (paper, Kept { png, tone })
             }
         };
-        let png = Arc::clone(&entry.1);
+        let Kept { png, tone } = entry.1.clone();
         pictures.insert(0, entry);
         pictures.truncate(PICTURES_KEPT);
         Made::Picture(Some(LivePaper {
             key: sheet.key.clone(),
             png,
+            tone,
         }))
     }
 

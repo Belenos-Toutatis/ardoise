@@ -5,11 +5,12 @@
 // under it is white (`lib/ink-ground.ts`), the page's image included.
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { api } from '../../lib/api';
 import { setBackgroundImage } from '../../lib/editor/image';
 import { DEFAULT_TOOLS, docFromNote, type Doc } from '../../lib/editor/state';
 import { hline, note } from '../../lib/editor/test-fixtures';
 import { instantiateInk, type Ink, type Tool } from '../../lib/ink';
-import { FakeContext } from '../../lib/live-fake-canvas';
+import type { Rgb } from '../../lib/ink-ground';
 import type { BackgroundImage, Paper, Rgba } from '../../lib/note';
 import Canvas from './Canvas.svelte';
 import CanvasHarness from './CanvasHarness.svelte';
@@ -25,6 +26,7 @@ let cleanup: (() => void) | null = null;
 afterEach(() => {
   cleanup?.();
   cleanup = null;
+  vi.restoreAllMocks();
 });
 
 const WHITE = { r: 255, g: 255, b: 255, a: 255 };
@@ -51,11 +53,9 @@ async function render(tool: Tool, paper: Paper = 'white', extra: { color?: Rgba;
   return { path: paths[0], fills: () => paths.map((path) => path.getAttribute('fill')), screened: () => paths.map((path) => path.classList.contains('screened')) };
 }
 
-class LoadedImage {
-  onload: (() => void) | null = null;
-  set src(_: string) {
-    queueMicrotask(() => this.onload?.());
-  }
+/** The background comes from Rust with this tone: what its image makes of the ink. */
+function toned(tone: Rgb | null) {
+  return vi.spyOn(api, 'renderBackground').mockResolvedValue({ url: 'data:image/png;base64,QUJD', tone });
 }
 
 describe('the canvas draws the tools like the exports', () => {
@@ -93,11 +93,9 @@ describe('the canvas draws the tools like the exports', () => {
   });
 
   it('goes by the image where it is and by the paper beside it: a worksheet over slate, a dark photo on a white page', async () => {
-    vi.stubGlobal('Image', LoadedImage);
-    const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => new FakeContext() as unknown as RenderingContext);
     const [white, black] = ['rgba(255, 255, 255, 1.000)', 'rgba(0, 0, 0, 1.000)'];
-    const look = async (pixel: [number, number, number], ...args: Parameters<typeof render>) => {
-      FakeContext.pixel = pixel;
+    const look = async (tone: Rgb | null, ...args: Parameters<typeof render>) => {
+      toned(tone);
       const drawn = await render(...args);
       // The image's colour counts once its picture is there.
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -105,25 +103,20 @@ describe('the canvas draws the tools like the exports', () => {
       cleanup?.();
       return drawn;
     };
-    try {
-      for (const grey of [250, 180]) {
-        expect((await look([grey, grey, grey], 'chalk', 'slate', { color: WHITE, image: true })).fills()).toEqual([white, black]);
-        expect((await look([grey, grey, grey], 'highlighter', 'slate', { image: true })).screened()).toEqual([true, false]);
-        // A white ballpoint hides something there.
-        expect((await look([grey, grey, grey], 'ballpoint', 'slate', { color: WHITE, image: true })).fills()).toEqual([white, white]);
-      }
-      expect((await look([70, 60, 90], 'chalk', 'white', { color: WHITE, image: true })).fills()).toEqual([black, white]);
-      expect((await look([70, 60, 90], 'highlighter', 'white', { image: true })).screened()).toEqual([false, true]);
-    } finally {
-      FakeContext.pixel = null;
-      spy.mockRestore();
-      vi.unstubAllGlobals();
+    for (const grey of [250, 180]) {
+      expect((await look([grey, grey, grey], 'chalk', 'slate', { color: WHITE, image: true })).fills()).toEqual([white, black]);
+      expect((await look([grey, grey, grey], 'highlighter', 'slate', { image: true })).screened()).toEqual([true, false]);
+      // A white ballpoint hides something there.
+      expect((await look([grey, grey, grey], 'ballpoint', 'slate', { color: WHITE, image: true })).fills()).toEqual([white, white]);
     }
+    expect((await look([70, 60, 90], 'chalk', 'white', { color: WHITE, image: true })).fills()).toEqual([black, white]);
+    expect((await look([70, 60, 90], 'highlighter', 'white', { image: true })).screened()).toEqual([false, true]);
+    // An image too faint to count, or without its pixels: the paper everywhere, kraft here.
+    expect((await look(null, 'chalk', 'kraft', { color: WHITE, image: true })).fills()).toEqual([white, white]);
+    expect((await look([190, 190, 190], 'chalk', 'kraft', { color: WHITE, image: true })).fills()).toEqual([white, black]);
   });
 
-  it('looks at the image again when it is moved, made paler or on a page of another size', async () => {
-    vi.stubGlobal('Image', LoadedImage);
-    const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => new FakeContext() as unknown as RenderingContext);
+  it('goes by the image as it is now when it is moved, made paler or on a page of another size', async () => {
     const chalk = { ...hline(9000, 13000, 3000), tool: 'chalk' as const, color: WHITE };
     let doc = setBackgroundImage(docFromNote(note([chalk])), IMAGE, { key: 'k1', width: 40, height: 20 });
     const target = document.createElement('div');
@@ -133,8 +126,8 @@ describe('the canvas draws the tools like the exports', () => {
       unmount(component);
       target.remove();
     };
-    const turnsTo = async (change: (from: Doc) => Doc, pixel: [number, number, number], fill: string) => {
-      FakeContext.pixel = pixel;
+    const turnsTo = async (change: (from: Doc) => Doc, tone: Rgb | null, fill: string) => {
+      toned(tone);
       doc = change(doc);
       component.show(doc);
       await vi.waitFor(() => expect(target.querySelector('path[data-stroke]')?.getAttribute('fill')).toBe(fill));
@@ -142,16 +135,13 @@ describe('the canvas draws the tools like the exports', () => {
     const [white, black] = ['rgba(255, 255, 255, 1.000)', 'rgba(0, 0, 0, 1.000)'];
     const image = (from: Doc) => from.note.backgroundImage!;
     const withNote = (from: Doc, extra: Partial<Doc['note']>): Doc => ({ ...from, note: { ...from.note, ...extra } });
-    try {
-      await turnsTo((from) => from, [60, 50, 70], white);
-      await turnsTo((from) => withNote(from, { backgroundImage: { ...image(from), rect: { ...IMAGE.rect, x: 7000 } } }), [250, 250, 250], black);
-      await turnsTo((from) => withNote(from, { backgroundImage: { ...image(from), opacity: 0.5 } }), [60, 50, 70], white);
-      // The page alone: the image is at the same place in it, but another part of its picture.
-      await turnsTo((from) => withNote(from, { page: { width: 29700, height: 29700 } }), [250, 250, 250], black);
-    } finally {
-      FakeContext.pixel = null;
-      spy.mockRestore();
-      vi.unstubAllGlobals();
-    }
+    await turnsTo((from) => from, [60, 50, 70], white);
+    await turnsTo((from) => withNote(from, { backgroundImage: { ...image(from), rect: { ...IMAGE.rect, x: 7000 } } }), [250, 250, 250], black);
+    await turnsTo((from) => withNote(from, { backgroundImage: { ...image(from), opacity: 0.6 } }), [60, 50, 70], white);
+    // Too faint to count: the white paper.
+    await turnsTo((from) => withNote(from, { backgroundImage: { ...image(from), opacity: 0.4 } }), null, black);
+    await turnsTo((from) => withNote(from, { backgroundImage: { ...image(from), opacity: 1 } }), [60, 50, 70], white);
+    // The page alone: the image is at the same place, but another part of it is on the page.
+    await turnsTo((from) => withNote(from, { page: { width: 29700, height: 29700 } }), [250, 250, 250], black);
   });
 });

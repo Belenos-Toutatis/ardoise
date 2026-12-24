@@ -76,22 +76,34 @@ fn note(paper: Paper, strokes: Vec<Stroke>) -> Note {
     }
 }
 
-/// `note` with an image of one colour over `rect`.
-fn covered(mut note: Note, rgba: [u8; 4], rect: ImageRect, opacity: f32) -> (Note, Picture) {
+/// `note` with an image placed so.
+fn placed(mut note: Note, rect: ImageRect, quarter_turns: u8, opacity: f32) -> Note {
     note.background_image = Some(BackgroundImage {
         name: "fiche.png".into(),
         pdf_page: None,
         rect,
-        quarter_turns: 0,
+        quarter_turns,
         opacity,
     });
+    note
+}
+
+/// A 40 × 20 image, `rgba` telling the colour of each pixel.
+fn pixels(rgba: impl Fn((u32, u32)) -> [u8; 4]) -> Picture {
     let image = Image {
         width: 40,
         height: 20,
-        pixels: rgba.repeat(40 * 20),
+        pixels: (0..20)
+            .flat_map(|y| (0..40).map(move |x| (x, y)))
+            .flat_map(rgba)
+            .collect(),
     };
-    let picture = Picture::decode(encode_png(&image).unwrap()).unwrap();
-    (note, picture)
+    Picture::decode(encode_png(&image).unwrap()).unwrap()
+}
+
+/// `note` with an image of one colour over `rect`.
+fn covered(note: Note, rgba: [u8; 4], rect: ImageRect, opacity: f32) -> (Note, Picture) {
+    (placed(note, rect, 0, opacity), pixels(|_| rgba))
 }
 
 /// The darkest colour in the middle of the line on a rendered page: the ink's when it is black,
@@ -527,11 +539,203 @@ fn a_faint_or_transparent_image_leaves_the_ink_to_the_paper() {
     assert_eq!(on(Paper::Slate, sheet, 1.0), (false, true));
     // A faint sheet, a drawing on a transparent page: still a blackboard.
     assert_eq!(on(Paper::Slate, sheet, 0.2), (true, false));
+    assert_eq!(on(Paper::Slate, sheet, 0.4), (true, false));
     assert_eq!(on(Paper::Slate, [255, 255, 255, 30], 1.0), (true, false));
-    // Neither light nor dark.
-    assert_eq!(on(Paper::Slate, sheet, 0.4), (false, false));
+    // Half there, it counts; its opacity and its transparency together do not make a half.
+    assert_eq!(on(Paper::Slate, sheet, 0.5), (false, true));
+    assert_eq!(on(Paper::Slate, [255, 255, 255, 178], 0.7), (true, false));
     // Invisible: as if there were none.
     assert_eq!(on(Paper::White, [0, 0, 0, 255], 0.0), (false, true));
+}
+
+/// Kraft paper is not light, though an image as grey as it is: where an image hardly shows, white ink
+/// goes by the kraft, and stays white.
+#[test]
+fn on_kraft_an_image_that_hardly_shows_does_not_change_the_white_ink() {
+    let clear = [0, 0, 0, 0];
+    let sheet = [255, 255, 255, 255];
+    // A drawing in black lines on a transparent page.
+    let drawing = |(x, _): (u32, u32)| if x % 10 == 0 { [0, 0, 0, 255] } else { clear };
+    let flat = |rgba: [u8; 4]| move |_: (u32, u32)| rgba;
+    // Whether something of the image is seen, and whether the ink goes by it.
+    for (name, picture, opacity, seen, counts) in [
+        ("opacity 0", pixels(flat(sheet)), 0.0, false, false),
+        ("faint", pixels(flat(sheet)), 0.3, true, false),
+        ("transparent", pixels(flat(clear)), 1.0, false, false),
+        ("a drawing", pixels(drawing), 1.0, true, false),
+        ("a sheet", pixels(flat(sheet)), 1.0, true, true),
+    ] {
+        for tool in [Tool::Chalk, Tool::Ballpoint] {
+            let n = note(Paper::Kraft, vec![line(tool, Rgba::WHITE)]);
+            let n = placed(n, WHOLE_PAGE, 0, opacity);
+            let view = NoteView::new(&n, Some(&picture));
+            assert_eq!(view.shows_image(), seen, "{name}");
+            assert_eq!(view.image_tone().is_some(), counts, "{name}");
+            // Chalk is black on the sheet, white ballpoint hides there.
+            let black = counts && tool == Tool::Chalk;
+            assert_eq!(svg_ink(view, true) == BLACK, black, "{name} {tool:?}");
+            // Without the kraft it could not be read; on the sheet it was not there to be read.
+            let black = !counts || tool == Tool::Chalk;
+            assert_eq!(svg_ink(view, false) == BLACK, black, "{name} {tool:?}");
+        }
+        // An image described without its pixels is no image either.
+        let n = note(Paper::Kraft, vec![line(Tool::Chalk, Rgba::WHITE)]);
+        let n = placed(n, WHOLE_PAGE, 0, opacity);
+        assert_eq!(NoteView::from(&n).image_tone(), None);
+        assert_eq!(svg_ink((&n).into(), true), WHITE);
+    }
+}
+
+/// An image cropped by the page counts for what is seen of it, whichever way it is turned.
+#[test]
+fn only_the_part_of_the_image_on_the_page_counts() {
+    // White on the left, black on the right.
+    let halves = pixels(|(x, _)| {
+        let v = if x < 20 { 255 } else { 0 };
+        [v, v, v, 255]
+    });
+    let chalk = || note(Paper::White, vec![line(Tool::Chalk, Rgba::WHITE)]);
+    // The whole image: grey, neither light nor dark.
+    let n = placed(chalk(), WHOLE_PAGE, 0, 1.0);
+    assert_eq!(
+        NoteView::new(&n, Some(&halves)).image_tone(),
+        Some([128; 3])
+    );
+    let (width, height) = (WHOLE_PAGE.width, WHOLE_PAGE.height);
+    for quarter_turns in 0..4 {
+        // Twice as long as the page the way the halves follow each other: one of them is on it. A
+        // turn clockwise brings the left side to the top, then to the right, then to the bottom.
+        let (light, dark) = match quarter_turns {
+            0 => ((0.0, 0.0), (-width, 0.0)),
+            1 => ((0.0, 0.0), (0.0, -height)),
+            2 => ((-width, 0.0), (0.0, 0.0)),
+            _ => ((0.0, -height), (0.0, 0.0)),
+        };
+        let upright = quarter_turns % 2 == 0;
+        for ((x, y), tone, black) in [(light, 255, true), (dark, 0, false)] {
+            let rect = ImageRect {
+                x,
+                y,
+                width: if upright { 2.0 * width } else { width },
+                height: if upright { height } else { 2.0 * height },
+            };
+            let n = placed(chalk(), rect, quarter_turns, 1.0);
+            let view = NoteView::new(&n, Some(&halves));
+            assert_eq!(
+                view.image_tone(),
+                Some([tone; 3]),
+                "{quarter_turns} {rect:?}"
+            );
+            let expected = if black { BLACK } else { WHITE };
+            assert_eq!(svg_ink(view, true), expected, "{quarter_turns} {rect:?}");
+            assert_eq!(pdf_ink(view, true), expected, "{quarter_turns} {rect:?}");
+        }
+    }
+}
+
+/// The mean told is that of what is drawn, whatever the image, its placement and the paper.
+#[test]
+fn the_tone_of_an_image_is_the_mean_of_what_is_drawn() {
+    let picture = pixels(|(x, y)| [6 * x as u8, 12 * y as u8, 200, 255 - 3 * x as u8]);
+    let rect = |x, y, width, height| ImageRect {
+        x,
+        y,
+        width,
+        height,
+    };
+    for paper in [Paper::White, Paper::Kraft, Paper::Slate] {
+        for quarter_turns in 0..4 {
+            for (rect, opacity) in [
+                (WHOLE_PAGE, 1.0),
+                (rect(1000.0, 500.0, 2000.0, 1000.0), 0.9),
+                (rect(-1000.0, -600.0, 3000.0, 1600.0), 1.0),
+                (rect(2000.0, 1000.0, 6000.0, 4000.0), 1.0),
+                (rect(-4000.0, -3000.0, 12_000.0, 9000.0), 0.8),
+            ] {
+                let n = placed(note(paper, vec![]), rect, quarter_turns, opacity);
+                let view = NoteView::new(&n, Some(&picture));
+                let options = RenderOptions {
+                    scale: SCALE,
+                    background: true,
+                };
+                let drawn = render_note(view, &options).unwrap();
+                let mut sums = [0u32; 3];
+                let mut count = 0;
+                for y in 0..drawn.height {
+                    for x in 0..drawn.width {
+                        let at = [(x as f32 + 0.5) / SCALE, (y as f32 + 0.5) / SCALE];
+                        if rect.contains(at) {
+                            let [r, g, b, _] = drawn.pixel(x, y).unwrap();
+                            count += 1;
+                            for (sum, v) in sums.iter_mut().zip([r, g, b]) {
+                                *sum += u32::from(v);
+                            }
+                        }
+                    }
+                }
+                let tone = view.image_tone().unwrap();
+                for (sum, v) in sums.iter().zip(tone) {
+                    let mean = sum / count;
+                    assert!(
+                        mean.abs_diff(u32::from(v)) <= 4,
+                        "{paper:?} {quarter_turns} {rect:?}: {mean} drawn, {tone:?} told"
+                    );
+                }
+            }
+        }
+    }
+    // Beside the page: nowhere.
+    let n = placed(
+        note(Paper::White, vec![]),
+        rect(4000.0, 0.0, 500.0, 500.0),
+        0,
+        1.0,
+    );
+    let beside = NoteView::new(&n, Some(&picture));
+    assert_eq!((beside.shows_image(), beside.image_tone()), (false, None));
+}
+
+/// A photo decoded small, only for its colours, has the ones it is drawn with.
+#[test]
+fn a_photo_decoded_small_has_the_same_tone() {
+    let (width, height) = (1600u32, 1200u32);
+    let image = Image {
+        width,
+        height,
+        pixels: (0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                [
+                    (x / 7) as u8,
+                    (y / 5) as u8,
+                    if x < 800 { 40 } else { 220 },
+                    255,
+                ]
+            })
+            .collect(),
+    };
+    let bytes = ardoise_render::encode_jpeg(&image, 90).unwrap();
+    let (full, small) = (
+        Picture::decode(bytes.clone()).unwrap(),
+        Picture::decode_small(bytes).unwrap(),
+    );
+    assert_eq!((full.width(), small.width()), (1600, 400));
+    for rect in [
+        WHOLE_PAGE,
+        ImageRect {
+            x: -4000.0,
+            width: 8000.0,
+            ..WHOLE_PAGE
+        },
+    ] {
+        let n = placed(note(Paper::White, vec![]), rect, 0, 1.0);
+        let [full, small] =
+            [&full, &small].map(|picture| NoteView::new(&n, Some(picture)).image_tone().unwrap());
+        assert!(
+            full.iter().zip(small).all(|(a, b)| a.abs_diff(b) <= 2),
+            "{full:?} {small:?}"
+        );
+    }
 }
 
 /// Typed text and equations go by the centre of their box, on the worksheet or beside it.

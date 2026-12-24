@@ -839,6 +839,21 @@ fn slate_under_an_image_that_cannot_be_drawn_is_resumed_as_slate() {
     assert_eq!(session.style(), LiveStyle::chalk());
 }
 
+/// An image that shows nothing hides nothing: slate, as without an image.
+#[test]
+fn slate_under_an_invisible_image_is_resumed_as_slate() {
+    let mut faded = slate_under([250, 250, 250, 255]);
+    faded.note.background_image.as_mut().unwrap().opacity = 0.0;
+    for file in [faded, slate_under([250, 250, 250, 0])] {
+        let session = resumed_file(file, Orientation::Landscape);
+        assert!(session.view().board);
+        assert_eq!(session.style(), LiveStyle::chalk());
+        let snapshot = session.snapshot();
+        assert_eq!(snapshot.page.background.paper, Paper::Slate);
+        assert!(snapshot.page.background_image.is_some());
+    }
+}
+
 #[test]
 fn a_new_page_takes_the_sheets_paper_but_not_its_image() {
     let file = full_file(A5);

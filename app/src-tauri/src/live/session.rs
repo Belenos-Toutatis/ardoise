@@ -146,10 +146,6 @@ pub struct Page {
     /// own paper chosen in the Page tab (M17), and the one a new page takes from the page it is
     /// made from: the blackboard turned on later gives it back, slate included.
     paper_before_board: Option<Paper>,
-    /// Made while the blackboard was on, which was not turned off on it since, nor its paper chosen:
-    /// slate is what it was written on from the start, whatever image it gets
-    /// ([`paper_on_board`](Page::paper_on_board)).
-    made_on_board: bool,
     /// The pixels of the page's background image (`note.background_image` places them), written
     /// with the page as its `background.*` member (M17). On a resumed sheet, its file's, until the
     /// Fond tab changes them.
@@ -208,7 +204,6 @@ impl Page {
             fresh: true,
             last_t: None,
             paper_before_board: None,
-            made_on_board: false,
             image: None,
             resumed: None,
             revision,
@@ -289,10 +284,11 @@ impl Page {
 
     /// The paper its note has while the blackboard is on: slate, which the chalk needs, unless it has
     /// an image. The blackboard hides that image, but the note shows it, with the page's own paper
-    /// around it, so that the ink written there before stays readable (what lies under each stroke
-    /// decides the colour of the chalk: `ardoise_render::Ground`). The windows draw slate either way.
+    /// around it, as with the blackboard off, whether the page was there before the blackboard or made
+    /// on it (what lies under each stroke decides the colour of the chalk: `ardoise_render::Ground`).
+    /// The windows draw slate either way.
     fn paper_on_board(&self) -> Paper {
-        if self.note.background_image.is_some() && !self.made_on_board {
+        if self.note.background_image.is_some() {
             self.own_paper(true)
         } else {
             Paper::Slate
@@ -1287,7 +1283,6 @@ impl LiveSession {
         };
         let mut page = Page::new(note, self.orientation, first_revision(self.id));
         page.paper_before_board = own;
-        page.made_on_board = board;
         page
     }
 
@@ -2081,7 +2076,6 @@ impl LiveSession {
             return Ok(());
         }
         page.paper_before_board = Some(background.paper);
-        page.made_on_board = false;
         let paper = if !board {
             background.paper
         } else if page.note.background_image.is_some() {
@@ -2662,7 +2656,6 @@ impl LiveSession {
             }
             page.paper_on_board()
         } else {
-            page.made_on_board = false;
             self.style = self.style_before_board.take().unwrap_or_default();
             page.paper_before_board.unwrap_or(Paper::White)
         };

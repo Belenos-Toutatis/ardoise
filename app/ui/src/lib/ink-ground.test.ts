@@ -1,15 +1,12 @@
-// @vitest-environment jsdom
 // The colour of the ink for what lies under it: the same rule and the same cases as `look.rs` in Rust.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { TOOLS, type Tool } from './ink';
 import {
   effectiveBackground,
   effectiveImage,
   groundOf,
   inkColor,
-  meanColor,
   paperRgb,
-  pictureTone,
   strokeInk,
   withoutBackground,
   zoneAt,
@@ -17,7 +14,6 @@ import {
   type InkGround,
   type Rgb,
 } from './ink-ground';
-import { FakeContext } from './live-fake-canvas';
 import type { Background, Paper, Rgba } from './note';
 
 const WHITE: Rgba = { r: 255, g: 255, b: 255, a: 128 };
@@ -38,12 +34,6 @@ function turned(ground: InkGround, tool: Tool | null, at = ON_SHEET): boolean {
   expect([WHITE, BLACK]).toContainEqual(drawn);
   return drawn.r === 0;
 }
-
-afterEach(() => {
-  FakeContext.pixel = null;
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
 
 describe('papers and grounds', () => {
   it('knows the colour of the papers, and the dark ones', () => {
@@ -127,6 +117,17 @@ describe('white ink', () => {
     expect(turned(groundOf({ custom: { r: 180, g: 180, b: 180, a: 255 } }), 'chalk')).toBe(false);
   });
 
+  it('goes by the paper under an image that does not count, invisible, faint or without its pixels', () => {
+    // On kraft, white ink can be read; it could not on an image as grey as the kraft.
+    for (const tool of ['chalk', 'ballpoint'] as Tool[]) {
+      const faint = groundOf('kraft', SHEET, null);
+      expect(turned(faint, tool)).toBe(false);
+      expect(turned(withoutBackground(faint), tool)).toBe(true);
+      expect(turned(under('kraft', [190, 180, 170]), tool)).toBe(tool === 'chalk');
+    }
+    expect(groundOf('slate', SHEET, null).key).toBe(groundOf('slate').key);
+  });
+
   it('stays white on a dark photo in the middle of a white page, black in its margins', () => {
     const photo = under('white', [50, 60, 40]);
     expect([IN_MARGIN, ON_SHEET].map((at) => turned(photo, 'chalk', at))).toEqual([true, false]);
@@ -165,52 +166,5 @@ describe('white ink', () => {
       expect(colour([...across].reverse().slice(0, length))).toBe(0);
     }
     expect(colour([])).toBe(255);
-  });
-});
-
-describe('the mean colour of a picture', () => {
-  const picture = { fake: 'picture' } as unknown as CanvasImageSource;
-
-  it('is read from a small canvas over white, of the part of the page where the image is', () => {
-    const contexts: FakeContext[] = [];
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
-      const ctx = new FakeContext();
-      contexts.push(ctx);
-      return ctx as unknown as RenderingContext;
-    });
-    FakeContext.pixel = [200, 100, 50];
-    expect(meanColor(picture, PAGE, SHEET)).toEqual([200, 100, 50]);
-    const [white] = contexts[0].ops('fillRect');
-    expect(white.fillStyle).toBe('#ffffff');
-    /** The part of the page that the canvas shows. */
-    const shown = (ctx: FakeContext) => {
-      const [, x, y, width, height] = ctx.ops('drawImage')[0].args as number[];
-      const [, , side] = ctx.ops('fillRect')[0].args as number[];
-      expect(side).toBeLessThanOrEqual(128);
-      const [across, down] = [PAGE.width / width, PAGE.height / height];
-      return [-x * across, -y * down, side * across, side * down].map(Math.round);
-    };
-    expect(shown(contexts[0])).toEqual([7213, 0, 15274, 21600]);
-    // An image that goes beyond the page: what is on the page.
-    meanColor(picture, PAGE, { x: -5000, y: 10000, width: 15000, height: 30000 });
-    expect(shown(contexts[1])).toEqual([0, 10000, 10000, 11600]);
-    // Outside it, there is none.
-    expect(meanColor(picture, PAGE, { x: 40000, y: 0, width: 1000, height: 1000 })).toBeNull();
-    expect(contexts).toHaveLength(2);
-  });
-
-  it('is unknown where nothing can be read: the paper decides', async () => {
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    expect(meanColor(picture, PAGE, SHEET)).toBeNull();
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => new FakeContext() as unknown as RenderingContext);
-    expect(meanColor(picture, PAGE, SHEET)).toBeNull();
-    class BrokenImage {
-      onerror: (() => void) | null = null;
-      set src(_: string) {
-        queueMicrotask(() => this.onerror?.());
-      }
-    }
-    vi.stubGlobal('Image', BrokenImage);
-    expect(await pictureTone('data:image/png;base64,AA', PAGE, SHEET)).toBeNull();
   });
 });

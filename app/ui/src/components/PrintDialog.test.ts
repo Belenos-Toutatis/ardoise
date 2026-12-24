@@ -174,6 +174,24 @@ describe('print dialog', () => {
     expect(sentence(plain)).toBeUndefined();
   });
 
+  it('asks about the white ink only when the paper is left out, says nothing meanwhile and does not hold the print', async () => {
+    let answer = (_: boolean) => {};
+    const ask = vi.spyOn(api, 'whiteTurnsBlack').mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const facts = vi.spyOn(api, 'exportFacts');
+    const ui = await render([{ path: pathOf('Liste de courses') }]);
+    expect(ask).not.toHaveBeenCalled();
+    ui.background().click();
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ui.target.querySelector('[data-slot="white-ink"]')).toBeNull();
+    expect(ui.button('Imprimer…').disabled).toBe(false);
+    answer(true);
+    await settle();
+    expect(ui.target.querySelector('[data-slot="white-ink"]')).not.toBeNull();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(facts).not.toHaveBeenCalled();
+  });
+
   it('explains a failure in the interface language', async () => {
     vi.spyOn(api, 'printNotes').mockRejectedValue({ code: 'printUnavailable', message: 'not Windows' });
     const ui = await render([{ path: pathOf('Liste de courses') }], 'en');

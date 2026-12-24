@@ -34,8 +34,7 @@ use crate::AppContext;
 use crate::background::staging;
 use crate::commands::{CommandError, CommandResult, store, update};
 use crate::live::{LiveHub, LiveRuntime};
-use crate::notes::background_png;
-use crate::thumbnails::png_data_url;
+use crate::notes::{DrawnBackground, PaperPicture, draw_background};
 use assets::{AssetSource, viewer_assets};
 use feed::HubFeed;
 use page::{NoteSharer, Paper};
@@ -182,30 +181,25 @@ fn addresses_for(bind: Ipv4Addr, port: u16) -> Vec<String> {
         .collect()
 }
 
-/// The paper as a PNG data URL (`render_background` with the staged image); `None` when it
+/// The paper as the windows get it (`render_background` with the staged image); `None` when it
 /// cannot be made (the viewer shows the paper colour), also when its image is not staged: the
 /// editor lets go of the pixels when it leaves the note, maybe before its paper is made.
-fn render_paper(paper: &Paper) -> Option<String> {
+fn render_paper(paper: &Paper) -> Option<PaperPicture> {
     let picture = match &paper.image {
         Some((_, key)) => Some(staging().picture(key)?),
         None => None,
     };
-    render_paper_with(paper, picture.as_deref())
+    draw_paper(paper, picture.as_deref()).map(PaperPicture::from)
 }
 
-/// The paper as a PNG data URL, its background image drawn from `picture`.
-fn render_paper_with(paper: &Paper, picture: Option<&Picture>) -> Option<String> {
-    render_paper_png(paper, picture).map(|png| png_data_url(&png))
-}
-
-/// The paper as a PNG file, its background image drawn from `picture`.
-fn render_paper_png(paper: &Paper, picture: Option<&Picture>) -> Option<Vec<u8>> {
+/// Draws the paper, its background image from `picture`.
+fn draw_paper(paper: &Paper, picture: Option<&Picture>) -> Option<DrawnBackground> {
     let image = paper
         .image
         .clone()
         .zip(picture)
         .map(|((image, _), picture)| (image, picture));
-    background_png(paper.page, paper.background, paper.width_px(), image).ok()
+    draw_background(paper.page, paper.background, paper.width_px(), image).ok()
 }
 
 impl Inner {

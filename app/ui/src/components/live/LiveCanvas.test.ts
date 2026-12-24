@@ -185,8 +185,8 @@ describe('live canvas: the paper', () => {
       contexts.push(ctx);
       return ctx as unknown as RenderingContext;
     });
-    const sheetPaper = vi.spyOn(api, 'livePageBackground').mockResolvedValue(PICTURE);
-    const plainPaper = vi.spyOn(api, 'renderBackground').mockResolvedValue(PLAIN);
+    const sheetPaper = vi.spyOn(api, 'livePageBackground').mockResolvedValue({ url: PICTURE, tone: [248, 248, 248] });
+    const plainPaper = vi.spyOn(api, 'renderBackground').mockResolvedValue({ url: PLAIN, tone: null });
     const target = document.createElement('div');
     document.body.append(target);
     const component = mount(LiveCanvas, { target, props: { live, ink, mode, label: 'page' } });
@@ -208,7 +208,6 @@ describe('live canvas: the paper', () => {
   function paperDrawn(contexts: FakeContext[]) {
     const out: { image: FakeImage; rect: unknown[]; transform: unknown[]; ink: unknown[][] }[] = [];
     for (const ctx of contexts) {
-      if (ctx.measured) continue;
       let transform: unknown[] = [];
       for (const [i, call] of ctx.calls.entries()) {
         if (call.op === 'setTransform') transform = call.args;

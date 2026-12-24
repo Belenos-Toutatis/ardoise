@@ -65,7 +65,7 @@ import type {
 import { currentFit, refit } from './background';
 import { insertStrokes, recolourStrokes, removeStrokes } from './live-edits';
 import { fileName, freshStamp, mockLibrary, notePath, notifyLibraryChanged, sameStamp, UNHANDLED } from './mock-data';
-import { backgroundDataUrl } from './mock-notes';
+import { paperPicture } from './mock-notes';
 import type { Background, BackgroundImage, FileStamp, Note, PageSize, Paper, Rgba, Stroke } from './note';
 import { isPortrait, orientPoint, pageSizeFor, turnPoint, turnsFrom, turnStrokes, type Orientation } from './orientation';
 import {
@@ -223,8 +223,6 @@ interface Session {
   resumed: Map<string, ResumedSheet>;
   /** M17: each page's own paper (by note id), what it has without the blackboard; kept while the board hides it. */
   own: Map<string, Paper>;
-  /** The pages (note ids) made while the blackboard was on, slate from the start (`Page::made_on_board`). */
-  madeOnBoard: Set<string>;
   /** M17: the pixels of each page's image (by note id). */
   images: Map<string, ImagePixels>;
   /** The `sheetForked` events so far: a window that subscribes later gets them too. */
@@ -567,7 +565,7 @@ function ownPaper(s: Session, page: Note): Paper {
 
 /** The page's paper while the blackboard is on: slate, or its own when it has an image (`Page::paper_on_board`). */
 function paperOnBoard(s: Session, page: Note): Paper {
-  return page.backgroundImage && !s.madeOnBoard.has(page.id) ? ownPaper(s, page) : 'slate';
+  return page.backgroundImage ? ownPaper(s, page) : 'slate';
 }
 
 /** A page the tablet cannot turn: a resumed sheet, or a page with an image and ink (`Page::held_fixed`). */
@@ -1418,7 +1416,6 @@ function pagePaper(s: Session, pageIndex: number, background: Background): void 
   const page = s.pages[pageIndex];
   const before = JSON.stringify([page.background, ownPaper(s, page)]);
   s.own.set(page.id, background.paper);
-  s.madeOnBoard.delete(page.id);
   const shown = page.backgroundImage ? background.paper : page.background.paper;
   page.background = { ...copy(background), paper: s.view.board ? shown : background.paper };
   if (JSON.stringify([page.background, ownPaper(s, page)]) === before) return;
@@ -1554,7 +1551,6 @@ function addPage(s: Session): void {
   if (from?.backgroundImage && own === 'slate' && s.resumed.has(from.id) && !s.view.board) own = 'white';
   const page = blankPage(s, s.view.board, from && own ? { paper: own, template: from.background.template, texture: from.background.texture } : undefined);
   if (own) s.own.set(page.id, own);
-  if (s.view.board) s.madeOnBoard.add(page.id);
   s.pages.push(page);
   s.pageStart.set(page.id, s.record);
 }
@@ -1634,7 +1630,6 @@ function setView(s: Session, requested: LiveViewState): void {
   // switched off, the paper and style come back.
   const page = s.pages[s.pageIndex];
   if (view.board && page.background.paper !== 'slate') s.own.set(page.id, page.background.paper);
-  if (!view.board) s.madeOnBoard.delete(page.id);
   const own = s.own.get(page.id) ?? s.resumed.get(page.id)?.before.background.paper ?? 'white';
   page.background = { ...page.background, paper: view.board ? paperOnBoard(s, page) : own };
   if (view.board) {
@@ -1671,7 +1666,6 @@ function openSession(first: { page: Note; sheet: ResumedSheet } | null): LiveSna
     histories: new Map(),
     resumed: new Map(),
     own: new Map(),
-    madeOnBoard: new Set(),
     images: new Map(),
     forks: [],
   };
@@ -1681,9 +1675,9 @@ function openSession(first: { page: Note; sheet: ResumedSheet } | null): LiveSna
     s.pageStart.set(page.id, s.record);
     s.resumed.set(page.id, sheet);
     if (page.backgroundImage) s.images.set(page.id, pixelsOfImage(page.backgroundImage, `resume-${page.id}`));
-    // The blackboard is on only for a slate sheet, without an image that it would hide (the mock's images are light
+    // The blackboard is on only for a slate sheet, without an image in sight that it would hide (the mock's images are light
     // worksheets: Rust tells a dark photo, written on with chalk); new ink goes on the last visible layer.
-    const board = page.background.paper === 'slate' && !page.backgroundImage;
+    const board = page.background.paper === 'slate' && !(page.backgroundImage && page.backgroundImage.opacity !== 0);
     s.view = { ...s.view, x: page.page.width / 2, y: page.page.height / 2, board };
     if (s.view.board) s.style = CHALK_STYLE;
     if (!page.layers.some((layer) => layer.visible)) page.layers.push({ name: `Calque ${page.layers.length + 1}`, visible: true });
@@ -1835,7 +1829,7 @@ export function mockLiveInvoke(command: string, args: Record<string, unknown>): 
       pageImage(running(), args.pageIndex as number, args.op as LivePageImageOp);
       return undefined;
     case 'live_page_background':
-      return backgroundDataUrl(
+      return paperPicture(
         args.page as PageSize,
         args.background as Background,
         args.widthPx as number,

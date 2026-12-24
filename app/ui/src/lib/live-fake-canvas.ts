@@ -16,10 +16,6 @@ export interface FakeCall {
 }
 
 export class FakeContext implements Ctx2D {
-  /** The colour of every pixel read (`getImageData`: the mean colour of a picture); null: none can be read. */
-  static pixel: readonly [number, number, number] | null = null;
-  /** Its pixels were asked for: the small canvas a picture is measured on, not one that is shown. */
-  measured = false;
   fillStyle: string | CanvasGradient | CanvasPattern = '#000000';
   strokeStyle: string | CanvasGradient | CanvasPattern = '#000000';
   lineWidth = 1;
@@ -86,13 +82,6 @@ export class FakeContext implements Ctx2D {
   }
   drawImage(image: CanvasImageSource, dx: number, dy: number, dw?: number, dh?: number): void {
     this.record('drawImage', [image, dx, dy, dw, dh]);
-  }
-  getImageData(_x: number, _y: number, width: number, height: number): { data: Uint8ClampedArray } {
-    this.measured = true;
-    if (!FakeContext.pixel) throw new Error('no pixels');
-    const data = new Uint8ClampedArray(width * height * 4);
-    for (let i = 0; i < data.length; i += 4) data.set([...FakeContext.pixel, 255], i);
-    return { data };
   }
   beginPath(): void {
     this.record('beginPath', []);

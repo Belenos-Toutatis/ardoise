@@ -71,7 +71,7 @@ pub struct ResumeSeed {
     /// What to write with when the sheet's paper is slate and an image is drawn over it: the
     /// blackboard would hide that image, so the session does not start with it
     /// ([`LiveSession::resuming`](super::session::LiveSession::resuming)). `None` on another paper
-    /// (nothing is decided by it) and without an image drawn.
+    /// (nothing is decided by it), without an image, and under one that shows nothing (opacity 0).
     pub over_slate: Option<OverSlate>,
 }
 
@@ -91,7 +91,12 @@ fn over_slate(note: &Note, image: Option<&PageImage>) -> Option<OverSlate> {
         return None;
     }
     let picture = image?.picture()?;
-    let ground = NoteView::new(note, Some(&picture)).ground();
+    let view = NoteView::new(note, Some(&picture));
+    // Nothing to hide: slate alone, as without an image.
+    if !view.shows_image() {
+        return None;
+    }
+    let ground = view.ground();
     let middle = [note.page.width, note.page.height].map(|side| side as f32 / 2.0);
     Some(if ground.is_dark_at(middle) {
         OverSlate::Chalk

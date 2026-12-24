@@ -7,7 +7,8 @@
  */
 import { commitStagedNarration, mockNarrationOf, stagedNarrationFor } from './mock-narration';
 import type { SnapAxis, SnapGrid } from './editor/shape-tools';
-import { exportFacts } from './export-options';
+import { exportFacts, whiteTurnsBlack } from './export-options';
+import { paperRgb, type PaperPicture } from './ink-ground';
 import type { Background, BackgroundImage, FileStamp, Note, OpenedNote, PageSize, Paper, Rgba, RevisionSource, Template } from './note';
 import type { NoteOriginal } from './original';
 import {
@@ -108,6 +109,10 @@ export function mockNotesInvoke(command: string, args: Record<string, unknown>):
         const entry = mockLibrary().notes.get(path);
         return entry ? copy(exportFacts(entry.note)) : null;
       });
+    case 'note_white_turns_black': {
+      const note = mockLibrary().notes.get(args.path as string)?.note;
+      return !!note && whiteTurnsBlack(note, imageTone(note.background.paper, note.backgroundImage));
+    }
     case 'open_note': {
       const path = args.path as string;
       const entry = stored(path);
@@ -156,7 +161,7 @@ export function mockNotesInvoke(command: string, args: Record<string, unknown>):
     case 'template_snap_grid':
       return templateSnapGrid(args.page as PageSize, args.template as Template);
     case 'render_background':
-      return backgroundDataUrl(
+      return paperPicture(
         args.page as PageSize,
         args.background as Background,
         args.widthPx as number,
@@ -316,6 +321,20 @@ function imageSvg(image: BackgroundImage | undefined): string {
     `<g opacity="${image.opacity ?? 1}"><rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="#dbe6f5" stroke="#7a95c4"/>` +
     `<text x="${rx + rw / 2}" y="${ry + rh / 2}" font-size="${Math.max(4, rh / 20)}" text-anchor="middle" fill="#4a6496">${name}</text></g>`
   );
+}
+
+/** The placeholder's colour over `paper`, or null when it is too faint to count (`NoteView::image_tone`). */
+function imageTone(paper: Paper, image: BackgroundImage | undefined): PaperPicture['tone'] {
+  const opacity = image?.opacity ?? 1;
+  if (!image || opacity < 0.5) return null;
+  const mix = (under: number, over: number) => Math.round(under * (1 - opacity) + over * opacity);
+  const [r, g, b] = paperRgb(paper);
+  return [mix(r, 0xdb), mix(g, 0xe6), mix(b, 0xf5)];
+}
+
+/** The background and what its image makes of the ink, as `render_background` and `live_page_background` answer. */
+export function paperPicture(page: PageSize, background: Background, widthPx: number, image?: BackgroundImage): PaperPicture {
+  return { url: backgroundDataUrl(page, background, widthPx, image), tone: imageTone(background.paper, image) };
 }
 
 export function backgroundDataUrl(page: PageSize, background: Background, widthPx: number, image?: BackgroundImage): string {

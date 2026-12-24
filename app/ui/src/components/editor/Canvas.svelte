@@ -147,7 +147,7 @@
   import { nextStrokeBase, type StrokeClock } from '../../lib/editor/writing-clock';
   import { t } from '../../lib/i18n.svelte';
   import type { Ink, InkPoint } from '../../lib/ink';
-  import { groundOf, inkColor, pictureTone, strokeInk, zoneAt, type InkGround, type Rgb } from '../../lib/ink-ground';
+  import { groundOf, inkColor, strokeInk, zoneAt, type InkGround, type Rgb } from '../../lib/ink-ground';
   import { toolOpacity } from '../../lib/live-render';
   import {
     MAX_NOTE_TIME,
@@ -338,9 +338,11 @@
   const presence = new PenPresence();
   const fingers = new TouchGestures();
   let background = $state<string | null>(null);
-  /** The mean colour of `background` where the page's image is, null when it is the paper alone; the page and the background it was taken for. */
+  /**
+   * The mean colour of `background` where the page's image is, null when the paper alone decides (`PaperPicture.tone`).
+   * That of the background before stays until the new one is there.
+   */
   let tone = $state.raw<Rgb | null>(null);
-  let toneFor = '';
 
   const shown = $derived(transient ?? doc);
   const page = $derived(shown.note.page);
@@ -707,8 +709,8 @@
   // The background, re-rendered when the page, the paper, the background image or the zoom
   // bucket changes.
   $effect(() => {
-    // The image of a page of another size is another part of the picture.
-    const key = `${pageKey} ${backgroundKey}`;
+    void pageKey;
+    void backgroundKey;
     const width = bgWidth;
     const current = untrack(() => doc);
     const note = current.note;
@@ -716,15 +718,10 @@
     let cancelled = false;
     api
       .renderBackground(note.page, note.background, width, image)
-      .then(async (url) => {
+      .then((paper) => {
         if (cancelled) return;
-        background = url;
-        // Once for a background, whatever the zoom: the tone of the one before stays until it is known.
-        if (key === toneFor) return;
-        const mean = image ? await pictureTone(url, note.page, image.image.rect) : null;
-        if (cancelled) return;
-        tone = mean;
-        toneFor = key;
+        background = paper.url;
+        tone = paper.tone;
       })
       .catch(() => {
         // The white sheet stays; drawing still works.

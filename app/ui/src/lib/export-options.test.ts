@@ -7,7 +7,8 @@ import {
   MAX_WEBP_SIDE,
   dpiFits,
   exportFacts,
-  factsNeedTone,
+  whiteInkNeedsTone,
+  whiteTurnsBlack,
   hasLayers,
   imageSide,
   isRaster,
@@ -199,7 +200,7 @@ describe('layers of a note at export', () => {
 
   it('tells white ink that comes out black without its paper, as Rust does (`notes.rs`)', () => {
     const facts = (paper: Paper, tool: Stroke['tool'], color: Rgba, visible = true) =>
-      exportFacts(note([['A', true], ['B', visible]], [stroke(0), { ...stroke(1), tool, color }], [], paper)).whiteTurnsBlack;
+      whiteTurnsBlack(note([['A', true], ['B', visible]], [stroke(0), { ...stroke(1), tool, color }], [], paper));
     expect(facts('slate', 'ballpoint', white)).toBe(true);
     expect(facts('slate', 'chalk', white)).toBe(true);
     // A colour, a highlighter, a layer that is not exported.
@@ -213,8 +214,8 @@ describe('layers of a note at export', () => {
     expect(facts('kraft', 'ballpoint', white)).toBe(true);
     // Typed text.
     const title = [object('text', 0, { ...type, text: 'Titre', color: white })];
-    expect(exportFacts(note([['A', true]], [], title, 'slate')).whiteTurnsBlack).toBe(true);
-    expect(exportFacts(note([['A', true]], [], title, 'white')).whiteTurnsBlack).toBe(false);
+    expect(whiteTurnsBlack(note([['A', true]], [], title, 'slate'))).toBe(true);
+    expect(whiteTurnsBlack(note([['A', true]], [], title, 'white'))).toBe(false);
   });
 
   it('looks at the image only for white ink that starts on it, when no other ink has the answer', () => {
@@ -243,12 +244,12 @@ describe('layers of a note at export', () => {
     ];
     for (const [one, needed, turns] of cases) {
       const name = `${JSON.stringify(one.background.paper)} ${one.strokes.map((s) => `${s.tool} ${s.points[0].x}`).join(', ')}`;
-      expect(factsNeedTone(one), name).toBe(needed);
-      expect([light, greyish, dark].map((tone) => exportFacts(one, tone).whiteTurnsBlack), name).toEqual(turns);
+      expect(whiteInkNeedsTone(one), name).toBe(needed);
+      expect([light, greyish, dark].map((tone) => whiteTurnsBlack(one, tone)), name).toEqual(turns);
     }
-    expect(factsNeedTone(note([['A', true]], [at(sheet, 'chalk')]))).toBe(false);
+    expect(whiteInkNeedsTone(note([['A', true]], [at(sheet, 'chalk')]))).toBe(false);
     // A hidden layer is not exported.
     const hidden = { ...page('white', at(sheet, 'chalk')), layers: [{ name: 'A', visible: false }] };
-    expect(factsNeedTone(hidden)).toBe(false);
+    expect(whiteInkNeedsTone(hidden)).toBe(false);
   });
 });

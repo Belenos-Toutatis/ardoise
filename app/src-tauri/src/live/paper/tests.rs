@@ -1309,8 +1309,9 @@ fn a_page_finished_on_the_blackboard_keeps_its_worksheet_and_its_paper() {
     assert_eq!(snapshot.page_paper, Paper::White);
     stroke(&mut sink, MARGIN, 100);
     stroke(&mut sink, SHEET, 100);
-    // The next page, made on the blackboard, gets a worksheet too: slate is what it is written on.
+    // The next page, made on the blackboard, gets a worksheet too: its own paper is the first one's.
     hub.command(LiveCommandKind::NextPage).unwrap();
+    assert_eq!(hub.snapshot().page.background.paper, Paper::Slate);
     place(1);
     stroke(&mut sink, MARGIN, 100);
     stroke(&mut sink, SHEET, 100);
@@ -1325,8 +1326,8 @@ fn a_page_finished_on_the_blackboard_keeps_its_worksheet_and_its_paper() {
         panic!("{} notes", files.len());
     };
     let chalk = LiveStyle::chalk();
-    for (file, own, paper) in [(first, 1, Paper::White), (second, 0, Paper::Slate)] {
-        assert_eq!(file.note.background.paper, paper);
+    for (file, own) in [(first, 1), (second, 0)] {
+        assert_eq!(file.note.background.paper, Paper::White);
         assert_eq!(file.note.background_image.as_ref(), Some(&image));
         assert_eq!(file.background.as_ref(), Some(&member));
         assert_eq!(file.note.strokes.len(), own + 2);
@@ -1337,11 +1338,7 @@ fn a_page_finished_on_the_blackboard_keeps_its_worksheet_and_its_paper() {
         let (darkest, lightest) = seen_at(&thumbnail, SHEET.into());
         assert!(darkest < 120 && lightest <= 185, "black on the grey sheet");
         let (darkest, lightest) = seen_at(&thumbnail, MARGIN.into());
-        if paper == Paper::White {
-            assert!(darkest < 160 && lightest == 255, "black on white");
-        } else {
-            assert!(darkest < 60 && lightest > 120, "white on slate");
-        }
+        assert!(darkest < 160 && lightest == 255, "black on white");
     }
 }
 
@@ -1389,21 +1386,28 @@ fn an_image_keeps_the_pages_own_paper_under_the_blackboard() {
     board(&mut session, true);
     command(&mut session, LiveCommandKind::NextPage);
     assert_eq!(paper(&session), (Paper::Slate, Paper::Kraft));
-    // Made on the blackboard: slate even with an image, until the blackboard is turned off on it...
+    // Made on the blackboard, it keeps its own paper with an image as any page does, written on or
+    // not, and is slate again without it.
     set_image(&mut session, image.clone(), sheet.clone());
+    assert_eq!(paper(&session), (Paper::Kraft, Paper::Kraft));
     write_at(&mut session, 1500, 3000, T0 + 1000.0);
+    assert_eq!(paper(&session), (Paper::Kraft, Paper::Kraft));
+    session
+        .set_page_image(1, ImageChange::Remove, &mut out)
+        .unwrap();
     assert_eq!(paper(&session), (Paper::Slate, Paper::Kraft));
+    set_image(&mut session, image.clone(), sheet.clone());
     board(&mut session, false);
     assert_eq!(paper(&session), (Paper::Kraft, Paper::Kraft));
-    board(&mut session, true);
-    assert_eq!(paper(&session), (Paper::Kraft, Paper::Kraft));
-    // ...or its paper chosen.
-    command(&mut session, LiveCommandKind::NextPage);
+
+    // The very first page of a session started on the blackboard has white under it.
+    let view = LiveViewState {
+        board: true,
+        ..LiveViewState::whole(A5)
+    };
+    let mut session = LiveSession::new(1, A5, LiveStyle::chalk(), view, true, T0 as i64);
+    assert_eq!(paper(&session), (Paper::Slate, Paper::White));
     set_image(&mut session, image, sheet);
-    assert_eq!(paper(&session), (Paper::Slate, Paper::Kraft));
-    session
-        .set_page_paper(2, seyes(Paper::White), &mut out)
-        .unwrap();
     assert_eq!(paper(&session), (Paper::White, Paper::White));
 }
 
@@ -1418,9 +1422,11 @@ fn the_windows_draw_the_image_of_any_page_that_has_one() {
     let image = placed("fiche.png", A5, (40, 20), ImageFit::Stretch);
     hub.change_page_image(0, set_op(&key, &image), &staging)
         .unwrap();
-    let url = crate::live::page_background_url(hub.page_image(0), A5, Background::default(), 400)
-        .unwrap();
-    let png = crate::thumbnails::tests::png_of(&url);
+    let picture =
+        crate::live::page_background(hub.page_image(0), A5, Background::default(), 400).unwrap();
+    // Half red, half blue.
+    assert_eq!(picture.tone, Some([125, 35, 125]));
+    let png = crate::thumbnails::tests::png_of(&picture.url);
     assert!(shows_the_halves(&png));
     // The same scene as the editor draws it.
     let picture = Picture::decode(member(40, 20).bytes).unwrap();
