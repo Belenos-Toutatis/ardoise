@@ -665,10 +665,10 @@ fn a_viewer_gets_only_the_fields_the_viewer_draws() {
     assert_eq!(page["layers"][0]["name"], "");
 }
 
-/// Of the image under a page, the viewers are told that there is one, for the ink over it, and
+/// Of the image under a page, the viewers are told where it is on the page, for the ink over it, and
 /// where to fetch the picture of the paper; nothing under the blackboard, which hides it.
 #[test]
-fn a_viewer_knows_that_the_paper_holds_an_image_and_nothing_more_of_it() {
+fn a_viewer_knows_where_the_paper_holds_an_image_and_nothing_more_of_it() {
     let shared = |snapshot: LiveSnapshot| {
         let batch = LiveBatch {
             events: vec![LiveEvent::Snapshot {
@@ -681,17 +681,20 @@ fn a_viewer_knows_that_the_paper_holds_an_image_and_nothing_more_of_it() {
         let value: Value = serde_json::from_str(&text).unwrap();
         value["events"][0]["snapshot"].clone()
     };
+    let placed = note_of_the_class().background_image.unwrap();
+    let rect = serde_json::to_value(placed.rect).unwrap();
+    assert_eq!(rect.as_object().unwrap().len(), 4);
     let sheet = snapshot_of(note_of_the_class());
     let mut board = sheet.clone();
     board.view.board = true;
     let shown = shared(sheet);
-    assert_eq!(shown["paperImage"], true);
+    assert_eq!(shown["paperImage"], rect);
     assert!(shown["paperKey"].is_string());
     assert!(shown["page"].get("backgroundImage").is_none());
     assert!(shared(board).get("paperImage").is_none());
 
     let note = serde_json::to_value(SharedPage::of(note_of_the_class())).unwrap();
-    assert_eq!(note["paperImage"], true);
+    assert_eq!(note["paperImage"], rect);
     assert!(note.get("backgroundImage").is_none());
     let plain = serde_json::to_value(SharedPage::of(note_with(Vec::new()))).unwrap();
     assert!(plain.get("paperImage").is_none());

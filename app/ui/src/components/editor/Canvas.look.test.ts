@@ -6,12 +6,13 @@
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setBackgroundImage } from '../../lib/editor/image';
-import { DEFAULT_TOOLS, docFromNote } from '../../lib/editor/state';
+import { DEFAULT_TOOLS, docFromNote, type Doc } from '../../lib/editor/state';
 import { hline, note } from '../../lib/editor/test-fixtures';
 import { instantiateInk, type Ink, type Tool } from '../../lib/ink';
 import { FakeContext } from '../../lib/live-fake-canvas';
 import type { BackgroundImage, Paper, Rgba } from '../../lib/note';
 import Canvas from './Canvas.svelte';
+import CanvasHarness from './CanvasHarness.svelte';
 
 let ink: Ink;
 beforeAll(async () => {
@@ -27,11 +28,13 @@ afterEach(() => {
 });
 
 const WHITE = { r: 255, g: 255, b: 255, a: 255 };
-const IMAGE: BackgroundImage = { name: 'fiche.png', rect: { x: 0, y: 0, width: 20000, height: 10000 }, quarterTurns: 0, opacity: 1 };
+/** An A4 portrait worksheet on the landscape page, as the import places it: whole, in the middle. */
+const IMAGE: BackgroundImage = { name: 'fiche.png', rect: { x: 7213, y: 0, width: 15274, height: 21600 }, quarterTurns: 0, opacity: 1 };
 
+/** A stroke in the margin of the worksheet, and the same one on it (`paths`). */
 async function render(tool: Tool, paper: Paper = 'white', extra: { color?: Rgba; image?: boolean } = {}) {
-  const line = { ...hline(1000, 5000, 3000), tool };
-  const base = note([extra.color ? { ...line, color: extra.color } : line]);
+  const lines = [hline(1000, 5000, 3000), hline(9000, 13000, 3000)].map((line) => ({ ...line, tool, ...(extra.color ? { color: extra.color } : {}) }));
+  const base = note(lines);
   const plain = docFromNote({ ...base, background: { ...base.background, paper } });
   const doc = extra.image ? setBackgroundImage(plain, IMAGE, { key: 'k1', width: 40, height: 20 }) : plain;
   const target = document.createElement('div');
@@ -43,7 +46,16 @@ async function render(tool: Tool, paper: Paper = 'white', extra: { color?: Rgba;
   };
   await tick();
   const svg = target.querySelector<SVGSVGElement>('svg.canvas')!;
-  return { svg, path: svg.querySelector<SVGPathElement>('path[data-stroke]')! };
+  const paths = [...svg.querySelectorAll<SVGPathElement>('path[data-stroke]')];
+  expect(paths).toHaveLength(2);
+  return { path: paths[0], fills: () => paths.map((path) => path.getAttribute('fill')), screened: () => paths.map((path) => path.classList.contains('screened')) };
+}
+
+class LoadedImage {
+  onload: (() => void) | null = null;
+  set src(_: string) {
+    queueMicrotask(() => this.onload?.());
+  }
 }
 
 describe('the canvas draws the tools like the exports', () => {
@@ -55,16 +67,17 @@ describe('the canvas draws the tools like the exports', () => {
     expect((await render('ballpoint')).path.getAttribute('fill-opacity')).toBe('1');
   });
 
-  it('takes the ground of the page as dark for a slate or a dark custom paper, not for white or kraft', async () => {
-    expect((await render('highlighter', 'slate')).svg.classList.contains('dark-ground')).toBe(true);
-    cleanup?.();
-    expect((await render('highlighter', { custom: { r: 10, g: 10, b: 60, a: 255 } })).svg.classList.contains('dark-ground')).toBe(true);
-    cleanup?.();
-    const white = await render('highlighter', 'white');
-    expect(white.svg.classList.contains('dark-ground')).toBe(false);
-    expect(white.path.classList.contains('highlighter')).toBe(true);
-    cleanup?.();
-    expect((await render('highlighter', 'kraft')).svg.classList.contains('dark-ground')).toBe(false);
+  it('screens the highlighter on slate or on a dark custom paper, not on white or kraft', async () => {
+    const screened = async (paper: Paper) => {
+      const drawn = await render('highlighter', paper);
+      expect(drawn.path.classList.contains('highlighter')).toBe(true);
+      cleanup?.();
+      return drawn.screened();
+    };
+    expect(await screened('slate')).toEqual([true, true]);
+    expect(await screened({ custom: { r: 10, g: 10, b: 60, a: 255 } })).toEqual([true, true]);
+    expect(await screened('white')).toEqual([false, false]);
+    expect(await screened('kraft')).toEqual([false, false]);
   });
 
   it('draws white ink black where what is under it is white: chalk on white paper, not a white ballpoint', async () => {
@@ -79,25 +92,62 @@ describe('the canvas draws the tools like the exports', () => {
     expect(await fill('ballpoint', 'kraft', { color: WHITE })).toBe('rgba(255, 255, 255, 1.000)');
   });
 
-  it('goes by the image that covers the paper: a worksheet over slate is a light page, a dark photo is not', async () => {
-    class LoadedImage {
-      onload: (() => void) | null = null;
-      set src(_: string) {
-        queueMicrotask(() => this.onload?.());
-      }
-    }
+  it('goes by the image where it is and by the paper beside it: a worksheet over slate, a dark photo on a white page', async () => {
     vi.stubGlobal('Image', LoadedImage);
     const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => new FakeContext() as unknown as RenderingContext);
-    try {
-      FakeContext.pixel = [250, 250, 250];
-      const sheet = await render('ballpoint', 'slate', { color: WHITE, image: true });
-      await vi.waitFor(() => expect(sheet.path.getAttribute('fill')).toBe('rgba(0, 0, 0, 1.000)'));
-      expect(sheet.svg.classList.contains('dark-ground')).toBe(false);
+    const [white, black] = ['rgba(255, 255, 255, 1.000)', 'rgba(0, 0, 0, 1.000)'];
+    const look = async (pixel: [number, number, number], ...args: Parameters<typeof render>) => {
+      FakeContext.pixel = pixel;
+      const drawn = await render(...args);
+      // The image's colour counts once its picture is there.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await tick();
       cleanup?.();
-      FakeContext.pixel = [70, 60, 90];
-      const photo = await render('chalk', 'white', { color: WHITE, image: true });
-      await vi.waitFor(() => expect(photo.svg.classList.contains('dark-ground')).toBe(true));
-      expect(photo.path.getAttribute('fill')).toBe('rgba(255, 255, 255, 1.000)');
+      return drawn;
+    };
+    try {
+      for (const grey of [250, 180]) {
+        expect((await look([grey, grey, grey], 'chalk', 'slate', { color: WHITE, image: true })).fills()).toEqual([white, black]);
+        expect((await look([grey, grey, grey], 'highlighter', 'slate', { image: true })).screened()).toEqual([true, false]);
+        // A white ballpoint hides something there.
+        expect((await look([grey, grey, grey], 'ballpoint', 'slate', { color: WHITE, image: true })).fills()).toEqual([white, white]);
+      }
+      expect((await look([70, 60, 90], 'chalk', 'white', { color: WHITE, image: true })).fills()).toEqual([black, white]);
+      expect((await look([70, 60, 90], 'highlighter', 'white', { image: true })).screened()).toEqual([false, true]);
+    } finally {
+      FakeContext.pixel = null;
+      spy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('looks at the image again when it is moved, made paler or on a page of another size', async () => {
+    vi.stubGlobal('Image', LoadedImage);
+    const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => new FakeContext() as unknown as RenderingContext);
+    const chalk = { ...hline(9000, 13000, 3000), tool: 'chalk' as const, color: WHITE };
+    let doc = setBackgroundImage(docFromNote(note([chalk])), IMAGE, { key: 'k1', width: 40, height: 20 });
+    const target = document.createElement('div');
+    document.body.append(target);
+    const component = mount(CanvasHarness, { target, props: { initial: doc, tools: { ...DEFAULT_TOOLS }, ink, onchange: vi.fn() } });
+    cleanup = () => {
+      unmount(component);
+      target.remove();
+    };
+    const turnsTo = async (change: (from: Doc) => Doc, pixel: [number, number, number], fill: string) => {
+      FakeContext.pixel = pixel;
+      doc = change(doc);
+      component.show(doc);
+      await vi.waitFor(() => expect(target.querySelector('path[data-stroke]')?.getAttribute('fill')).toBe(fill));
+    };
+    const [white, black] = ['rgba(255, 255, 255, 1.000)', 'rgba(0, 0, 0, 1.000)'];
+    const image = (from: Doc) => from.note.backgroundImage!;
+    const withNote = (from: Doc, extra: Partial<Doc['note']>): Doc => ({ ...from, note: { ...from.note, ...extra } });
+    try {
+      await turnsTo((from) => from, [60, 50, 70], white);
+      await turnsTo((from) => withNote(from, { backgroundImage: { ...image(from), rect: { ...IMAGE.rect, x: 7000 } } }), [250, 250, 250], black);
+      await turnsTo((from) => withNote(from, { backgroundImage: { ...image(from), opacity: 0.5 } }), [60, 50, 70], white);
+      // The page alone: the image is at the same place in it, but another part of its picture.
+      await turnsTo((from) => withNote(from, { page: { width: 29700, height: 29700 } }), [250, 250, 250], black);
     } finally {
       FakeContext.pixel = null;
       spy.mockRestore();

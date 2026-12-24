@@ -57,7 +57,7 @@ import { applyStrokeEdit, type StrokeEdit } from './live-edits';
 import { marksFromWire, reuseMarks } from './live-marks';
 import { roundView, sameView } from './live-view';
 import type { Orientation } from './orientation';
-import type { Background, BackgroundImage, Layer, PageObject, PageSize, Paper, Rgba, Stroke } from './note';
+import type { Background, BackgroundImage, ImageRect, Layer, PageObject, PageSize, Paper, Rgba, Stroke } from './note';
 
 /** A page Rust failed to write into the library. */
 export interface SaveError {
@@ -167,8 +167,8 @@ export class LiveState {
   imagePixels = $state.raw<ImagePixels | null>(null);
   /** The share's viewers: the picture of the paper this page wants (`LiveSnapshot.paperKey`). */
   paperKey = $state<string | null>(null);
-  /** The share's viewers: that picture holds an image (`LiveSnapshot.paperImage`). */
-  paperImage = $state(false);
+  /** The share's viewers: where that picture holds an image (`LiveSnapshot.paperImage`); null: nowhere. */
+  paperImage = $state.raw<ImageRect | null>(null);
   layers = $state.raw<Layer[]>([]);
   /** The page's objects (text frames of a resumed sheet or of a projected note), drawn with their layers; never edited here. */
   objects = $state.raw<PageObject[]>([]);
@@ -504,7 +504,8 @@ export class LiveState {
     const pixels = s.imagePixels ?? null;
     if (JSON.stringify(this.imagePixels) !== JSON.stringify(pixels)) this.imagePixels = pixels;
     this.paperKey = s.paperKey ?? null;
-    this.paperImage = s.paperImage ?? false;
+    const paperImage = s.paperImage ?? null;
+    if (JSON.stringify(this.paperImage) !== JSON.stringify(paperImage)) this.paperImage = paperImage;
     if (JSON.stringify(this.layers) !== JSON.stringify(s.page.layers)) this.layers = s.page.layers;
     const objects = s.page.objects ?? [];
     if (JSON.stringify(this.objects) !== JSON.stringify(objects)) this.objects = objects;

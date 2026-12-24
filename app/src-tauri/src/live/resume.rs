@@ -19,7 +19,7 @@ use ardoise_device::pages::{is_blackboard_page, turn_point};
 use ardoise_device::transport::TabletKind;
 use ardoise_media::replay::{ReplayOptions, Timeline};
 use ardoise_media::{Narration, NarrationHeader, narration_header};
-use ardoise_render::{Ground, NoteView};
+use ardoise_render::NoteView;
 
 use super::hub::file_fingerprint;
 use super::paper::PageImage;
@@ -68,20 +68,36 @@ pub struct ResumeSeed {
     /// without an image, or when its member is missing or its header cannot be read (the member
     /// then stays in the file as it is, and nothing is drawn).
     pub image: Option<Arc<PageImage>>,
-    /// What the ink lies on when the sheet's paper is slate and an image is drawn over it: the
+    /// What to write with when the sheet's paper is slate and an image is drawn over it: the
     /// blackboard would hide that image, so the session does not start with it
     /// ([`LiveSession::resuming`](super::session::LiveSession::resuming)). `None` on another paper
     /// (nothing is decided by it) and without an image drawn.
-    pub over_slate: Option<Ground>,
+    pub over_slate: Option<OverSlate>,
 }
 
-/// What the ink of `note` lies on, when its slate is under `image` (decoded here).
-fn over_slate(note: &Note, image: Option<&PageImage>) -> Option<Ground> {
+/// What to write with on a sheet that has an image over its slate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverSlate {
+    /// The usual pen: a worksheet.
+    UsualPen,
+    /// Chalk: a dark photo, a drawing on a transparent page, a small picture beside the middle.
+    Chalk,
+}
+
+/// What to write with on `note`, when its slate is under `image` (decoded here): one pen for the
+/// whole page, so what is in the middle of the page decides.
+fn over_slate(note: &Note, image: Option<&PageImage>) -> Option<OverSlate> {
     if note.background.paper != Paper::Slate {
         return None;
     }
     let picture = image?.picture()?;
-    Some(NoteView::new(note, Some(&picture)).ground())
+    let ground = NoteView::new(note, Some(&picture)).ground();
+    let middle = [note.page.width, note.page.height].map(|side| side as f32 / 2.0);
+    Some(if ground.is_dark_at(middle) {
+        OverSlate::Chalk
+    } else {
+        OverSlate::UsualPen
+    })
 }
 
 impl ResumeSeed {

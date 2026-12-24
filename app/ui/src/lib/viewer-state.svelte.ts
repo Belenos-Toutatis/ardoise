@@ -63,7 +63,7 @@ export function noteSnapshot(shared: SharedPage): LiveSnapshot {
     hover: null,
     presentation: null,
     saved: [],
-    ...(shared.paperImage ? { paperImage: true } : {}),
+    ...(shared.paperImage ? { paperImage: shared.paperImage } : {}),
   };
 }
 

@@ -701,22 +701,23 @@ fn a_slate_sheet_stays_a_slate_sheet_and_the_next_page_follows_the_blackboard() 
     assert!(session.pages()[1].note.background_image.is_none());
 }
 
-/// A sheet with slate paper and an image of one colour over the whole page, black ink on it.
+/// A sheet with slate paper and an A4 portrait image of one colour in the middle, as the import
+/// places it, black ink on it.
 fn slate_under(rgba: [u8; 4]) -> NoteFile {
     let mut note = sheet(A4_LANDSCAPE);
     note.background.paper = Paper::Slate;
     note.background_image = Some(BackgroundImage {
         name: "fiche.png".to_owned(),
         pdf_page: None,
-        rect: ImageRect::fit(A4_LANDSCAPE, (40, 20), ImageFit::Stretch),
+        rect: ImageRect::fit(A4_LANDSCAPE, (50, 71), ImageFit::Contain),
         quarter_turns: 0,
         opacity: 1.0,
     });
     let mut file = NoteFile::new(note);
     let image = Image {
-        width: 40,
-        height: 20,
-        pixels: rgba.repeat(40 * 20),
+        width: 50,
+        height: 71,
+        pixels: rgba.repeat(50 * 71),
     };
     file.background = Some(BackgroundFile {
         extension: "png".to_owned(),
@@ -725,14 +726,14 @@ fn slate_under(rgba: [u8; 4]) -> NoteFile {
     file
 }
 
-/// A worksheet finished on the blackboard has slate paper under its image: the blackboard hides the
-/// image, so it is not turned on by itself (`docs/questions.md` Q29).
+/// Slate paper under a worksheet: the blackboard would hide it, so it is not turned on by itself
+/// (`docs/questions.md` Q29).
 #[test]
 fn a_worksheet_over_slate_is_resumed_without_the_blackboard_that_would_hide_it() {
     let mut session = resumed_file(slate_under([250, 250, 250, 255]), Orientation::Landscape);
     let snapshot = session.snapshot();
     assert!(!snapshot.view.board);
-    assert_eq!(snapshot.style, LiveStyle::default(), "seen on white");
+    assert_eq!(snapshot.style, LiveStyle::default(), "for the sheet");
     assert!(snapshot.image_pixels.is_some());
     assert_eq!(
         snapshot.page_paper,
@@ -755,7 +756,7 @@ fn a_worksheet_over_slate_is_resumed_without_the_blackboard_that_would_hide_it()
     assert_eq!(back.page.background, snapshot.page.background);
     assert!(!session.pages()[0].needs_write());
 
-    // The next page has no image: white, as the worksheet looked, not the slate nobody saw.
+    // The next page has no image: white, for the same pen, which slate alone would hide.
     let new_page = |session: &mut LiveSession| {
         let mut out = Vec::new();
         session.command(
@@ -792,16 +793,40 @@ fn a_dark_photo_over_slate_is_resumed_with_chalk_and_without_the_blackboard() {
             (LiveStyle::default(), None, false),
             "{rgba:?}"
         );
-        // ...also after the blackboard...
+        // ...with the blackboard too, if someone turned it on...
         set_board(&mut session, true);
         assert_eq!(session.style(), LiveStyle::chalk());
+        assert_eq!(
+            session.carried_ink(),
+            (LiveStyle::chalk(), Some(LiveStyle::default()), true)
+        );
+        // ...which gives back the pen in use before it: the chalk, black ink would not be seen.
         set_board(&mut session, false);
-        assert_eq!(session.style(), LiveStyle::default());
-        // ...or the ink chosen on the sheet.
-        let mut session = resumed_file(slate_under(rgba), Orientation::Landscape);
+        assert_eq!(session.style(), LiveStyle::chalk());
+        assert_eq!(session.carried_ink(), (LiveStyle::default(), None, false));
+        // Or the ink chosen on the sheet, which the blackboard gives back.
         session.set_style(red, &mut Vec::new());
         assert_eq!(session.carried_ink(), (red, None, false));
+        set_board(&mut session, true);
+        assert_eq!(session.carried_ink(), (LiveStyle::chalk(), Some(red), true));
+        set_board(&mut session, false);
+        assert_eq!(session.style(), red);
     }
+}
+
+/// Slate under a worksheet, chosen or written on: the blackboard changes nothing of it.
+#[test]
+fn a_slate_sheet_with_a_worksheet_stays_slate_under_the_blackboard() {
+    let (_dir, library) = library();
+    let path = filed(&library, "", &slate_under([250, 250, 250, 255]));
+    let hub = LiveHub::new(config());
+    let mut sink = resume(&hub, &library, &path, A4_LANDSCAPE);
+    press_board(&hub, true);
+    stroke(&mut sink, 3000, 20);
+    hub.stop().unwrap();
+    let written = library.read(&path).unwrap().file.note;
+    assert_eq!(written.background.paper, Paper::Slate);
+    assert!(written.background_image.is_some());
 }
 
 #[test]
@@ -1460,10 +1485,24 @@ fn a_note_only_retitled_or_moved_goes_on_receiving_the_page_with_all_it_holds() 
     assert!(forks(&window).is_empty());
 }
 
-/// A kraft sheet with ink, resumed by a new hub, its bytes and stamp as a test compares them.
+/// A kraft sheet with ink and no image, its bytes and stamp as a test compares them.
 fn kraft_sheet(library: &Library) -> (PathBuf, Vec<u8>, FileStamp) {
+    filed_kraft(library, false)
+}
+
+/// The same with a worksheet over the kraft: its paper stays under the blackboard, which slate alone
+/// needs.
+fn kraft_worksheet(library: &Library) -> (PathBuf, Vec<u8>, FileStamp) {
+    filed_kraft(library, true)
+}
+
+fn filed_kraft(library: &Library, image: bool) -> (PathBuf, Vec<u8>, FileStamp) {
     let mut file = full_file(A5);
     file.note.background.paper = Paper::Kraft;
+    if !image {
+        file.note.background_image = None;
+        file.background = None;
+    }
     let path = filed(library, "", &file);
     let (bytes, stamp) = (std::fs::read(&path).unwrap(), FileStamp::of(&path).unwrap());
     (path, bytes, stamp)
@@ -1486,13 +1525,18 @@ fn assert_untouched(hub: &LiveHub, path: &Path, bytes: &[u8], stamp: &FileStamp)
 #[test]
 fn the_blackboard_left_on_over_a_sheet_does_not_reach_its_file() {
     let (_dir, library) = library();
-    let (path, bytes, stamp) = kraft_sheet(&library);
-    let hub = LiveHub::new(config());
-    let _sink = resume(&hub, &library, &path, A5);
-    press_board(&hub, true);
-    assert_eq!(hub.snapshot().page.background.paper, Paper::Slate);
-    std::thread::sleep(config().save_interval * 2);
-    assert_untouched(&hub, &path, &bytes, &stamp);
+    for (sheet, on_board) in [
+        (kraft_sheet(&library), Paper::Slate),
+        (kraft_worksheet(&library), Paper::Kraft),
+    ] {
+        let (path, bytes, stamp) = sheet;
+        let hub = LiveHub::new(config());
+        let _sink = resume(&hub, &library, &path, A5);
+        press_board(&hub, true);
+        assert_eq!(hub.snapshot().page.background.paper, on_board);
+        std::thread::sleep(config().save_interval * 2);
+        assert_untouched(&hub, &path, &bytes, &stamp);
+    }
 }
 
 #[test]
@@ -1561,18 +1605,23 @@ fn ink_written_under_the_blackboard_keeps_the_slate_it_needs() {
 #[test]
 fn chalk_from_a_blackboard_turned_on_elsewhere_keeps_the_slate_too() {
     let (_dir, library) = library();
-    let (path, _, _) = kraft_sheet(&library);
-    let hub = LiveHub::new(config());
-    let mut sink = resume(&hub, &library, &path, A5);
-    hub.command(LiveCommandKind::NextPage).unwrap();
-    press_board(&hub, true);
-    hub.command(LiveCommandKind::PreviousPage).unwrap();
-    stroke(&mut sink, 3000, 5);
-    hub.stop().unwrap();
-    assert_eq!(
-        library.read(&path).unwrap().file.note.background.paper,
-        Paper::Slate
-    );
+    for (sheet, written) in [
+        (kraft_sheet(&library), Paper::Slate),
+        (kraft_worksheet(&library), Paper::Kraft),
+    ] {
+        let (path, _, _) = sheet;
+        let hub = LiveHub::new(config());
+        let mut sink = resume(&hub, &library, &path, A5);
+        hub.command(LiveCommandKind::NextPage).unwrap();
+        press_board(&hub, true);
+        hub.command(LiveCommandKind::PreviousPage).unwrap();
+        stroke(&mut sink, 3000, 5);
+        hub.stop().unwrap();
+        assert_eq!(
+            library.read(&path).unwrap().file.note.background.paper,
+            written
+        );
+    }
 }
 
 #[test]
@@ -2985,17 +3034,23 @@ fn a_paper_chosen_under_the_blackboard_reaches_the_file_and_chalk_still_wants_sl
         seyes_white()
     );
 
-    // Chalk written under it: the slate it needs, whatever was chosen.
-    let (path, _, _) = kraft_sheet(&library);
-    let hub = LiveHub::new(config());
-    let mut sink = resume(&hub, &library, &path, A5);
-    hub.set_page_paper(0, seyes_white()).unwrap();
-    press_board(&hub, true);
-    stroke(&mut sink, 3000, 5);
-    hub.stop().unwrap();
-    let written = library.read(&path).unwrap().file.note;
-    assert_eq!(written.background.paper, Paper::Slate);
-    assert_eq!(written.background.template, Template::Seyes);
+    // Chalk written under it: the slate it needs, whatever was chosen; with a worksheet, the paper
+    // chosen.
+    for (sheet, paper) in [
+        (kraft_sheet(&library), Paper::Slate),
+        (kraft_worksheet(&library), Paper::White),
+    ] {
+        let (path, _, _) = sheet;
+        let hub = LiveHub::new(config());
+        let mut sink = resume(&hub, &library, &path, A5);
+        hub.set_page_paper(0, seyes_white()).unwrap();
+        press_board(&hub, true);
+        stroke(&mut sink, 3000, 5);
+        hub.stop().unwrap();
+        let written = library.read(&path).unwrap().file.note;
+        assert_eq!(written.background.paper, paper);
+        assert_eq!(written.background.template, Template::Seyes);
+    }
 }
 
 #[test]

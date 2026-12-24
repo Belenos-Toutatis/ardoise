@@ -66,7 +66,7 @@ impl TextFill {
         if path.is_empty() {
             return None;
         }
-        let color = ground.ink(None, color);
+        let color = ground.object_ink(object, color);
         let [e, f] = object.page_point([0.0, 0.0]);
         let [ux, uy] = object.page_point([1.0, 0.0]);
         let [vx, vy] = object.page_point([0.0, 1.0]);

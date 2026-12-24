@@ -15,7 +15,7 @@ use ardoise_core::note::{Background, PageSize, Paper, Template};
 use ardoise_ink::Rgba;
 use tiny_skia::{Color, Paint, PathBuilder, Pixmap, Rect, Transform};
 
-use crate::look::{Ground, UNITS_PER_INCH};
+use crate::look::{UNITS_PER_INCH, is_dark_colour};
 use crate::noise::value_noise;
 use crate::{Image, MAX_SIDE, image_from};
 
@@ -49,9 +49,10 @@ pub fn paper_color(paper: Paper) -> Rgba {
 }
 
 /// True for papers on which light ink shows best (slate, dark custom colours). Of the paper
-/// alone: what the ink of a page lies on, its image included, is [`Ground`].
+/// alone: what the ink of a page lies on, its image included, is [`Ground`](crate::Ground).
 pub fn is_dark(paper: Paper) -> bool {
-    Ground::paper(paper).is_dark()
+    let c = paper_color(paper);
+    is_dark_colour([c.r, c.g, c.b])
 }
 
 /// One family of printed lines: colour, opacity and thickness in millimetres.

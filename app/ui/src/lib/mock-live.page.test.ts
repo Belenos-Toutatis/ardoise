@@ -98,6 +98,30 @@ describe('browser stand-in: the paper of the current page', () => {
     expect(sub.last().pagePaper).toBe('kraft');
   });
 
+  it('keeps the own paper of a page with an image under the blackboard, slate for a page made on it', async () => {
+    const sub = await subscribe();
+    start();
+    paper(SEYES);
+    image({ kind: 'set', key: KEY, image: PDF });
+    view(true);
+    expect(sub.last().page.background).toEqual(SEYES);
+    expect(sub.last().pagePaper).toBe('cream');
+    // Its paper chosen meanwhile, then its image taken away: the page is the board.
+    paper({ ...SEYES, paper: 'kraft' });
+    expect(sub.last().page.background.paper).toBe('kraft');
+    image({ kind: 'remove' });
+    expect(sub.last().page.background.paper).toBe('slate');
+    expect(sub.last().pagePaper).toBe('kraft');
+    // A page made on the board is slate, an image put on it or not, until the board is off.
+    command('newPage');
+    image({ kind: 'set', key: KEY, image: PDF }, 1);
+    expect(sub.last().page.background.paper).toBe('slate');
+    view(false);
+    expect(sub.last().page.background.paper).toBe('kraft');
+    view(true);
+    expect(sub.last().page.background.paper).toBe('kraft');
+  });
+
   it('chooses slate as a paper without the board: the page is slate, and it is its own paper', async () => {
     const sub = await subscribe();
     start();

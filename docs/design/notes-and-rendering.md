@@ -44,17 +44,29 @@ app/src-tauri     ardoise.exe --import-inkspace [LocalState] [--library DIR] [--
   deterministic paper texture), then visible layers in order, strokes filled from `ardoise_ink::outline`, each tool
   with its look (pencil grain, felt-tip, brush, translucent highlighter, chalk), anti-aliased. `encode_png(&Image)`.
 - **What lies under the ink** (`Ground` in `look.rs`, its twin for the screens `lib/ink-ground.ts`; `docs/questions.md` Q29)
-  decides how the highlighter blends and when white ink is drawn black. Two facts: the *tone* (the paper's colour, or with
-  an image the mean of the page's background: image coverage × opacity × mean colour of the image, the paper for the rest;
-  white where the paper is left out) and whether the note's *own* paper is dark. Dark ground (tone under 110 of luminance):
-  the highlighter is screened. Ink whose red, green and blue are all 200 or more is drawn black (its alpha kept, the note
-  unchanged) when the tone's are too, the tool is not the highlighter, and the tool is the chalk **or** the note's own paper
-  is dark (typed text and equations have no tool: the paper alone decides). So chalk shows once the blackboard is off or
-  hidden by a worksheet, and white ink shows without its slate. The limits are wanted, each has its test in both languages:
-  white ballpoint on white paper is correction fluid and stays white, so does white ink on kraft paper and on a dark photo.
-  The mean of an image is computed once, when Rust decodes it (`Picture`); the screens get the background as one picture
-  (paper, template, texture and image) and average that one once (`meanColor`, on a small canvas), only for a page with an
-  image: near the threshold the two may differ a little.
+  decides how the highlighter blends and when white ink is drawn black. It is chosen **per stroke, from its first point**, so
+  that a stroke in progress never changes colour while it grows and equals the finished one; for a text frame or an equation,
+  from the centre of its frame. Never from the whole page: a worksheet placed by the import (whole, in the middle) covers half
+  of a landscape page, whose mean says nothing of the sheet nor of the margins.
+  - *Zones*: the image's rectangle when the image is drawn (its mean colour and opacity over the paper), the paper
+    elsewhere. The blackboard on: slate everywhere (its image is not drawn). No background drawn: white everywhere.
+  - A zone is *light* when, for the paper, its red, green and blue are all 200 or more (kraft is not), for the image, its
+    luminance is 150 or more (a greyish photo of a sheet, a dense page of a textbook are). It is *dark* under a luminance of
+    110: the highlighter is screened there, multiplied elsewhere.
+  - Light ink (its red, green and blue all 200 or more, the highlighter excepted) is drawn black, its alpha kept and the note
+    unchanged, when the zone it is **drawn** on is light and either the tool is the chalk or the zone the **note itself** gives
+    it (paper and image, background drawn) is not light. The second case is ink that could be read where it was written
+    and no longer is once the background is left out. Typed text and equations have no tool: that case alone.
+  - So chalk shows once the blackboard is off, white in slate margins and black on the worksheet between them; a white
+    ballpoint on white paper or on a worksheet, even over slate, is correction fluid and stays white everywhere; on
+    slate, kraft or a dark photo it is black without the background. A white pencil, ballpoint or felt tip used on the
+    blackboard over a light page cannot be told from correction fluid once it is off: the guide says to write with the chalk.
+  - Only the point-in-rectangle test is made per stroke. The mean of an image is computed once, when Rust decodes it
+    (`Picture`); the screens get the background as one picture (paper, template, texture and image) and average once the part
+    where the image is (`meanColor`, on a small canvas): near the thresholds the two may differ a little. The live windows
+    keep that mean while the same image is drawn again (moved, paler, shown again after the blackboard).
+  - What is not a stroke goes by the place where it is: the selection's frame by its centre, the caret and the preview of an
+    equation by the frame's, the projector's marks by the press.
 - Deterministic output (no randomness without a fixed seed) so that reference images are stable.
 - Reference images: synthetic notes covering every tool, colour, paper and template, rendered to `testdata/golden/`;
   a test compares fresh renders with a tolerance written in the test; `cargo xtask golden` regenerates them.

@@ -18,7 +18,7 @@ use ardoise_ink::Stroke;
 use tiny_skia::{Color, Path, Pixmap, Rect};
 
 use crate::ink::{InkPainter, Prepared, fill_solid};
-use crate::look::{Blend, Ground};
+use crate::look::Blend;
 use crate::picture::{self, NoteView};
 use crate::{DrawItem, Image, MAX_SIDE, RenderError, background, image_from, text};
 
@@ -164,7 +164,8 @@ pub struct PageCanvas {
 impl PageCanvas {
     /// The background of the note (nothing for [`Backdrop::Transparent`]; with
     /// [`Backdrop::Paper`], its background image over the paper when the view has its pixels)
-    /// on a page of [`image_size`] pixels, at most 16 384 px a side.
+    /// on a page of [`image_size`] pixels, at most 16 384 px a side. The pixels count without the
+    /// background too: white ink is drawn for what it was written on ([`Ground`](crate::Ground)).
     pub fn new<'a>(
         view: impl Into<NoteView<'a>>,
         scale: f32,
@@ -178,19 +179,20 @@ impl PageCanvas {
             return Err(size_error);
         }
         let mut pixmap = Pixmap::new(width, height).ok_or(size_error)?;
+        let ground = view.ground();
         let ground = match backdrop {
             Backdrop::Paper => {
                 background::paint(&mut pixmap, &note.background, note.page, scale);
                 if let Some(placed) = view.placed() {
                     picture::paint(&mut pixmap, &placed, scale);
                 }
-                view.ground()
+                ground
             }
             Backdrop::White => {
                 pixmap.fill(Color::WHITE);
-                Ground::without_paper(note.background.paper)
+                ground.without_background()
             }
-            Backdrop::Transparent => Ground::without_paper(note.background.paper),
+            Backdrop::Transparent => ground.without_background(),
         };
         let painter = InkPainter::new(&pixmap, scale, ground);
         Ok(Self {
@@ -258,7 +260,7 @@ impl PageCanvas {
     pub fn prepare_object(&self, object: &PageObject) -> PreparedObject {
         let fill = text::page_outline(object).and_then(|(glyphs, color)| {
             let path = self.painter.glyph_path(&glyphs)?;
-            let color = self.painter.look().ground().ink(None, color);
+            let color = self.painter.look().ground().object_ink(object, color);
             Some((
                 path,
                 [color.r, color.g, color.b],

@@ -336,7 +336,11 @@ Live session and presentation (package B):
 - The blackboard changes the paper of the current and new pages only; leaving it restores the previous style. It hides the
   page's background image on every screen (`effectiveImage`, `docs/questions.md` Q29), which the page keeps, in memory and in
   its file, and which comes back with the paper; the Fond tab says so (`live.background.board`). The chalk written on it is
-  drawn black once the page is light again (`Ground`, `notes-and-rendering.md`).
+  drawn black where the page is light again (`Ground`, `notes-and-rendering.md`). A page with an image keeps its own paper
+  while the blackboard is on, in memory and in its file (`Page::paper_on_board`; the windows draw slate all the same,
+  `effectiveBackground`): ink written in the margins before stays readable, and a session finished with the blackboard on
+  leaves the worksheet as it was. A page made while the blackboard was on (`Page::made_on_board`) is slate, an image put on it
+  or not, until the blackboard is turned off on it or its paper is chosen.
 - Sends and file writes happen outside the hub's lock (a window or the disk never delays the tablet's input); within
   a batch, points are grouped and only the last `hover` is kept.
 - Full screen uses `set_fullscreen_on_monitor` at the monitor's physical position (safer with mixed DPI); the
@@ -581,13 +585,14 @@ and the stroke in progress are lost.
 - **Blackboard.** Each page keeps the paper to give back (`paper_before_board`). A slate sheet has slate as its own paper: turning
   the blackboard off keeps it. A resumed sheet starts with the blackboard on only if it is slate (with chalk), whatever the
   last session did; the style from before the blackboard carries over. A slate sheet with an image starts without the
-  blackboard, which would hide it (Q29): with the usual pen on a light worksheet, with chalk on a dark photo
-  (`ResumeSeed.over_slate`); its next page is then white, not the slate nobody saw (`Page::paper_of_next`), unless that paper
-  or the image was changed since. Such a blackboard stays with the sheet: a plain
+  blackboard, which would hide it (Q29), whatever pen it needs (`ResumeSeed.over_slate`, by what is in the middle of the page):
+  the usual one on a worksheet, its next page then white (`Page::paper_of_next`) unless that paper or the image was changed
+  since; chalk on a dark photo, its next page slate, and the blackboard turned on then off gives that chalk back
+  (`style_before_sheet`). Such a blackboard stays with the sheet: a plain
   `live_start` after it opens on paper with that earlier style (`carried_ink`, `board_imposed`); one that was asked for carries over,
   and gives back the ink it replaced. On a resumed sheet the page in memory shows slate while the file keeps its paper: slate is
   written only once ink was added under the blackboard (`Resumed.ink_on_board`, also on a sheet it was not turned on over), for
-  white chalk, and until that ink is gone. A blackboard left on at « Finish » or turned off on another page changes nothing in the
+  white chalk, and until that ink is gone; never on a sheet with an image, which keeps its paper. A blackboard left on at « Finish » or turned off on another page changes nothing in the
   file; shown again with it off, the sheet has its paper back in memory too (`settle_paper`). An ordinary page
   that was not on screen when the blackboard was turned on is slate from the first ink written on it under the blackboard, for
   the same chalk (`Page::finish`); turning the blackboard off on it gives its own paper back, as on any page, and a stroke

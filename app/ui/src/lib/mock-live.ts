@@ -223,6 +223,8 @@ interface Session {
   resumed: Map<string, ResumedSheet>;
   /** M17: each page's own paper (by note id), what it has without the blackboard; kept while the board hides it. */
   own: Map<string, Paper>;
+  /** The pages (note ids) made while the blackboard was on, slate from the start (`Page::made_on_board`). */
+  madeOnBoard: Set<string>;
   /** M17: the pixels of each page's image (by note id). */
   images: Map<string, ImagePixels>;
   /** The `sheetForked` events so far: a window that subscribes later gets them too. */
@@ -561,6 +563,11 @@ function snapshot(): LiveSnapshot {
 function ownPaper(s: Session, page: Note): Paper {
   if (!s.view.board) return page.background.paper;
   return s.own.get(page.id) ?? s.resumed.get(page.id)?.before.background.paper ?? 'white';
+}
+
+/** The page's paper while the blackboard is on: slate, or its own when it has an image (`Page::paper_on_board`). */
+function paperOnBoard(s: Session, page: Note): Paper {
+  return page.backgroundImage && !s.madeOnBoard.has(page.id) ? ownPaper(s, page) : 'slate';
 }
 
 /** A page the tablet cannot turn: a resumed sheet, or a page with an image and ink (`Page::held_fixed`). */
@@ -1021,7 +1028,7 @@ function writePage(s: Session, page: Note): LiveEvent[] {
   // Like `hub::written_sheet`: a sheet without new ink is the sheet it was, and the blackboard's
   // slate is written only with ink under it.
   const same = sheet && JSON.stringify(page.strokes) === JSON.stringify(sheet.before.strokes);
-  // The paper: slate when ink was added under the board, else the own paper once it was changed on purpose, else the one read.
+  // The paper: the page's when ink was added under the board, else the own paper once it was changed on purpose, else the one read.
   const written: Note =
     sheet && (same || !sheet.inkOnBoard)
       ? {
@@ -1405,18 +1412,15 @@ function checkedImage(page: PageSize, image: BackgroundImage): BackgroundImage {
   return { ...image, rect: { x: rx, y: ry, width: rw, height: rh }, quarterTurns: turns, opacity: Math.min(1, Math.max(0, opacity)) };
 }
 
-/** `live_page_paper`: the paper of the page on screen. The blackboard keeps the page slate: only the template and the texture show. */
+/** `live_page_paper`: the paper of the page on screen. The blackboard keeps the page slate (but for one with an image): only the template and the texture show. */
 function pagePaper(s: Session, pageIndex: number, background: Background): void {
   if (pageIndex !== s.pageIndex) throw stale();
   const page = s.pages[pageIndex];
   const before = JSON.stringify([page.background, ownPaper(s, page)]);
-  if (s.view.board) {
-    s.own.set(page.id, background.paper);
-    page.background = { ...copy(background), paper: page.background.paper };
-  } else {
-    page.background = copy(background);
-    s.own.set(page.id, background.paper);
-  }
+  s.own.set(page.id, background.paper);
+  s.madeOnBoard.delete(page.id);
+  const shown = page.backgroundImage ? background.paper : page.background.paper;
+  page.background = { ...copy(background), paper: s.view.board ? shown : background.paper };
   if (JSON.stringify([page.background, ownPaper(s, page)]) === before) return;
   const sheet = s.resumed.get(page.id);
   if (sheet) sheet.paperEdited = true;
@@ -1453,6 +1457,7 @@ function pageImage(s: Session, pageIndex: number, op: LivePageImageOp): void {
     default:
       throw invalid(String((op as { kind: unknown }).kind));
   }
+  if (s.view.board) page.background = { ...page.background, paper: paperOnBoard(s, page) };
   const sheet = s.resumed.get(page.id);
   if (sheet) sheet.imageEdited = true;
   const events: LiveEvent[] = [];
@@ -1545,10 +1550,11 @@ function addPage(s: Session): void {
   // The paper of the page on screen goes on (its own paper, not the slate of the board; no image).
   const from = s.pages[s.pageIndex];
   let own = from ? ownPaper(s, from) : undefined;
-  // The slate a worksheet hides on a sheet resumed is not what the class saw: the next page is white, as in Rust.
+  // Slate under a worksheet, resumed to be written on with the usual pen: the next page is white, as in Rust.
   if (from?.backgroundImage && own === 'slate' && s.resumed.has(from.id) && !s.view.board) own = 'white';
   const page = blankPage(s, s.view.board, from && own ? { paper: own, template: from.background.template, texture: from.background.texture } : undefined);
   if (own) s.own.set(page.id, own);
+  if (s.view.board) s.madeOnBoard.add(page.id);
   s.pages.push(page);
   s.pageStart.set(page.id, s.record);
 }
@@ -1624,13 +1630,13 @@ function setView(s: Session, requested: LiveViewState): void {
     broadcast([{ type: 'view', view: copy(view) }]);
     return;
   }
-  // Blackboard: slate paper and white chalk; switched off, the paper and style come back.
+  // Blackboard: slate paper (a page with an image keeps its own, which the windows do not draw) and white chalk;
+  // switched off, the paper and style come back.
   const page = s.pages[s.pageIndex];
-  if (view.board) s.own.set(page.id, page.background.paper);
-  page.background = {
-    ...page.background,
-    paper: view.board ? 'slate' : (s.own.get(page.id) ?? s.resumed.get(page.id)?.before.background.paper ?? 'white'),
-  };
+  if (view.board && page.background.paper !== 'slate') s.own.set(page.id, page.background.paper);
+  if (!view.board) s.madeOnBoard.delete(page.id);
+  const own = s.own.get(page.id) ?? s.resumed.get(page.id)?.before.background.paper ?? 'white';
+  page.background = { ...page.background, paper: view.board ? paperOnBoard(s, page) : own };
   if (view.board) {
     s.styleBeforeBoard = s.style;
     s.style = CHALK_STYLE;
@@ -1665,6 +1671,7 @@ function openSession(first: { page: Note; sheet: ResumedSheet } | null): LiveSna
     histories: new Map(),
     resumed: new Map(),
     own: new Map(),
+    madeOnBoard: new Set(),
     images: new Map(),
     forks: [],
   };

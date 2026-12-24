@@ -10,13 +10,12 @@
 //! | `FeltTip`     | a faint, wider halo, then a slightly translucent core: a soft edge      |
 //! | `Pencil`      | graphite grain (seeded per stroke), darker with more pressure           |
 //! | `Brush`       | solid (the outline is tapered)                                          |
-//! | `Highlighter` | multiply blending: colours the page, leaves dark ink dark (screen on a dark page) |
+//! | `Highlighter` | multiply blending: colours the page, leaves dark ink dark (screen where it is dark) |
 //! | `Chalk`       | coarse grain with gaps, like chalk on a blackboard                      |
 //!
-//! Two of these depend on what lies under the ink, the [`Ground`]: the highlighter's blending,
-//! and the colour of light ink that was written for a dark paper (the chalk of the blackboard),
-//! drawn black where the page is light ([`Ground::ink`]). `lib/ink-ground.ts` is the same rule
-//! for the screens.
+//! Two of these depend on what lies under each stroke, the [`Ground`]: the highlighter's blending,
+//! and the colour of light ink, drawn black where it would be lost on a light page
+//! ([`Ground::ink`]). `lib/ink-ground.ts` is the same rule for the screens.
 //!
 //! The stroke colour's alpha multiplies every tool's own opacity. A stroke is filled as one
 //! path, so where it crosses itself it is not painted twice. Vector formats cannot reproduce
@@ -25,7 +24,7 @@
 
 use std::sync::OnceLock;
 
-use ardoise_core::note::Paper;
+use ardoise_core::note::{ImageRect, PageObject, Paper};
 use ardoise_ink::{Outline, Rgba, Stroke, Tool, outline};
 
 use crate::background::paper_color;
@@ -50,24 +49,63 @@ const VECTOR_DPI: f32 = 300.0;
 /// Device units (10 µm) per inch.
 pub(crate) const UNITS_PER_INCH: f32 = 2540.0;
 
-/// A page darker than this (relative luminance, 0..255) is dark.
+/// A part of the page darker than this (relative luminance, 0..255) is dark.
 const DARK_BELOW: f32 = 110.0;
-/// A colour whose red, green and blue all reach this value is light: ink this light cannot be
-/// read on a page this light.
+/// An image at least this light (relative luminance of its mean colour) is light: a photo of a
+/// sheet of paper is grey, a page full of text greyer still, and white ink cannot be read on them.
+const LIGHT_IMAGE_FROM: f32 = 150.0;
+/// A colour whose red, green and blue all reach this value is light, a paper's or an ink's: ink
+/// this light cannot be read on a paper this light (on kraft paper it can).
 const LIGHT_FROM: u8 = 200;
 
 fn is_light([r, g, b]: [u8; 3]) -> bool {
     r.min(g).min(b) >= LIGHT_FROM
 }
 
-/// What lies under the ink of a page, as far as the ink's look depends on it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+fn luminance([r, g, b]: [u8; 3]) -> f32 {
+    0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)
+}
+
+/// A part of the page where the ink lies on one colour.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Zone {
+    /// The paper's colour, or the mean colour of what an image makes of it.
+    rgb: [u8; 3],
+    /// An image is drawn there.
+    image: bool,
+}
+
+impl Zone {
+    /// A page without its background: white once printed or placed in a document.
+    const NOTHING: Zone = Zone {
+        rgb: [255; 3],
+        image: false,
+    };
+
+    fn is_dark(self) -> bool {
+        luminance(self.rgb) < DARK_BELOW
+    }
+
+    fn is_light(self) -> bool {
+        if self.image {
+            luminance(self.rgb) >= LIGHT_IMAGE_FROM
+        } else {
+            is_light(self.rgb)
+        }
+    }
+}
+
+/// What lies under the ink of a page, as far as the ink's look depends on it: the paper and, in its
+/// rectangle, the background image. A stroke goes by what is under its first point, so that it keeps
+/// its colour while it grows and wherever it goes; a text frame or an equation, by what is under the
+/// centre of its box.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ground {
-    /// The colour of the page: its paper's, or the mean colour of what an image makes of it.
-    tone: [u8; 3],
-    /// The note's own paper is dark, whether it is drawn, covered by an image or left out: its
-    /// light ink was written to be read on it.
-    dark_paper: bool,
+    paper: Zone,
+    image: Option<(ImageRect, Zone)>,
+    /// The background is drawn. Otherwise the ink is on white, but what it was written on still
+    /// tells whether it was to be read there or to hide something.
+    drawn: bool,
 }
 
 impl Ground {
@@ -75,39 +113,65 @@ impl Ground {
     pub fn paper(paper: Paper) -> Self {
         let c = paper_color(paper);
         Self {
-            tone: [c.r, c.g, c.b],
-            dark_paper: is_dark_colour([c.r, c.g, c.b]),
+            paper: Zone {
+                rgb: [c.r, c.g, c.b],
+                image: false,
+            },
+            image: None,
+            drawn: true,
         }
     }
 
-    /// The same note where its page has the mean colour `tone` (an image over the paper).
-    pub fn with_tone(self, tone: [u8; 3]) -> Self {
-        Self { tone, ..self }
+    /// The same note with an image over `rect`, where the page has the mean colour `rgb`.
+    pub fn with_image(self, rect: ImageRect, rgb: [u8; 3]) -> Self {
+        Self {
+            image: Some((rect, Zone { rgb, image: true })),
+            ..self
+        }
     }
 
-    /// A note drawn without its `paper`: on white, or on nothing (white once printed or placed
-    /// in a document).
-    pub fn without_paper(paper: Paper) -> Self {
-        Self::paper(paper).with_tone([255; 3])
+    /// The same note drawn without its background: on white, or on nothing (white once printed or
+    /// placed in a document).
+    pub fn without_background(self) -> Self {
+        Self {
+            drawn: false,
+            ..self
+        }
     }
 
-    /// The page is dark: the highlighter lightens it instead of darkening it.
-    pub fn is_dark(self) -> bool {
-        is_dark_colour(self.tone)
+    /// What the note itself puts under the point `at` of the page, drawn or not.
+    fn own(&self, at: [f32; 2]) -> Zone {
+        match self.image {
+            Some((rect, zone)) if rect.contains(at) => zone,
+            _ => self.paper,
+        }
     }
 
-    /// The colour `color` is drawn in, by `tool` (`None` for a text frame or an equation): black,
-    /// its alpha kept, for light ink on a light page when that ink was meant for a dark one
-    /// (chalk, or anything on a note whose own paper is dark); as it is otherwise. So white
-    /// ballpoint on white paper, which hides what is under it as correction fluid does, stays
-    /// white; so does white ink on kraft or on a photo, where it can be read. The highlighter
-    /// never changes: it has no ink of its own to read.
-    pub fn ink(self, tool: Option<Tool>, color: Rgba) -> Rgba {
-        let for_dark = self.dark_paper || tool == Some(Tool::Chalk);
-        if for_dark
-            && tool != Some(Tool::Highlighter)
+    fn zone(&self, at: [f32; 2]) -> Zone {
+        if self.drawn {
+            self.own(at)
+        } else {
+            Zone::NOTHING
+        }
+    }
+
+    /// The page is dark at the point `at`: the highlighter lightens it instead of darkening it.
+    pub fn is_dark_at(&self, at: [f32; 2]) -> bool {
+        self.zone(at).is_dark()
+    }
+
+    /// The colour in which `color` is drawn at the point `at` by `tool` (`None` for a text frame or
+    /// an equation): black, its alpha kept, for light ink that lies on a light part of the page
+    /// where it is meant to be read, that is chalk, or any ink that the note's own background shows
+    /// and that is drawn without it; as it is otherwise. So white ballpoint on white paper or on a
+    /// worksheet, which hides what is under it as correction fluid does, stays white; so does white
+    /// ink on slate, on kraft or on a dark photo, where it can be read, until that background is
+    /// left out. The highlighter never changes: it has no ink of its own to read.
+    pub fn ink(&self, tool: Option<Tool>, color: Rgba, at: [f32; 2]) -> Rgba {
+        if tool != Some(Tool::Highlighter)
             && is_light([color.r, color.g, color.b])
-            && is_light(self.tone)
+            && self.zone(at).is_light()
+            && (tool == Some(Tool::Chalk) || !self.own(at).is_light())
         {
             Rgba {
                 a: color.a,
@@ -117,11 +181,30 @@ impl Ground {
             color
         }
     }
+
+    /// The colour `stroke` is drawn in ([`ink`](Self::ink) at its first point).
+    pub fn stroke_ink(&self, stroke: &Stroke) -> Rgba {
+        self.ink(Some(stroke.tool), stroke.color, first_point(stroke))
+    }
+
+    /// The colour `color` of a text frame or an equation is drawn in ([`ink`](Self::ink) at the
+    /// centre of its box).
+    pub fn object_ink(&self, object: &PageObject, color: Rgba) -> Rgba {
+        self.ink(None, color, object.page_centre())
+    }
 }
 
-/// Whether a page of colour `rgb` is dark.
-pub(crate) fn is_dark_colour([r, g, b]: [u8; 3]) -> bool {
-    0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b) < DARK_BELOW
+/// Where `stroke` starts; for a stroke without a point, nowhere on the page: in no image.
+fn first_point(stroke: &Stroke) -> [f32; 2] {
+    stroke
+        .points
+        .first()
+        .map_or([f32::NAN; 2], |point| [point.x, point.y])
+}
+
+/// Whether a paper of colour `rgb` is dark.
+pub(crate) fn is_dark_colour(rgb: [u8; 3]) -> bool {
+    luminance(rgb) < DARK_BELOW
 }
 
 /// How a fill combines with what is below it.
@@ -129,9 +212,9 @@ pub(crate) fn is_dark_colour([r, g, b]: [u8; 3]) -> bool {
 pub enum Blend {
     /// Paint over (source-over).
     Normal,
-    /// Darkens: the highlighter on a light page.
+    /// Darkens: the highlighter where the page is light.
     Multiply,
-    /// Lightens: the highlighter on a dark page.
+    /// Lightens: the highlighter where the page is dark.
     Screen,
 }
 
@@ -236,7 +319,7 @@ impl Look {
 
     /// The fills of `stroke` with the given grain seed and mean pressure.
     fn fills_with(&self, stroke: &Stroke, seed: u32, pressure: f32) -> Vec<Fill> {
-        let c = self.ground.ink(Some(stroke.tool), stroke.color);
+        let c = self.ground.stroke_ink(stroke);
         let alpha = f32::from(c.a) / 255.0;
         let rgb = [c.r, c.g, c.b];
         let fill = |outline, opacity: f32, blend, grain| Fill {
@@ -262,7 +345,7 @@ impl Look {
                 ]
             }
             Tool::Highlighter => {
-                let blend = if self.ground.is_dark() {
+                let blend = if self.ground.is_dark_at(first_point(stroke)) {
                     Blend::Screen
                 } else {
                     Blend::Multiply
@@ -364,9 +447,24 @@ mod tests {
     use ardoise_ink::Point;
 
     const WHITE_PAGE: Ground = Ground {
-        tone: [255; 3],
-        dark_paper: false,
+        paper: Zone::NOTHING,
+        image: None,
+        drawn: true,
     };
+
+    /// Where the test strokes start.
+    const START: [f32; 2] = [0.0, 500.0];
+
+    /// `paper` with an image of colour `rgb` all around the start of the test strokes.
+    fn under_image(paper: Paper, rgb: [u8; 3]) -> Ground {
+        let rect = ImageRect {
+            x: -100.0,
+            y: 400.0,
+            width: 200.0,
+            height: 200.0,
+        };
+        Ground::paper(paper).with_image(rect, rgb)
+    }
 
     fn stroke(tool: Tool, color: Rgba) -> Stroke {
         Stroke {
@@ -461,11 +559,12 @@ mod tests {
         let slate = Ground::paper(Paper::Slate);
         assert_eq!(marker(WHITE_PAGE)[0].blend, Blend::Multiply);
         assert_eq!(marker(slate)[0].blend, Blend::Screen);
-        // The page's colour decides, not the paper: a white sheet over slate is a light page, a
-        // night photo over white paper a dark one.
-        let covered = |ground: Ground, tone| marker(ground.with_tone(tone))[0].blend;
-        assert_eq!(covered(slate, [250; 3]), Blend::Multiply);
-        assert_eq!(covered(WHITE_PAGE, [30, 30, 50]), Blend::Screen);
+        // What is under the start of the stroke decides, not the paper alone: a white sheet over
+        // slate is light, a night photo over white paper dark. Without the background, all is white.
+        let covered = |paper, rgb| marker(under_image(paper, rgb))[0].blend;
+        assert_eq!(covered(Paper::Slate, [250; 3]), Blend::Multiply);
+        assert_eq!(covered(Paper::White, [30, 30, 50]), Blend::Screen);
+        assert_eq!(marker(slate.without_background())[0].blend, Blend::Multiply);
 
         let pencil = look.fills(&stroke(Tool::Pencil, Rgba::BLACK));
         assert_eq!(pencil[0].grain, Some(Grain::Pencil));
@@ -479,32 +578,33 @@ mod tests {
         assert!(chalk[0].flat_opacity() < CHALK_OPACITY);
     }
 
-    /// The colour of `tool`'s white ink on `ground`: black or white.
-    fn white_ink_is_black(ground: Ground, tool: Option<Tool>) -> bool {
+    /// The colour of `tool`'s white ink on `ground`, at the point `at`: black or white.
+    fn black_at(ground: Ground, tool: Option<Tool>, at: [f32; 2]) -> bool {
         let half = Rgba {
             a: 128,
             ..Rgba::WHITE
         };
-        let drawn = ground.ink(tool, half);
+        let drawn = ground.ink(tool, half, at);
         assert_eq!(drawn.a, 128, "the alpha is kept");
         assert!([0, 255].contains(&drawn.r) && drawn.r == drawn.g && drawn.g == drawn.b);
         drawn.r == 0
+    }
+
+    fn is_black(ground: Ground, tool: Option<Tool>) -> bool {
+        black_at(ground, tool, START)
     }
 
     #[test]
     fn chalk_is_black_on_a_light_page_and_white_on_slate() {
         let chalk = Some(Tool::Chalk);
         // The blackboard turned off: chalk on white or cream paper.
-        assert!(white_ink_is_black(Ground::paper(Paper::White), chalk));
-        assert!(white_ink_is_black(Ground::paper(Paper::Cream), chalk));
-        assert!(!white_ink_is_black(Ground::paper(Paper::Slate), chalk));
-        // Without its slate, and under a white worksheet.
+        assert!(is_black(Ground::paper(Paper::White), chalk));
+        assert!(is_black(Ground::paper(Paper::Cream), chalk));
+        assert!(!is_black(Ground::paper(Paper::Slate), chalk));
+        // Without its slate, and on a white worksheet over it.
         let slate = Ground::paper(Paper::Slate);
-        assert!(white_ink_is_black(
-            Ground::without_paper(Paper::Slate),
-            chalk
-        ));
-        assert!(white_ink_is_black(slate.with_tone([248, 249, 250]), chalk));
+        assert!(is_black(slate.without_background(), chalk));
+        assert!(is_black(under_image(Paper::Slate, [248, 249, 250]), chalk));
         // The fills say so, and the coloured chalks keep their colour.
         let fills = |color| Look::vector(WHITE_PAGE).fills(&stroke(Tool::Chalk, color))[0].rgb;
         assert_eq!(fills(Rgba::WHITE), [0; 3]);
@@ -514,56 +614,97 @@ mod tests {
         assert_eq!(fills(Rgba::rgb(255, 255, 199)), [255, 255, 199]);
     }
 
+    /// A phone's photo of a sheet of paper is grey, and so is the mean of a page full of text: white
+    /// ink cannot be read on them, though none of their channels reaches the limit of a paper.
     #[test]
-    fn any_light_ink_of_a_dark_paper_is_black_without_it_but_the_highlighter() {
-        let bare = Ground::without_paper(Paper::Slate);
-        let night = Ground::without_paper(Paper::Custom(Rgba::rgb(16, 32, 64)));
-        for ground in [bare, night, Ground::paper(Paper::Slate).with_tone([240; 3])] {
+    fn a_greyish_sheet_is_light() {
+        for grey in [[181, 178, 172], [155, 155, 155]] {
+            for paper in [Paper::White, Paper::Slate] {
+                let sheet = under_image(paper, grey);
+                assert!(is_black(sheet, Some(Tool::Chalk)), "{paper:?} {grey:?}");
+                assert!(!is_black(sheet, Some(Tool::Ballpoint)), "correction fluid");
+                assert!(!sheet.is_dark_at(START));
+            }
+        }
+        // Neither light nor dark: the ink stays as it is, and the highlighter darkens.
+        let middling = under_image(Paper::White, [130, 130, 130]);
+        assert!(!is_black(middling, Some(Tool::Chalk)) && !middling.is_dark_at(START));
+        // A paper of the same grey is not light.
+        let grey = Paper::Custom(Rgba::rgb(181, 178, 172));
+        assert!(!is_black(Ground::paper(grey), Some(Tool::Chalk)));
+    }
+
+    #[test]
+    fn white_ink_that_can_be_read_on_its_background_is_black_without_it_but_the_highlighter() {
+        let night = Paper::Custom(Rgba::rgb(16, 32, 64));
+        for ground in [
+            Ground::paper(Paper::Slate),
+            Ground::paper(night),
+            Ground::paper(Paper::Kraft),
+            under_image(Paper::White, [70, 60, 90]),
+            under_image(Paper::Slate, [70, 60, 90]),
+        ] {
             for tool in Tool::ALL {
+                assert!(!is_black(ground, Some(tool)), "{ground:?} {tool:?}");
                 assert_eq!(
-                    white_ink_is_black(ground, Some(tool)),
+                    is_black(ground.without_background(), Some(tool)),
                     tool != Tool::Highlighter,
-                    "{tool:?}"
+                    "{ground:?} {tool:?}"
                 );
             }
             // Typed text and equations.
-            assert!(white_ink_is_black(ground, None));
-        }
-        for tool in Tool::ALL {
-            assert!(!white_ink_is_black(Ground::paper(Paper::Slate), Some(tool)));
+            assert!(!is_black(ground, None));
+            assert!(is_black(ground.without_background(), None));
         }
     }
 
-    /// Correction fluid: white ballpoint over ink, on white paper, hides it. So it does without
-    /// the paper.
+    /// Correction fluid: white ballpoint over ink, on white paper or on a worksheet, hides it. So it
+    /// does without the background, and whatever paper is under the worksheet.
     #[test]
-    fn white_ballpoint_on_white_paper_stays_white() {
-        for paper in [Paper::White, Paper::Cream] {
+    fn white_ballpoint_on_a_light_page_stays_white() {
+        for ground in [
+            Ground::paper(Paper::White),
+            Ground::paper(Paper::Cream),
+            under_image(Paper::White, [250; 3]),
+            under_image(Paper::Slate, [250; 3]),
+            under_image(Paper::Kraft, [180; 3]),
+        ] {
             for tool in [Some(Tool::Ballpoint), Some(Tool::Brush), None] {
-                assert!(!white_ink_is_black(Ground::paper(paper), tool));
-                assert!(!white_ink_is_black(Ground::without_paper(paper), tool));
+                assert!(!is_black(ground, tool), "{ground:?} {tool:?}");
+                assert!(!is_black(ground.without_background(), tool), "{ground:?}");
             }
         }
     }
 
+    /// The image counts where it is, the paper around it: one page holds both.
     #[test]
-    fn white_ink_on_kraft_stays_white() {
-        let kraft = Ground::paper(Paper::Kraft);
-        assert!(!kraft.is_dark());
-        for tool in [Some(Tool::Ballpoint), Some(Tool::Chalk), None] {
-            assert!(!white_ink_is_black(kraft, tool), "{tool:?}");
-        }
-    }
+    fn the_first_point_of_a_stroke_decides() {
+        let chalk = Some(Tool::Chalk);
+        let (inside, margin) = (START, [150.0, 500.0]);
+        let sheet = under_image(Paper::Slate, [250; 3]);
+        assert!(black_at(sheet, chalk, inside) && !black_at(sheet, chalk, margin));
+        assert!(!sheet.is_dark_at(inside) && sheet.is_dark_at(margin));
+        let photo = under_image(Paper::White, [40; 3]);
+        assert!(!black_at(photo, chalk, inside) && black_at(photo, chalk, margin));
+        // White ballpoint on slate beside the sheet is there to be read, on the sheet to hide.
+        let bare = sheet.without_background();
+        let pen = Some(Tool::Ballpoint);
+        assert!(black_at(bare, pen, margin) && !black_at(bare, pen, inside));
+        // The edges: the first is the image's, the last is not.
+        assert!(black_at(sheet, chalk, [-100.0, 400.0]));
+        assert!(!black_at(sheet, chalk, [100.0, 500.0]) && !black_at(sheet, chalk, [0.0, 600.0]));
+        // A stroke without a point is in no image.
+        assert!(!black_at(sheet, chalk, [f32::NAN; 2]));
 
-    /// A dark photo under the ink, whatever the paper it covers.
-    #[test]
-    fn white_ink_on_a_dark_photo_stays_white() {
-        for paper in [Paper::White, Paper::Slate] {
-            let photo = Ground::paper(paper).with_tone([70, 60, 90]);
-            assert!(photo.is_dark());
-            for tool in [Some(Tool::Ballpoint), Some(Tool::Chalk), None] {
-                assert!(!white_ink_is_black(photo, tool), "{paper:?} {tool:?}");
-            }
+        // A stroke from the margin across the sheet, written or being written.
+        let mut across = stroke(Tool::Chalk, Rgba::WHITE);
+        for (i, point) in across.points.iter_mut().enumerate() {
+            (point.x, point.y) = (-150.0 + 20.0 * i as f32, 500.0);
+        }
+        let look = Look::raster(0.1, sheet);
+        for points in [1, 5, across.points.len()] {
+            let fill = &look.partial_fills(&across, points)[0];
+            assert_eq!(fill.rgb, [255; 3], "{points}");
         }
     }
 

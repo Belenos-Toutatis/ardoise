@@ -268,7 +268,7 @@ reconnects gets a fresh snapshot. Messages (`type` field; TypeScript in `app/ui/
 
 `SharedPage = { id, page: PageSize, background: Background, layers: Layer[], strokes: Stroke[] }` (the `Note`
 shapes of `note.ts`; layer names are emptied, the viewer only needs `visible`; strokes of a hidden layer are left out;
-`paperImage: true` when the picture of its paper holds an image, below). A `note` message **without**
+`paperImage` tells where the picture of its paper holds an image, below). A `note` message **without**
 `background` (sent to the viewers already showing a note, when only the page changed) keeps the paper shown: the
 picture, which may weigh megabytes (texture, background image), goes only when the paper changes, to a viewer that
 joins, and when the viewers come back from another content.
@@ -438,8 +438,9 @@ texture, plain when it has neither.
   id, the page size, the paper as drawn (slate while the blackboard is on, like `effectiveBackground`), the template, the
   texture, the image's description (none while the blackboard is on, like `effectiveImage`) and, since M17, the key of the image's pixels (`imagePixels.key`, a digest of the bytes:
   another file under the same name and in the same place is another picture). Absent on plain paper. Next to it,
-  `paperImage` (`true`, or absent) says that the picture holds an image, and nothing more of it: the ink then goes by the
-  picture's mean colour instead of the paper's (`lib/ink-ground.ts`). `SharedPage` has the same for the editor's note. It is opaque and tells nothing of the note; it costs a
+  `paperImage` (`{ x, y, width, height }` in page units, or absent) is the rectangle where the picture holds an image, and
+  nothing more of it: the ink that starts there goes by the mean colour of that part of the picture instead of the paper's
+  (`lib/ink-ground.ts`). `SharedPage` has the same for the editor's note. It is opaque and tells nothing of the note; it costs a
   hash per snapshot of such a page.
 - **The picture does not travel in the stream.** `livePaper` says only `key` and `version`; the viewer fetches the PNG with
   `GET /paper/<key>`. It used to be a data URL in the message, which trapped a slow viewer, measured on 2026-11-04 over

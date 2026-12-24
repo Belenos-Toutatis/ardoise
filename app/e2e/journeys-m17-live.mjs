@@ -15,8 +15,9 @@
 // template select focused, Page Down turns the page (so does Page Up), the same with the opacity slider focused; the new
 // page is cream Seyès with texture and no image, coming back finds the image; the blackboard: the swatches wait and
 // `paper-board` says so, Lined chosen under the board shows at once, the PDF is hidden (the Fond tab says so), the board
-// off gives the cream and the PDF back and shows the chalk written meanwhile in black; « Terminer »: the
-// first note holds the paper, the image's description and a `background.png` member, the second the paper alone.
+// off gives the cream and the PDF back and shows the chalk written meanwhile in black, on the PDF and beside it; slate
+// chosen under the PDF: the chalk on the PDF stays black, the one beside it is white; « Terminer » with the blackboard on:
+// the first note holds its own paper, the image's description and a `background.png` member, the second the paper alone.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { closePanel, EventStream, request, until } from './journeys-m11-share.mjs';
@@ -102,6 +103,35 @@ function lastPage(stream) {
   return found;
 }
 
+/**
+ * A line of chalk written by the computer's pen from `from` to `to` (points of the page), as the control window sends it:
+ * the simulated tablet's pen writes where it wants.
+ */
+async function chalkLine(app, stroke, from, to) {
+  const samples = Array.from({ length: 40 }, (_, i) => ({ x: from.x + ((to.x - from.x) * i) / 39, y: from.y + ((to.y - from.y) * i) / 39, p: 0.8, ms: 4 * i }));
+  const style = { tool: 'chalk', color: { r: 255, g: 255, b: 255, a: 255 }, width: 200 };
+  await app.evaluate(`(async () => {
+    const now = performance.now();
+    const samples = ${j(samples)}.map((s) => ({ ...s, ms: now - 200 + s.ms }));
+    const send = (input) => window.__TAURI_INTERNALS__.invoke('live_computer_pen', { input: { stroke: ${stroke}, now, ...input } });
+    await send({ kind: 'begin', pageIndex: 0, style: ${j(style)}, samples: samples.slice(0, 1) });
+    await send({ kind: 'end', samples: samples.slice(1) });
+    return true;
+  })()`);
+}
+
+/** The colours the projector shows along a stroke of `page`, a few places away from its ends. */
+async function inkOf(pixels, page, stroke) {
+  const inks = [];
+  for (let i = 1; i <= 9; i++) {
+    const p = stroke.points[Math.floor((i * stroke.points.length) / 11)];
+    inks.push(await pixels.side(p.x / page.page.width, p.y / page.page.height));
+  }
+  return inks;
+}
+const isBlack = (inks) => inks.filter((v) => v.every((c) => c < 70)).length >= 6;
+const isWhite = (inks) => inks.filter((v) => v.every((c) => c > 200)).length >= 6;
+
 /** The share's picture of a paper: `GET /paper/<key>`, a PNG of the whole page. */
 async function fetchPaper(app, cookie, key) {
   const reply = await request(app.sharePort, { path: `/paper/${key}`, headers: { Cookie: cookie }, timeout: 20_000 });
@@ -163,6 +193,8 @@ export const livePaperJourneys = [
     async run(app, check) {
       const l = (key) => text(app.language, key);
       const pdf = join(app.dir, PDF_NAME);
+      /** The two lines of chalk written on the blackboard: where the PDF is, and in the margin beside it. */
+      const chalkAt = {};
       writeFileSync(pdf, twoPagePdf());
       let presentation = null;
       let stream = null;
@@ -172,6 +204,9 @@ export const livePaperJourneys = [
       let cream = null;
       let withImage = null;
       const facts = () => canvasFacts(presentation);
+      /** The line of chalk written there (`chalkAt`), in a page of the share's stream. */
+      const chalkIn = (page, where) =>
+        page.strokes.find((s) => s.tool === 'chalk' && Math.hypot(s.points[0].x - chalkAt[where][0].x, s.points[0].y - chalkAt[where][0].y) < 100);
       const goesTo = (n, what) => app.waitFor(`${canvasData('page')}?.startsWith('${n}/')`, what);
       const paperKeyChanged = async (from, what) => {
         await until(() => {
@@ -378,6 +413,14 @@ export const livePaperJourneys = [
         // The pen goes on, in white chalk.
         const before = Number(await app.evaluate(canvasData('strokes')));
         await app.waitFor(`Number(${canvasData('strokes')}) > ${before + 1}`, 'the simulated pen to write in chalk', 30_000);
+        // One line in the margin, one where the PDF comes back (it is contained in the middle of the page, 51 % of it).
+        const { width, height } = lastPage(stream).page;
+        const sheetWidth = (height * PDF_POINTS.width) / PDF_POINTS.height;
+        const left = (width - sheetWidth) / 2;
+        chalkAt.margin = [{ x: left * 0.2, y: height * 0.83 }, { x: left * 0.8, y: height * 0.83 }];
+        chalkAt.sheet = [{ x: left + sheetWidth * 0.3, y: height * 0.83 }, { x: left + sheetWidth * 0.7, y: height * 0.83 }];
+        await chalkLine(app, 90_001, ...chalkAt.margin);
+        await chalkLine(app, 90_002, ...chalkAt.sheet);
         await openTab(app, 'page');
         for (const id of ['white', 'cream', 'kraft', 'slate']) {
           if ((await app.evaluate(isDisabled(swatch(id)))) !== true) throw new Error(`the ${id} swatch is enabled under the blackboard`);
@@ -405,18 +448,50 @@ export const livePaperJourneys = [
         // The chalk: white in the page, black on the projector now that the paper is light.
         const page = await until(() => {
           const last = lastPage(stream);
-          return last?.background.paper === 'cream' && last.strokes.some((s) => s.tool === 'chalk') ? last : null;
+          return last?.background.paper === 'cream' && chalkIn(last, 'margin') && chalkIn(last, 'sheet') ? last : null;
         }, 'the chalk in the snapshot that follows the blackboard', 20_000);
         const chalk = page.strokes.filter((s) => s.tool === 'chalk').sort((a, b) => b.points.length - a.points.length)[0];
         if (![chalk.color.r, chalk.color.g, chalk.color.b].every((v) => v > 200)) throw new Error(`the chalk is no longer white in the page: ${j(chalk.color)}`);
         const after = await drawn(presentation);
-        const spots = Array.from({ length: 9 }, (_, i) => chalk.points[Math.floor(((i + 1) * chalk.points.length) / 11)]);
-        const inks = [];
-        for (const p of spots) inks.push(await after.side(p.x / page.page.width, p.y / page.page.height));
-        if (inks.filter((v) => v.every((c) => c < 70)).length < 6) throw new Error(`the chalk is not black on the projector: ${j(inks)}`);
+        for (const [where, stroke] of [['wherever the tablet wrote', chalk], ['in the margin', chalkIn(page, 'margin')], ['on the PDF', chalkIn(page, 'sheet')]]) {
+          const inks = await inkOf(after, page, stroke);
+          if (!isBlack(inks)) throw new Error(`the chalk ${where} is not black on the projector: ${j(inks)}`);
+        }
       });
 
-      await check('Terminer : la première note a le papier, la description de l’image et un membre background.png, la seconde le papier seul', async () => {
+      await check('papier ardoise sous la fiche : la craie reste en noir sur la fiche, elle est blanche dans la marge', async () => {
+        await openTab(app, 'background');
+        await app.evaluate(choose(OPACITY, 100));
+        await openTab(app, 'page');
+        await app.click(swatch('slate'));
+        await presentation.waitFor(`document.querySelector('canvas.live-canvas').dataset.paper === 'slate'`, 'the slate paper on the projector', 15_000);
+        const page = await until(() => {
+          const last = lastPage(stream);
+          return last?.background.paper === 'slate' && chalkIn(last, 'margin') && chalkIn(last, 'sheet') ? last : null;
+        }, 'the slate paper and the two lines of chalk in the snapshot', 20_000);
+        // The picture of the opaque PDF over slate: waited for by its pixels, an earlier one may still be shown.
+        let seen = null;
+        await until(
+          async () => {
+            const pixels = await drawn(presentation);
+            seen = { margin: await inkOf(pixels, page, chalkIn(page, 'margin')), sheet: await inkOf(pixels, page, chalkIn(page, 'sheet')) };
+            return isWhite(seen.margin) && isBlack(seen.sheet);
+          },
+          'the chalk white in the margin and black on the PDF',
+          30_000,
+        ).catch(() => {
+          throw new Error(`the chalk on the projector: ${j(seen)}`);
+        });
+        await app.click(swatch('cream'));
+        await openTab(app, 'background');
+        await app.evaluate(choose(OPACITY, 50));
+        await presentation.waitFor(`document.querySelector('canvas.live-canvas').dataset.paper === 'cream'`, 'the cream paper again', 15_000);
+      });
+
+      await check('Terminer, tableau noir allumé : la première note a son propre papier, la description de l’image et un membre background.png, la seconde le papier seul', async () => {
+        await openTab(app, 'projection');
+        await app.click(`${tabPanel('projection')} input[data-field="board"]`);
+        await presentation.waitFor(`document.querySelector('canvas.live-canvas').dataset.paper === 'slate'`, 'the blackboard again', 15_000);
         presentation.close();
         presentation = null;
         stream.close();

@@ -19,7 +19,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use ardoise_core::note::{Background, BackgroundImage, PageSize, Paper as PaperColour};
+use ardoise_core::note::{Background, BackgroundImage, ImageRect, PageSize, Paper as PaperColour};
 use ardoise_share::LivePaper;
 
 use super::page::{Paper, is_plain_paper};
@@ -56,10 +56,10 @@ fn effective_image(snapshot: &LiveSnapshot) -> Option<(&BackgroundImage, Option<
     Some((image, pixels_key(snapshot)))
 }
 
-/// The picture of the paper ([`paper_key`]) holds an image: the viewers draw the ink for what it
-/// shows, not for the paper's colour (`lib/ink-ground.ts`).
-pub fn paper_image(snapshot: &LiveSnapshot) -> bool {
-    effective_image(snapshot).is_some()
+/// Where the picture of the paper ([`paper_key`]) holds an image, if it does: there, the viewers
+/// draw the ink for what it shows, not for the paper's colour (`lib/ink-ground.ts`).
+pub fn paper_image(snapshot: &LiveSnapshot) -> Option<ImageRect> {
+    effective_image(snapshot).map(|(image, _)| image.rect)
 }
 
 /// What the live page of `snapshot` wants drawn under its strokes, without the title, tags or

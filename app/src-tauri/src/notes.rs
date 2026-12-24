@@ -6,8 +6,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use ardoise_core::format::NoteFile;
 use ardoise_core::library::{FileStamp, Library, LibraryError};
-use ardoise_core::note::{Background, BackgroundImage, Note, ObjectBody, PageSize, Template};
+use ardoise_core::note::{
+    Background, BackgroundImage, Note, ObjectBody, PageSize, Paper, Template,
+};
 use ardoise_device::pages::is_partial_page;
 use ardoise_ink::{Rgba, Tool, outline};
 use ardoise_media::narration_header;
@@ -299,51 +302,89 @@ pub struct ExportFacts {
     /// A hidden layer holds such content: the export leaves it out.
     pub hidden_content: bool,
     /// Some of what the export draws is white on the page and comes out black without its paper
-    /// ([`turns_black`]).
+    /// ([`Drawn::turns_black`]).
     pub white_turns_black: bool,
 }
 
-/// Whether what `tool` (`None` for typed text or an equation) wrote in `color` is drawn black once
-/// the note's paper is left out, while it is not on it: the chalk of the blackboard, white ink on
-/// a dark paper. The files do not say how light an image is: with one, the paper alone being
-/// left out is enough.
-fn turns_black(note: &Note, tool: Option<Tool>, color: Rgba) -> bool {
-    let paper = note.background.paper;
-    let changes = |ground: Ground| ground.ink(tool, color) != color;
-    changes(Ground::without_paper(paper))
-        && (note.background_image.is_some() || !changes(Ground::paper(paper)))
+/// What an export draws of a note: a stroke, a text frame or an equation (without a tool).
+struct Drawn {
+    layer: u32,
+    tool: Option<Tool>,
+    color: Rgba,
+    /// The point whose background decides its colour ([`Ground::ink`]).
+    at: [f32; 2],
+}
+
+impl Drawn {
+    /// Whether it is drawn black once `ground` is left out, while it is not on it: white ink that
+    /// can be read on a dark paper, on kraft or on a dark photo.
+    fn turns_black(&self, ground: Ground) -> bool {
+        let changes = |ground: Ground| ground.ink(self.tool, self.color, self.at) != self.color;
+        changes(ground.without_background()) && !changes(ground)
+    }
+}
+
+/// Whether some of `drawn` is white on the page of `note` and comes out black without its paper.
+/// The files do not say how light an image is: `picture` gives its pixels, asked for only when
+/// white ink over the image has the answer.
+fn white_turns_black(
+    note: &Note,
+    drawn: &[Drawn],
+    picture: impl FnOnce() -> Option<Picture>,
+) -> bool {
+    let paper = Ground::paper(note.background.paper);
+    let image = note.background_image.as_ref().map(|image| image.rect);
+    let (over_image, on_paper): (Vec<&Drawn>, Vec<&Drawn>) = drawn
+        .iter()
+        .partition(|drawn| image.is_some_and(|rect| rect.contains(drawn.at)));
+    if on_paper.iter().any(|drawn| drawn.turns_black(paper)) {
+        return true;
+    }
+    // On a photo as dark as slate, white ink turns black whatever wrote it: nothing else can.
+    let slate = Ground::paper(Paper::Slate);
+    if !over_image.iter().any(|drawn| drawn.turns_black(slate)) {
+        return false;
+    }
+    let picture = picture();
+    let ground = NoteView::new(note, picture.as_ref()).ground();
+    over_image.iter().any(|drawn| drawn.turns_black(ground))
 }
 
 /// The [`ExportFacts`] of `note` (`exportFacts` in `lib/export-options.ts` for a note in memory).
-pub fn export_facts_of(note: &Note) -> ExportFacts {
-    let strokes = note
-        .strokes
-        .iter()
-        .filter(|stroke| !stroke.points.is_empty())
-        .map(|stroke| (stroke.layer, Some(stroke.tool), stroke.color));
-    let objects = note.objects.iter().filter_map(|object| match &object.body {
-        ObjectBody::Text(body) if !body.text.trim().is_empty() => {
-            Some((object.layer, None, body.color))
-        }
-        ObjectBody::Equation(body) => Some((object.layer, None, body.color)),
-        _ => None,
+/// `picture` decodes its background image, when the facts depend on it ([`white_turns_black`]).
+pub fn export_facts_of(note: &Note, picture: impl FnOnce() -> Option<Picture>) -> ExportFacts {
+    let strokes = note.strokes.iter().filter_map(|stroke| {
+        let start = stroke.points.first()?;
+        Some(Drawn {
+            layer: stroke.layer,
+            tool: Some(stroke.tool),
+            color: stroke.color,
+            at: [start.x, start.y],
+        })
     });
-    let mut visible = BTreeSet::new();
-    let mut hidden_content = false;
-    let mut white_turns_black = false;
-    for (layer, tool, color) in strokes.chain(objects) {
-        if note.layers.get(layer as usize).is_none_or(|l| l.visible) {
-            visible.insert(layer);
-            white_turns_black |= turns_black(note, tool, color);
-        } else {
-            hidden_content = true;
-        }
-    }
+    let objects = note.objects.iter().filter_map(|object| {
+        let color = match &object.body {
+            ObjectBody::Text(body) if !body.text.trim().is_empty() => body.color,
+            ObjectBody::Equation(body) => body.color,
+            _ => return None,
+        };
+        Some(Drawn {
+            layer: object.layer,
+            tool: None,
+            color,
+            at: object.page_centre(),
+        })
+    });
+    let (shown, hidden): (Vec<Drawn>, Vec<Drawn>) = strokes.chain(objects).partition(|drawn| {
+        let layer = note.layers.get(drawn.layer as usize);
+        layer.is_none_or(|layer| layer.visible)
+    });
+    let visible: BTreeSet<u32> = shown.iter().map(|drawn| drawn.layer).collect();
     ExportFacts {
         page: note.page,
         visible_layers: visible.len(),
-        hidden_content,
-        white_turns_black,
+        hidden_content: !hidden.is_empty(),
+        white_turns_black: white_turns_black(note, &shown, picture),
     }
 }
 
@@ -354,7 +395,12 @@ pub fn export_facts_in(library: &Library, paths: &[String]) -> Vec<Option<Export
         .iter()
         .map(|path| {
             let loaded = library.read(Path::new(path)).ok()?;
-            Some(export_facts_of(&loaded.file.note))
+            let NoteFile {
+                note, background, ..
+            } = &loaded.file;
+            Some(export_facts_of(note, || {
+                background::picture_of(note, background.as_ref())
+            }))
         })
         .collect()
 }
@@ -578,12 +624,15 @@ mod tests {
     use crate::narration::{BaseName, Source};
     use crate::thumbnails::tests::png_of;
     use ardoise_core::format::{BackgroundFile, Member, NoteFile, write_note};
-    use ardoise_core::note::{A4_LANDSCAPE, Background, ImageRect, Layer, Origin, Timing};
+    use ardoise_core::note::{
+        A4_LANDSCAPE, Background, ImageFit, ImageRect, Layer, Origin, Timing,
+    };
     use ardoise_core::note::{A4_PORTRAIT, Paper, Template};
     use ardoise_ink::{Point, Rgba, Stroke};
     use ardoise_media::microphone::simulated_narration;
     use ardoise_media::replay::ReplayOptions;
     use ardoise_media::{Narration, NarrationBase, encode_narration};
+    use ardoise_render::Image;
 
     fn stroke(layer: u32, color: Rgba) -> Stroke {
         Stroke {
@@ -1039,7 +1088,7 @@ mod tests {
         // Ink on a visible and on a hidden layer.
         let mut note = note();
         assert_eq!(
-            export_facts_of(&note),
+            facts_of(&note),
             ExportFacts {
                 page: A4_LANDSCAPE,
                 visible_layers: 1,
@@ -1057,12 +1106,12 @@ mod tests {
         let mut empty = stroke(1, Rgba::BLACK);
         empty.points.clear();
         note.strokes.push(empty);
-        assert_eq!(export_facts_of(&note).visible_layers, 1);
+        assert_eq!(facts_of(&note).visible_layers, 1);
         // Typed text and an equation count as ink does, on a visible layer or on a hidden one.
         note.objects.push(text(1, "Titre", Rgba::BLACK));
-        assert_eq!(export_facts_of(&note).visible_layers, 2);
+        assert_eq!(facts_of(&note).visible_layers, 2);
         note.layers[1].visible = false;
-        let facts = export_facts_of(&note);
+        let facts = facts_of(&note);
         assert_eq!((facts.visible_layers, facts.hidden_content), (1, true));
         note.layers[1].visible = true;
         let equation = EquationBody {
@@ -1071,10 +1120,10 @@ mod tests {
             color: Rgba::BLACK,
         };
         note.objects = vec![PageObject::equation("eq", 1, 0, [0.0, 0.0], 1.0, equation)];
-        assert_eq!(export_facts_of(&note).visible_layers, 2);
+        assert_eq!(facts_of(&note).visible_layers, 2);
         // Ink on a layer the note does not list is drawn: it counts as visible.
         note.strokes.push(stroke(7, Rgba::BLACK));
-        assert_eq!(export_facts_of(&note).visible_layers, 3);
+        assert_eq!(facts_of(&note).visible_layers, 3);
     }
 
     #[test]
@@ -1085,7 +1134,7 @@ mod tests {
             note.strokes = vec![stroke(0, Rgba::rgb(0xd8, 0, 0)), stroke(1, color)];
             note.strokes[1].tool = tool;
             note.layers[1].visible = visible;
-            export_facts_of(&note).white_turns_black
+            facts_of(&note).white_turns_black
         };
         let (pen, chalk) = (Tool::Ballpoint, Tool::Chalk);
         assert!(facts(Paper::Slate, pen, Rgba::WHITE, true));
@@ -1103,24 +1152,79 @@ mod tests {
         assert!(facts(Paper::Kraft, chalk, Rgba::WHITE, true));
         assert!(!facts(Paper::White, chalk, Rgba::WHITE, true));
         assert!(!facts(Paper::White, pen, Rgba::WHITE, true));
-        // White chalk on a photo: the image goes with the paper.
-        let mut photo = note();
-        photo.strokes = vec![stroke(0, Rgba::WHITE)];
-        photo.strokes[0].tool = chalk;
-        assert!(!export_facts_of(&photo).white_turns_black);
-        photo.background_image = Some(BackgroundImage {
-            name: "photo.jpg".into(),
-            pdf_page: None,
-            rect: ImageRect {
-                x: 0.0,
-                y: 0.0,
-                width: 1000.0,
-                height: 1000.0,
-            },
-            quarter_turns: 0,
-            opacity: 1.0,
-        });
-        assert!(export_facts_of(&photo).white_turns_black);
+    }
+
+    /// Of a note without an image: nothing to decode.
+    fn facts_of(note: &Note) -> ExportFacts {
+        export_facts_of(note, || panic!("no image to decode"))
+    }
+
+    /// Over an image, the sentence of the dialogs is true, and the image is decoded only for the ink
+    /// that depends on it: chalk on a worksheet is black already.
+    #[test]
+    fn the_facts_of_an_export_look_at_the_image_under_white_ink() {
+        const MARGIN: [f32; 2] = [1500.0, 5000.0];
+        const SHEET: [f32; 2] = [14_000.0, 5000.0];
+        let (pen, chalk) = (Tool::Ballpoint, Tool::Chalk);
+        // White ink of each `tool` at each place, on an A4 page with a portrait image of one `grey`
+        // placed as the import does. The answer, and whether the image was decoded for it.
+        let facts = |paper, grey: Option<u8>, inks: &[(Tool, [f32; 2])]| {
+            let mut note = note();
+            note.background.paper = paper;
+            note.strokes = inks
+                .iter()
+                .map(|&(tool, [x, y])| {
+                    let mut ink = stroke(0, Rgba::WHITE);
+                    ink.tool = tool;
+                    for point in &mut ink.points {
+                        (point.x, point.y) = (point.x + x, point.y + y);
+                    }
+                    (ink.points[0].x, ink.points[0].y) = (x, y);
+                    ink
+                })
+                .collect();
+            note.background_image = Some(BackgroundImage {
+                name: "fiche.pdf".into(),
+                pdf_page: Some(1),
+                rect: ImageRect::fit(note.page, (210, 297), ImageFit::Contain),
+                quarter_turns: 0,
+                opacity: 1.0,
+            });
+            let decoded = std::cell::Cell::new(false);
+            let facts = export_facts_of(&note, || {
+                decoded.set(true);
+                let grey = grey?;
+                let image = Image {
+                    width: 2,
+                    height: 2,
+                    pixels: [grey, grey, grey, 255].repeat(4),
+                };
+                Picture::decode(encode_png(&image).unwrap()).ok()
+            });
+            (facts.white_turns_black, decoded.get())
+        };
+        let (sheet, photo) = (Some(245), Some(50));
+        // On a worksheet, chalk is black already and white ballpoint hides: nothing changes.
+        assert_eq!(facts(Paper::White, sheet, &[(chalk, SHEET)]), (false, true));
+        assert_eq!(facts(Paper::Slate, sheet, &[(pen, SHEET)]), (false, true));
+        // On a dark photo, both are white, and black without it.
+        assert_eq!(facts(Paper::White, photo, &[(chalk, SHEET)]), (true, true));
+        assert_eq!(facts(Paper::White, photo, &[(pen, SHEET)]), (true, true));
+        // Beside the image, the paper has the answer.
+        let both = [(chalk, SHEET), (chalk, MARGIN)];
+        assert_eq!(facts(Paper::Slate, sheet, &both), (true, false));
+        assert_eq!(facts(Paper::White, sheet, &both), (false, true));
+        assert_eq!(
+            facts(Paper::White, photo, &[(chalk, MARGIN)]),
+            (false, false)
+        );
+        assert_eq!(facts(Paper::Slate, photo, &[(pen, MARGIN)]), (true, false));
+        // The highlighter never changes.
+        let marker = [(Tool::Highlighter, SHEET)];
+        assert_eq!(facts(Paper::Slate, photo, &marker), (false, false));
+        // An image that cannot be drawn leaves the paper.
+        assert_eq!(facts(Paper::Slate, None, &[(pen, SHEET)]), (true, true));
+        assert_eq!(facts(Paper::White, None, &[(chalk, SHEET)]), (false, true));
     }
 
     #[test]
@@ -1133,7 +1237,7 @@ mod tests {
         let facts = export_facts_in(&library, &paths);
         assert_eq!(facts[0], None);
         let note = library.read(&one).unwrap().file.note;
-        assert_eq!(facts[1], Some(export_facts_of(&note)));
+        assert_eq!(facts[1], Some(facts_of(&note)));
     }
 
     #[test]
