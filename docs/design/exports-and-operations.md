@@ -52,7 +52,7 @@ them out); the PDF carries them in its outline (`ardoise_render::bookmark_outlin
 - PDF: `notes_to_pdf(&[&Note], &PdfOptions) -> Result<Vec<u8>, RenderError>`: one page per note, in order;
   page size `Actual` (the note's size: 1 device unit = 72 / 2540 pt) or `A4` (210 × 297 mm, orientation of the
   note, the note scaled to fit and centred); strokes as vector paths (non-zero fill), opacity through
-  ExtGState, highlighter with `/BM /Multiply` (or `/Screen` on a dark ground: `Ground`,
+  ExtGState, highlighter with `/BM /Multiply` (or `/Screen` where the page is dark: `Ground`,
   `notes-and-rendering.md`); background as for SVG. Without the background, the ground is white.
 - Clipboard data: `clipboard_image(&Image) -> ClipboardImage { png, dib }`: `png` for the registered "PNG"
   clipboard format (Word, OneNote keep transparency and quality), `dib` for `CF_DIB` (BITMAPINFOHEADER, 24-bit
@@ -313,9 +313,10 @@ PDF "merged" already, and a hidden layer is in neither: its strokes are not in t
 - **White ink left without its dark paper** (`lib/light-ink.ts`, both dialogs): it is drawn black (`Ground`,
   `notes-and-rendering.md`), with no option and no change to the note (Q29). When the paper is left out and a note has
   `whiteTurnsBlack`, `p[data-slot="white-ink"]` says how many notes are concerned, as quietly as the other hints
-  (`export.whiteInk`, `print.whiteInk`). With an image under the page, the sentence may show while the ink is black on the
-  page already: the facts do not decode the image. For a binder, and in the print dialog, the notes are read only once the box is
-  unticked.
+  (`export.whiteInk`, `print.whiteInk`). Only ink that is not black on the page
+  already counts. The image is decoded only when the answer depends on it: white ink starts on it and none beside it turns
+  black (`white_turns_black` in `notes.rs`; for a note in memory, `factsNeedTone`, then the part of a small rendering where the
+  image is). For a binder, and in the print dialog, the notes are read only once the box is unticked.
 - `lib/mock-export.ts` accepts `layers` and refuses another value, as Rust's serde would.
 
 ### Translations (added by package 0)
